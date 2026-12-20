@@ -12,6 +12,7 @@ import { renderLanding, renderNotFound, renderHome, renderLegal, renderWorkspace
 import { hasConsent, deviceType, referrerHost, sendCapiEvent, getCookie } from "./_lib/tracking.js";
 import { pickDestinations } from "./_lib/services.js";
 import { proxied, handleImage } from "./_lib/images.js";
+import { isLoggedIn } from "./_lib/auth.js";
 
 const SLUG = /^[a-z0-9][a-z0-9-]{0,79}$/;
 const CODE = /^[0-9]{2}$/;
@@ -89,7 +90,9 @@ export async function onRequestGet(context) {
   }
 
   const device = deviceType(request);
-  if (device !== "bot") {
+  // Eigene Aufrufe (im Backend angemeldet) werden nicht gezählt
+  const ownVisit = await isLoggedIn(env, request).catch(() => false);
+  if (device !== "bot" && !ownVisit) {
     context.waitUntil(
       insert(env, "visits", [
         {
@@ -121,7 +124,7 @@ export async function onRequestGet(context) {
     link,
     country: request.cf?.country,
     brand,
-    pixelId: env.META_PIXEL_ID,
+    pixelId: ownVisit ? null : env.META_PIXEL_ID,
     query: url.searchParams,
     channel,
     releases,
@@ -155,8 +158,9 @@ async function handleClick(context, url, parts) {
   const consent = hasConsent(request);
   const eventId = (url.searchParams.get("eid") || crypto.randomUUID()).slice(0, 64);
   const device = deviceType(request);
+  const ownVisit = await isLoggedIn(env, request).catch(() => false);
 
-  if (device !== "bot") {
+  if (device !== "bot" && !ownVisit) {
     context.waitUntil(
       (async () => {
         const capi = consent
