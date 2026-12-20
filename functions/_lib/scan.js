@@ -12,11 +12,19 @@
 const TIMEOUT = 7000;
 const UA = "Mozilla/5.0 (compatible; RLSD-Scanner/1.0)";
 
+// Letzter Fehler je Host – landet als Hinweis im Scan-Ergebnis, damit Ausfälle sichtbar werden
+const lastError = {};
+// Apple lehnt ungewöhnliche Kennungen teils ab – dort mit üblicher Browser-Kennung anfragen
+const BROWSER_UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15";
 async function request(url, opts = {}) {
+  const host = new URL(url).hostname;
+  const ua = /apple\.com$/.test(host) ? BROWSER_UA : UA;
   try {
-    const res = await fetch(url, { ...opts, signal: AbortSignal.timeout(TIMEOUT), headers: { "User-Agent": UA, ...(opts.headers || {}) } });
+    const res = await fetch(url, { ...opts, signal: AbortSignal.timeout(TIMEOUT), headers: { "User-Agent": ua, ...(opts.headers || {}) } });
+    if (!res.ok) lastError[host] = `HTTP ${res.status}`;
     return res.ok ? res : null;
-  } catch {
+  } catch (e) {
+    lastError[host] = e?.name === "TimeoutError" ? "Zeitüberschreitung" : "nicht erreichbar";
     return null;
   }
 }
@@ -189,6 +197,7 @@ async function musicfetch(env, { upc, isrc, url }) {
 
 // ---------- Hauptfunktion ----------
 export async function scan(input, { env = {}, country = "de", artistHint = null } = {}) {
+  for (const k of Object.keys(lastError)) delete lastError[k];
   const out = {
     title: null, artist: artistHint || null, cover: null, upc: null, isrc: null, kind: null, releaseDate: null, label: null,
     destinations: [], missing: [], notes: [], sources: [],
@@ -307,8 +316,11 @@ export async function scan(input, { env = {}, country = "de", artistHint = null 
   if (!out.destinations.some((d) => d.service === "apple_music")) {
     let apple = null;
     if (out.upc) {
-      const j = await getJson(`https://itunes.apple.com/lookup?upc=${out.upc}&entity=album&country=${country}`);
-      apple = j?.results?.find((x) => x.collectionViewUrl);
+      for (const c of [...new Set([country, "us"])]) {
+        const j = await getJson(`https://itunes.apple.com/lookup?upc=${out.upc}&entity=album&country=${c}`);
+        apple = j?.results?.find((x) => x.collectionViewUrl);
+        if (apple) break;
+      }
     }
     if (!apple && out.title && out.artist) {
       const entity = isRelease ? "album" : "song";
@@ -319,6 +331,7 @@ export async function scan(input, { env = {}, country = "de", artistHint = null 
         (x) => norm(x.artistName).includes(norm(firstArtist(out.artist))) && norm(x.trackName || x.collectionName) === norm(out.title)
       );
     }
+    if (!apple && lastError["itunes.apple.com"]) out.notes.push(`Apple Music: Suche nicht erreichbar (${lastError["itunes.apple.com"]})`);
     if (apple) {
       used("Apple Music");
       const url = (apple.trackViewUrl || apple.collectionViewUrl).replace("itunes.apple.com", "music.apple.com").split("?")[0] +
