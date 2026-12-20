@@ -146,3 +146,4 @@ footer .owner{font-weight:600}
 .backdrop{background:var(--bg)}
 .backdrop-img{opacity:.18;filter:blur(90px) saturate(1)}
 .cover-fallback,.rel-ph{background:#e4e4e4}
+.rel img{height:auto}
