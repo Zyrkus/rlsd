@@ -140,3 +140,9 @@ footer a,.linklike{color:var(--muted);text-decoration:underline;background:none;
 .legal-warn{background:#fff7ed;border:1px solid #fed7aa;color:#9a3412 !important;border-radius:12px;padding:10px 12px}
 
 footer .owner{font-weight:600}
+
+/* ===== Minimal-Design: ruhiger Hintergrund, keine Verläufe ===== */
+:root{--bg:#f4f4f4;--accent:#0a0a0a}
+.backdrop{background:var(--bg)}
+.backdrop-img{opacity:.18;filter:blur(90px) saturate(1)}
+.cover-fallback,.rel-ph{background:#e4e4e4}

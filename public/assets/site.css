@@ -120,3 +120,22 @@ h2{font-size:clamp(1.9rem,3.6vw,2.8rem);line-height:1.1;letter-spacing:-.03em;fo
   .features,.steps{grid-template-columns:1fr}.nav nav{display:none}.nav .btn{margin-left:auto}
 }
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+
+/* ===== Minimal-Design: flach, ohne Verläufe, Inhalt im Vordergrund ===== */
+:root{--ink:#0a0a0a;--muted:#6b6b6b;--line:#e6e6e6;--bg:#ffffff;--soft:#f5f5f5;--a1:#0a0a0a;--a2:#0a0a0a;--a3:#0a0a0a}
+body{background:#fff}
+.grad{background:none;-webkit-background-clip:initial;background-clip:initial;color:inherit}
+.blob{display:none}
+.logo-mark{background:#0a0a0a;box-shadow:none}
+.btn-primary{background:#0a0a0a;color:#fff;box-shadow:none}
+.btn-primary:hover{background:#262626}
+.feature,.value,.compare{box-shadow:none}
+.feature:hover{transform:none;box-shadow:none;border-color:#cfcfcf}
+.feature-icon{background:var(--soft);color:#0a0a0a}
+.feature-icon svg{stroke:#0a0a0a}
+.phone-cover{background:#ececec;box-shadow:none}
+.list li::before{background:#0a0a0a}
+.md-kpis i{background:#0a0a0a}
+.cta-band{background:#0a0a0a;color:#fff}
+.cmp-yes{color:#0a0a0a}
+.soon{color:#0a0a0a;background:var(--soft)}
