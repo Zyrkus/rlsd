@@ -1,0 +1,424 @@
+import { pickDestinations, serviceInfo, iconSvg } from "./services.js";
+
+export const esc = (s) =>
+  String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+const TYPE_CHIP = {
+  release: "Out now",
+  prerelease: "Out now",
+  playlist: "Playlist",
+  podcast: "Podcast",
+  bio: "",
+  tour: "Live",
+  content: "",
+};
+
+const safeColor = (c, fallback) => (/^#[0-9a-fA-F]{6}$/.test(c || "") ? c : fallback);
+
+// ---------- Landingpage eines Links ----------
+export const STYLES = ["cards", "brand", "minimal", "outline"];
+
+export function renderLanding({ link, country, brand, pixelId, query, channel = null, releases = [], workspaceSlug = "" }) {
+  const destinations = pickDestinations(link.link_destinations || [], country);
+  const passThrough = new URLSearchParams();
+  for (const k of ["utm_source", "utm_medium", "utm_campaign", "utm_content", "fbclid"]) {
+    if (query.get(k)) passThrough.set(k, query.get(k));
+  }
+  if (channel) passThrough.set("ch", channel);
+  const qs = passThrough.toString();
+  const accent = safeColor(link.theme?.accent, "#5B5BF7");
+  const style = STYLES.includes(link.theme?.style) ? link.theme.style : "cards";
+  const scheme = link.theme?.scheme === "dark" ? "dark" : "light";
+  const isBio = link.type === "bio";
+
+  const isPrerelease =
+    link.type === "prerelease" && link.release_date && new Date(link.release_date + "T00:00:00") > new Date();
+
+  const goHref = (service, id) =>
+    `/go/${encodeURIComponent(link.id)}/${encodeURIComponent(service)}${id ? "/" + encodeURIComponent(id) : ""}${qs ? "?" + qs : ""}`;
+
+  // Bei Bio-Seiten wandern Social-Profile in eine Icon-Leiste
+  const socials = isBio ? destinations.filter((d) => serviceInfo(d.service).group === "social") : [];
+  const buttons = isBio ? destinations.filter((d) => serviceInfo(d.service).group !== "social") : destinations;
+
+  const rows = buttons
+    .map((d) => {
+      const info = serviceInfo(d.service);
+      const name = d.service === "custom" ? d.label || "Link" : d.label || info.label;
+      const color = info.color;
+      const ink = scheme === "dark" ? info.inkDark || color : info.ink || color;
+      const href = goHref(d.service, d.service === "custom" ? d.id : null);
+      return `<a class="svc" href="${esc(href)}" data-service="${esc(d.service)}" rel="nofollow" style="--svc:${color};--svc-fg:${info.fg};--svc-ink:${ink}">
+        <span class="svc-badge" aria-hidden="true">${iconSvg(d.service, 22)}</span>
+        <span class="svc-name">${esc(name)}</span>
+        <span class="svc-action">${esc(isBio && d.service === "custom" ? "Öffnen" : info.action)}</span></a>`;
+    })
+    .join("\n");
+
+  // Shows: nur sichtbare, ab heute, nach Datum
+  const today = new Date().toISOString().slice(0, 10);
+  const shows = (link.link_shows || [])
+    .filter((sh) => sh.visible && sh.starts_on >= today)
+    .sort((a, b) => a.starts_on.localeCompare(b.starts_on));
+  const showRows = shows
+    .map((sh) => {
+      const d = new Date(sh.starts_on + "T12:00:00");
+      const day = d.toLocaleDateString("de-DE", { day: "2-digit" });
+      const mon = d.toLocaleDateString("de-DE", { month: "short" }).replace(".", "");
+      const btn = sh.ticket_url
+        ? `<a class="show-btn" href="${esc(goHref("show", sh.id))}" rel="nofollow">${esc(sh.action_text || "Tickets")}</a>`
+        : `<span class="show-btn off">${esc(sh.action_text || "Bald")}</span>`;
+      return `<div class="show"><span class="show-date"><b>${esc(day)}</b>${esc(mon)}</span>
+        <span class="show-info"><b>${esc(sh.title)}</b>${sh.venue ? `<small>${esc(sh.venue)}</small>` : ""}</span>${btn}</div>`;
+    })
+    .join("\n");
+
+  const socialRow = socials.length
+    ? `<nav class="socials" aria-label="Social Media">${socials
+        .map((d) => {
+          const info = serviceInfo(d.service);
+          return `<a href="${esc(goHref(d.service))}" rel="nofollow" aria-label="${esc(info.label)}" style="--svc-ink:${scheme === "dark" ? info.inkDark : info.ink}">${iconSvg(d.service, 22)}</a>`;
+        })
+        .join("")}</nav>`
+    : "";
+
+  const releaseGrid = releases.length
+    ? `<p class="choose">Neueste Releases</p><div class="releases">${releases
+        .map(
+          (r) => `<a class="rel" href="/${esc(workspaceSlug)}/${esc(r.slug)}">${
+            r.cover_url ? `<img src="${esc(r.cover_url)}" alt="" loading="lazy" width="200" height="200">` : `<span class="rel-ph"></span>`
+          }<b>${esc(r.title || r.slug)}</b>${r.artist ? `<small>${esc(r.artist)}</small>` : ""}</a>`
+        )
+        .join("")}</div>`
+    : "";
+
+  const title = [link.artist, link.title].filter(Boolean).join(" – ") || brand;
+  const cover = link.cover_url ? esc(link.cover_url) : "";
+  // Rechtliche Angaben des Workspace (optional), sonst die von RLSD
+  const wsInfo = link.workspaces || {};
+  const owner = wsInfo.legal_name || (wsInfo.imprint && wsInfo.imprint.name) || wsInfo.name || "";
+  const extImprint = /^https:\/\//.test(wsInfo.imprint_url || "");
+  const extPrivacy = /^https:\/\//.test(wsInfo.privacy_url || "");
+  const hosted = !!(wsInfo.imprint && wsInfo.imprint.name);
+  const imprintHref = hosted ? `/${wsInfo.slug}/impressum` : extImprint ? wsInfo.imprint_url : "/impressum";
+  const privacyHref = hosted ? `/${wsInfo.slug}/datenschutz` : extPrivacy ? wsInfo.privacy_url : "/datenschutz";
+  const fromSpotify = /scdn\.co|spotifycdn\.com/.test(link.cover_original || "");
+  const chip = isPrerelease ? "Pre-Release" : TYPE_CHIP[link.type] ?? "";
+  const description = link.settings?.description || "";
+  const choose = isPrerelease ? "Folge vorab auf" : link.type === "tour" ? "Weitere Links" : "Wähle deinen Dienst";
+
+  const head = isBio
+    ? `<div class="bio-head">${
+        cover ? `<img class="avatar" src="${cover}" alt="" width="240" height="240">` : `<div class="avatar cover-fallback" aria-hidden="true"></div>`
+      }</div>
+  <h1>${esc(link.title || brand)}</h1>
+  ${link.artist ? `<p class="artist">${esc(link.artist)}</p>` : ""}
+  ${description ? `<p class="bio-text">${esc(description)}</p>` : ""}
+  ${socialRow}`
+    : `<div class="cover-wrap">
+    ${
+      cover
+        ? `<img class="cover" src="${cover}" alt="Cover: ${esc(title)}" width="640" height="640" fetchpriority="high">`
+        : `<div class="cover cover-fallback" aria-hidden="true"></div>`
+    }
+    ${chip ? `<span class="chip">${esc(chip)}</span>` : ""}
+  </div>
+  <h1>${esc(link.title || brand)}</h1>
+  ${link.artist ? `<p class="artist">${esc(link.artist)}</p>` : ""}
+  ${
+    isPrerelease
+      ? `<div class="countdown" data-release="${esc(link.release_date)}T00:00:00" aria-label="Zeit bis zum Release">
+      <div><b data-k="d">–</b><span>Tage</span></div><div><b data-k="h">–</b><span>Std</span></div>
+      <div><b data-k="m">–</b><span>Min</span></div><div><b data-k="s">–</b><span>Sek</span></div></div>
+      <p class="sub">Erscheint am ${esc(new Date(link.release_date + "T00:00:00").toLocaleDateString("de-DE", { day: "numeric", month: "long", year: "numeric" }))}</p>`
+      : ""
+  }`;
+
+  return `<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>${esc(title)}</title>
+<meta name="description" content="${esc(description || title + " – jetzt auf deinem Lieblingsdienst hören")}">
+<meta property="og:title" content="${esc(link.og_title || title)}">
+<meta property="og:description" content="${esc(link.og_description || description || "Jetzt hören auf Spotify, Apple Music, YouTube Music und mehr")}">
+${link.og_image || link.cover_original ? `<meta property="og:image" content="${esc(link.og_image || link.cover_original)}">` : ""}
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="${scheme === "dark" ? "#0b0b12" : "#f6f6fb"}">
+<link rel="stylesheet" href="/assets/styles.css">
+<style>:root{--accent:${accent}}</style>
+</head>
+<body class="style-${style} scheme-${scheme} type-${esc(link.type)}" data-pixel="${esc(pixelId || "")}" data-link="${esc(link.id)}">
+<div class="backdrop" aria-hidden="true">${cover ? `<div class="backdrop-img" style="background-image:url('${cover}')"></div>` : ""}</div>
+<main class="card">
+  ${head}
+  ${shows.length ? `<p class="choose">Tourdaten</p><div class="shows">${showRows}</div>` : link.type === "tour" ? `<p class="sub">Neue Termine folgen bald.</p>` : ""}
+  ${rows ? `${isBio ? "" : `<p class="choose">${choose}</p>`}<nav class="services">${rows}</nav>` : shows.length || isBio ? "" : `<p class="choose">${choose}</p><p class="empty">Links folgen in Kürze.</p>`}
+  ${releaseGrid}
+</main>
+<footer>
+  ${owner ? `<span class="owner">Eine Seite von ${esc(owner)}</span>` : ""}
+  <span><a href="${esc(imprintHref)}"${extImprint ? ' rel="noopener"' : ""}>Impressum</a> · <a href="${esc(privacyHref)}"${extPrivacy ? ' rel="noopener"' : ""}>Datenschutz</a> ·
+  <button type="button" class="linklike" id="consent-reopen">Cookies</button></span>
+  <span class="powered">Powered by <b>${esc(brand)}</b>${fromSpotify ? " · Cover &amp; Infos: Spotify" : ""}</span>
+</footer>
+<div id="consent" class="consent" role="dialog" aria-live="polite" hidden>
+  <p><b>Kurz gefragt:</b> Dürfen wir messen, über welche Werbung du hierher gekommen bist (Meta Pixel)? Nur mit deiner Zustimmung. <a href="${esc(privacyHref)}">Details</a></p>
+  <div class="consent-actions">
+    <button type="button" id="consent-deny">Ablehnen</button>
+    <button type="button" id="consent-accept">Zustimmen</button>
+  </div>
+</div>
+<script src="/assets/app.js" defer></script>
+</body>
+</html>`;
+}
+
+export function renderNotFound(brand) {
+  return `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Nicht gefunden</title><link rel="stylesheet" href="/assets/styles.css"></head>
+<body><div class="backdrop" aria-hidden="true"></div><main class="card"><div class="cover cover-fallback" aria-hidden="true"></div>
+<h1>Link nicht gefunden</h1><p class="artist">Dieser Link existiert nicht oder ist noch nicht veröffentlicht.</p></main>
+<footer><span class="powered">Powered by <b>${esc(brand)}</b></span></footer></body></html>`;
+}
+
+// ---------- Hauptseite ----------
+const ICONS = {
+  scan: '<path d="M4 7V5a1 1 0 0 1 1-1h2M17 4h2a1 1 0 0 1 1 1v2M20 17v2a1 1 0 0 1-1 1h-2M7 20H5a1 1 0 0 1-1-1v-2M7 12h10"/>',
+  clock: '<circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/>',
+  stack: '<rect x="4" y="4" width="16" height="5" rx="1.5"/><rect x="4" y="11" width="16" height="4" rx="1.5"/><rect x="4" y="17" width="10" height="3" rx="1.5"/>',
+  chart: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
+  target: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>',
+  shield: '<path d="M12 3l7 3v5c0 5-3.5 8.5-7 10-3.5-1.5-7-5-7-10V6z"/><path d="M9 12l2 2 4-4"/>',
+  key: '<circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M17 6l3 3M15 8l2 2"/>',
+  mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/>',
+  bell: '<path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 20a2 2 0 0 0 4 0"/>',
+};
+const icon = (k) =>
+  `<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[k]}</svg>`;
+
+export function renderHome({ brand, contactEmail, operator = "" }) {
+  const mail = contactEmail ? `mailto:${esc(contactEmail)}?subject=${encodeURIComponent("Zugang " + brand)}` : "/admin";
+  const features = [
+    ["scan", "Release-Links mit Auto-Scan", "Spotify-Link oder UPC einfügen – Apple Music, Deezer und Co. werden automatisch gefunden."],
+    ["clock", "Pre-Release mit Countdown", "Vorab-Seite mit Countdown, die am Release-Tag von selbst zum Release-Link wird."],
+    ["stack", "Bio, Tour, Podcast, Playlist", "Ein Baukasten für alle Link-Arten – mit eigenen Buttons für Tickets, Merch und Socials."],
+    ["chart", "Ehrliche Zahlen", "Besuche, Klicks und Klickquote je Dienst, Land und Kampagne – ohne Datenkrake."],
+    ["target", "Präzisions-Tracking", "Pixel plus Conversions API direkt vom Server, Bots aussortiert: Anzeigen optimieren auf echte Klicks zu Spotify & Co."],
+    ["shield", "EU-gehostet & DSGVO-konform", "Daten in Frankfurt, keine IP-Speicherung, Consent-Banner inklusive, eigene Domain möglich."],
+  ]
+    .map(
+      ([k, t, d]) => `<article class="feature"><div class="feature-icon">${icon(k)}</div><h3>${esc(t)}</h3><p>${esc(d)}</p></article>`
+    )
+    .join("");
+  const values = [
+    ["key", "Daten bei dir, nicht beim Vertrieb", "Jeder Besuch, jeder Klick, jede Kampagne landet in deinem Konto – nach Dienst, Land und Kanal. Labels laden alles als Tabelle herunter.", false],
+    ["target", "Sauberes Tracking für deine Anzeigen", "Meta bekommt die Klicks zusätzlich direkt vom Server, Bots werden vorher aussortiert. So lernt der Algorithmus von echten Fans.", false],
+    ["mail", "Eigene Fan-Kontakte", "Fans tragen sich auf deiner Release-Seite ein und bestätigen per E-Mail. Die Liste gehört dir – Export oder Anbindung an dein Newsletter-Tool.", true],
+    ["bell", "Release-Info statt Spam", "Am Release-Tag bekommen deine Fans genau eine kurze Nachricht: neuer Song, ein Link. Keine Newsletter-Flut, Abmeldung mit einem Klick.", true],
+  ]
+    .map(
+      ([k, t, d, soon]) =>
+        `<article class="value"><div class="feature-icon">${icon(k)}</div><div><h3>${esc(t)}${soon ? ' <em class="soon">Bald</em>' : ""}</h3><p>${esc(d)}</p></div></article>`
+    )
+    .join("");
+  const compare = [
+    ["Wem gehören die Daten?", "Meist dem Vertrieb", "Dir"],
+    ["Eigene Werbe-Pixel", "Je nach Vertrieb eingeschränkt", "Pixel + Conversions API"],
+    ["Fan-Kontakte", "Bleiben beim Vertrieb oder fehlen", "Deine eigene Liste (bald)"],
+    ["Vertrieb wechseln", "Links und Historie weg", "Links und Historie bleiben"],
+  ]
+    .map(([q, a, b]) => `<div class="cmp-row" role="row"><span role="rowheader">${esc(q)}</span><span class="cmp-no">${esc(a)}</span><span class="cmp-yes">${esc(b)}</span></div>`)
+    .join("");
+  const svcs = ["spotify", "apple_music", "youtube_music", "deezer", "amazon_music", "tidal", "soundcloud", "beatport", "bandcamp", "audiomack", "shazam", "bandsintown"]
+    .map((k) => `<span style="--c:${serviceInfo(k).ink}">${iconSvg(k, 18)}${esc(serviceInfo(k).label)}</span>`)
+    .join("");
+  const row = (k) => {
+    const i = serviceInfo(k);
+    return `<div class="phone-row" style="--c:${i.color};--fg:${i.fg}"><i>${iconSvg(k, 15)}</i>${esc(i.label)}<b>Play</b></div>`;
+  };
+
+  return `<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${esc(brand)} – Smartlinks für Releases, Bio und Kampagnen</title>
+<meta name="description" content="Smartlinks, Bio-Seiten und Pre-Releases für Artists und Labels – mit Tracking, das zeigt, welche Kampagne Fans wirklich bringt.">
+<meta name="theme-color" content="#ffffff">
+<link rel="stylesheet" href="/assets/site.css">
+</head>
+<body>
+<header class="nav">
+  <a class="logo" href="/"><span class="logo-mark" aria-hidden="true"></span>${esc(brand)}</a>
+  <nav><a href="#daten">Deine Daten</a><a href="#funktionen">Funktionen</a><a href="#so-gehts">So geht's</a><a href="#labels">Für Labels</a></nav>
+  <a class="btn btn-ghost" href="/admin">Login</a>
+</header>
+
+<section class="hero">
+  <div class="hero-copy">
+    <span class="eyebrow">Smartlinks für Musik</span>
+    <h1>Ein Link.<br><span class="grad">Jeder Dienst.</span><br>Jeder Fan.</h1>
+    <p class="lead">Release-Links, Bio-Seiten und Pre-Releases in Sekunden – mit sauberem Tracking. Die Daten und Fan-Kontakte gehören dir, nicht deinem Vertrieb.</p>
+    <div class="cta-row">
+      <a class="btn btn-primary" href="${mail}">Zugang anfragen</a>
+      <a class="btn btn-ghost" href="#funktionen">Funktionen ansehen</a>
+    </div>
+    <ul class="checks"><li>Deine Daten</li><li>EU-Hosting</li><li>DSGVO-konform</li><li>Eigene Domain</li></ul>
+  </div>
+  <div class="hero-visual" aria-hidden="true">
+    <div class="blob b1"></div><div class="blob b2"></div>
+    <div class="phone">
+      <div class="phone-cover"><span class="phone-chip">Out now</span></div>
+      <div class="phone-title">Midnight Drive</div>
+      <div class="phone-artist">Neue Single</div>
+      ${row("spotify")}
+      ${row("apple_music")}
+      ${row("youtube_music")}
+      ${row("deezer")}
+    </div>
+    <div class="float f1"><span class="dot green"></span>Spotify-Klick erkannt</div>
+    <div class="float f2">${icon("chart")}<span>Klicks nach Kampagne</span></div>
+    <div class="float f3">${icon("shield")}<span>Consent aktiv</span></div>
+  </div>
+</section>
+
+<section class="services-strip" aria-label="Unterstützte Dienste"><p>Funktioniert mit</p><div>${svcs}</div></section>
+
+<section id="daten" class="section">
+  <div class="section-head"><span class="eyebrow">Für Artists & Indie-Labels</span><h2>Deine Fans. <span class="grad">Deine Daten.</span></h2>
+  <p>Smartlinks vom Vertrieb sind bequem – aber die Daten landen beim Vertrieb. Mit ${esc(brand)} gehören Klicks, Kampagnen-Ergebnisse und Fan-Kontakte dir. Du siehst sie, exportierst sie und nutzt sie für deinen nächsten Release.</p></div>
+  <div class="values">${values}</div>
+  <div class="compare" role="table" aria-label="Vergleich">
+    <div class="cmp-row cmp-head" role="row"><span role="columnheader"></span><span role="columnheader">Smartlink vom Vertrieb</span><span role="columnheader">${esc(brand)}</span></div>
+    ${compare}
+  </div>
+</section>
+
+<section id="funktionen" class="section">
+  <div class="section-head"><span class="eyebrow">Funktionen</span><h2>Alles, was ein Release braucht</h2>
+  <p>Vom ersten Teaser bis zur Kampagnen-Auswertung – in einem Tool, das dir gehört.</p></div>
+  <div class="features">${features}</div>
+</section>
+
+<section id="so-gehts" class="section steps-section">
+  <div class="section-head"><span class="eyebrow">So geht's</span><h2>In drei Schritten live</h2></div>
+  <ol class="steps">
+    <li><b>1</b><h3>Link einfügen</h3><p>Spotify-URL, UPC oder ISRC einfügen – Titel und Cover kommen automatisch.</p></li>
+    <li><b>2</b><h3>Dienste prüfen</h3><p>Der Scanner findet Apple Music, Deezer & Co. Du ergänzt nur, was fehlt.</p></li>
+    <li><b>3</b><h3>Teilen & messen</h3><p>Link in Bio, Story oder Anzeige – und live sehen, was Fans anklicken.</p></li>
+  </ol>
+</section>
+
+<section id="labels" class="section">
+  <div class="split">
+    <div>
+      <span class="eyebrow">Für Labels & Artists</span>
+      <h2>Ein Workspace pro Artist. Ein Überblick für alles.</h2>
+      <p>Lege für jeden Artist einen eigenen Bereich an, verwalte alle Releases an einem Ort und vergleiche, welche Links und Kampagnen am besten laufen.</p>
+      <ul class="list"><li>Unbegrenzte Links pro Workspace</li><li>Klickquote je Dienst und Land</li><li>Kampagnen-Parameter (UTM) automatisch durchgereicht</li><li>Import von bestehenden Links</li></ul>
+    </div>
+    <div class="mini-dash" aria-hidden="true">
+      <div class="md-head"><span>Dein Label</span><em>30 Tage</em></div>
+      <div class="md-kpis"><div><b>Besuche</b><i style="--w:86%"></i></div><div><b>Klicks</b><i style="--w:64%"></i></div><div><b>Spotify</b><i style="--w:47%"></i></div></div>
+      <div class="md-rows"><p><span>Midnight Drive</span><em class="pill live">Live</em></p><p><span>Summer EP</span><em class="pill pre">Pre-Release</em></p><p><span>Tour 2027</span><em class="pill live">Live</em></p></div>
+    </div>
+  </div>
+</section>
+
+<section class="cta-band">
+  <h2>Bereit für deinen nächsten Release?</h2>
+  <p>Wir richten deinen Workspace ein – du teilst den ersten Link noch heute.</p>
+  <a class="btn btn-light" href="${mail}">Zugang anfragen</a>
+</section>
+
+<footer class="site-footer"><span>© ${new Date().getFullYear()} ${esc(brand)}${operator ? ` – ein Angebot der ${esc(operator)}` : ""}</span>
+<span><a href="/impressum">Impressum</a> · <a href="/datenschutz">Datenschutz</a> · <a href="/admin">Login</a></span></footer>
+</body>
+</html>`;
+}
+
+// ---------- Impressum und Datenschutz (Betreiberdaten aus wrangler.toml) ----------
+export function renderLegal(kind, env, brand) {
+  const op = {
+    name: env.OPERATOR_NAME || "",
+    address: env.OPERATOR_ADDRESS || "",
+    manager: env.OPERATOR_MANAGER || "",
+    email: env.OPERATOR_EMAIL || "",
+    phone: env.OPERATOR_PHONE || "",
+    register: env.OPERATOR_REGISTER || "",
+    vat: env.OPERATOR_VAT || "",
+  };
+  const missing = ["name", "address", "manager", "email", "register"].filter((k) => !op[k]);
+  const line = (label, v) => (v ? `<p><b>${esc(label)}</b><br>${esc(v).replace(/\s*\|\s*/g, "<br>")}</p>` : "");
+  const warn = missing.length
+    ? `<p class="legal-warn">Angaben unvollständig – bitte in wrangler.toml ergänzen: ${missing.map((m) => "OPERATOR_" + m.toUpperCase()).join(", ")}</p>`
+    : "";
+  const body =
+    kind === "impressum"
+      ? `<h1>Impressum</h1>${warn}
+${line("Anbieter", [op.name, op.address].filter(Boolean).join(" | "))}
+${line("Vertreten durch", op.manager ? "Geschäftsführer: " + op.manager : "")}
+${line("Kontakt", [op.email && "E-Mail: " + op.email, op.phone && "Telefon: " + op.phone].filter(Boolean).join(" | "))}
+${line("Registereintrag", op.register)}
+${line("Umsatzsteuer-ID gemäß § 27a UStG", op.vat)}
+<h2>Streitschlichtung</h2><p>Wir sind nicht bereit oder verpflichtet, an Streitbeilegungsverfahren vor einer Verbraucherschlichtungsstelle teilzunehmen.</p>
+<h2>Hinweis</h2><p>${esc(brand)} ist unabhängig und steht in keiner Verbindung zu Spotify, Apple, Deezer oder anderen Musikdiensten.</p>
+<p class="muted">${esc(brand)} ist ein Angebot der ${esc(op.name || "Betreiberin")}. Die einzelnen Landingpages gestalten die jeweiligen Labels und Artists; für deren Inhalte sind sie selbst verantwortlich.</p>`
+      : `<h1>Datenschutz</h1>${warn}
+<p class="legal-warn">Entwurf – vor dem öffentlichen Start bitte rechtlich prüfen lassen.</p>
+<h2>Verantwortlich</h2><p>${esc([op.name, op.address].filter(Boolean).join(", "))}${op.email ? " – " + esc(op.email) : ""}</p>
+<h2>Wer die Seiten betreibt</h2>
+<p>Release-, Bio- und Tour-Seiten auf dieser Domain gestalten und betreiben die jeweiligen Artists und Labels (Angabe „Eine Seite von …“ im Seitenfuß). Für eigene Werbe-Pixel und Kampagnen sind sie selbst verantwortlich. ${esc(op.name || "Die Betreiberin")} stellt die Technik als Dienstleister im Auftrag bereit. Haben Artist oder Label eine eigene Datenschutzerklärung hinterlegt, ist sie im Seitenfuß verlinkt.</p>
+<h2>Was beim Aufruf einer Seite passiert</h2>
+<p>Wir speichern pro Aufruf: aufgerufene Seite, Zeitpunkt, Land (aus der Verbindung, ohne IP-Adresse), Gerätetyp, die Website, von der du kommst, und ggf. Kampagnen-Parameter (utm, fbclid). Klickst du auf einen Dienst, speichern wir zusätzlich, welchen. IP-Adressen werden nicht gespeichert. Zweck: Auswertung, welche Kanäle und Dienste genutzt werden (berechtigtes Interesse, Art. 6 Abs. 1 lit. f DSGVO). Facebook-Klick-ID (fbclid) und Herkunfts-Website werden nach 90 Tagen aus den Einzeldaten entfernt.</p>
+<h2>Cookies</h2>
+<p><b>sl_consent</b> speichert deine Auswahl im Cookie-Hinweis (6 Monate). <b>sl_pref</b> merkt sich nur, wenn der Link das vorsieht, welchen Dienst du zuletzt gewählt hast (6 Monate). <b>sl_admin</b> ist nur für den Login im Admin-Bereich.</p>
+<h2>Meta Pixel und Conversions API</h2>
+<p>Nur wenn du im Hinweis zustimmst (Art. 6 Abs. 1 lit. a DSGVO): Wir melden Seitenaufruf und Klick an Meta Platforms Ireland Ltd., um Werbekampagnen der Labels und Artists auszuwerten. Ohne Zustimmung wird nichts an Meta übertragen. Du kannst die Zustimmung jederzeit widerrufen, indem du die Cookies dieser Seite löschst.</p>
+<h2>Dienstleister</h2>
+<p>Hosting: Cloudflare, Inc. (Auslieferung der Seiten). Datenbank: Supabase (Server in Frankfurt am Main). Mit beiden bestehen Verträge zur Auftragsverarbeitung. Cover und Titel stammen von den jeweiligen Musikdiensten. Cover werden über unseren Server ausgeliefert, sodass beim Aufruf einer Seite keine Daten an Musikdienste gehen. Erst wenn du auf einen Dienst klickst, verlässt du diese Seite und es gelten dessen Datenschutzbestimmungen.</p>
+<h2>Deine Rechte</h2>
+<p>Auskunft, Berichtigung, Löschung, Einschränkung, Widerspruch und Beschwerde bei einer Aufsichtsbehörde. Da wir keine IP-Adressen oder Namen speichern, können wir einzelne Aufrufe in der Regel keiner Person zuordnen.</p>`;
+  return `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${kind === "impressum" ? "Impressum" : "Datenschutz"} – ${esc(brand)}</title><meta name="robots" content="noindex">
+<link rel="stylesheet" href="/assets/styles.css"></head>
+<body><div class="backdrop" aria-hidden="true"></div><main class="card legal">${body}
+<p><a href="/">← Zur Startseite</a></p></main>
+<footer><span class="powered">Powered by <b>${esc(brand)}</b></span></footer></body></html>`;
+}
+
+// ---------- Impressum und Datenschutz eines Kunden (für Kunden ohne eigene Website) ----------
+export function renderWorkspaceLegal(kind, ws, env, brand) {
+  const i = ws.imprint || {};
+  const op = env.OPERATOR_NAME || "die Betreiberin";
+  const line = (label, v) => (v ? `<p><b>${esc(label)}</b><br>${esc(v).replace(/\s*(\||\n)\s*/g, "<br>")}</p>` : "");
+  const body =
+    kind === "impressum"
+      ? `<h1>Impressum</h1>
+${line("Angaben gemäß § 5 DDG", [i.name, i.address].filter(Boolean).join("\n"))}
+${line("Vertreten durch", i.representative)}
+${line("Kontakt", [i.email && "E-Mail: " + i.email, i.phone && "Telefon: " + i.phone].filter(Boolean).join("\n"))}
+${line("Registereintrag", i.register)}
+${line("Umsatzsteuer-ID gemäß § 27a UStG", i.vat)}
+<p class="muted">Technischer Dienstleister: ${esc(op)} (${esc(brand)}). <a href="/impressum">Impressum von ${esc(brand)}</a></p>`
+      : `<h1>Datenschutz</h1>
+<h2>Verantwortlich</h2><p>${esc(i.name || "")}${i.address ? "<br>" + esc(i.address).replace(/\s*(\||\n)\s*/g, "<br>") : ""}${i.email ? "<br>E-Mail: " + esc(i.email) : ""}</p>
+<p>Diese Seiten laufen über ${esc(brand)}, einen Dienst der ${esc(op)}, die uns die Technik als Auftragsverarbeiter bereitstellt.</p>
+<h2>Was beim Aufruf einer Seite passiert</h2>
+<p>Gespeichert werden pro Aufruf: aufgerufene Seite, Zeitpunkt, Land (ohne IP-Adresse), Gerätetyp, die Website, von der du kommst, und ggf. Kampagnen-Parameter (utm, fbclid). Klickst du auf einen Musikdienst, wird zusätzlich gespeichert, welchen. IP-Adressen werden nicht gespeichert. Zweck: Auswertung, welche Kanäle und Dienste genutzt werden (berechtigtes Interesse, Art. 6 Abs. 1 lit. f DSGVO). Facebook-Klick-ID und Herkunfts-Website werden nach 90 Tagen entfernt.</p>
+<h2>Cookies</h2>
+<p><b>sl_consent</b> speichert deine Auswahl im Cookie-Hinweis (6 Monate). <b>sl_pref</b> merkt sich nur, wenn der Link das vorsieht, welchen Dienst du zuletzt gewählt hast (6 Monate).</p>
+<h2>Meta Pixel und Conversions API</h2>
+<p>Nur mit deiner Zustimmung im Cookie-Hinweis (Art. 6 Abs. 1 lit. a DSGVO) werden Seitenaufruf und Klick an Meta Platforms Ireland Ltd. gemeldet, um unsere Werbekampagnen auszuwerten. Ohne Zustimmung wird nichts an Meta übertragen. Du kannst die Zustimmung jederzeit über „Cookies“ im Seitenfuß ändern.</p>
+<h2>Dienstleister</h2>
+<p>${esc(op)} (Technik), Cloudflare, Inc. (Auslieferung der Seiten), Supabase (Datenbank, Server in Frankfurt am Main). Cover werden über den eigenen Server ausgeliefert; erst wenn du auf einen Musikdienst klickst, gelten dessen Datenschutzbestimmungen.</p>
+<h2>Deine Rechte</h2>
+<p>Auskunft, Berichtigung, Löschung, Einschränkung, Widerspruch und Beschwerde bei einer Aufsichtsbehörde. Kontakt: ${esc(i.email || "siehe Impressum")}.</p>`;
+  return `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${kind === "impressum" ? "Impressum" : "Datenschutz"} – ${esc(i.name || ws.name)}</title><meta name="robots" content="noindex">
+<link rel="stylesheet" href="/assets/styles.css"></head>
+<body><div class="backdrop" aria-hidden="true"></div><main class="card legal">${body}</main>
+<footer><span><a href="/${esc(ws.slug)}/impressum">Impressum</a> · <a href="/${esc(ws.slug)}/datenschutz">Datenschutz</a></span><span class="powered">Powered by <b>${esc(brand)}</b></span></footer></body></html>`;
+}

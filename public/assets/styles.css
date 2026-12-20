@@ -1,0 +1,142 @@
+*{box-sizing:border-box;margin:0;padding:0}
+:root{--accent:#5B5BF7;--ink:#0f172a;--muted:#64748b;--line:#e9ebf2;--bg:#f6f6fb;--card:#ffffff}
+html,body{min-height:100%}
+body{font:16px/1.45 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;color:var(--ink);
+  background:var(--bg);display:flex;flex-direction:column;align-items:center;padding:28px 16px calc(28px + env(safe-area-inset-bottom));
+  -webkit-font-smoothing:antialiased}
+
+/* Hintergrund: weiches Licht in der Akzentfarbe + unscharfes Cover */
+.backdrop{position:fixed;inset:0;z-index:-1;overflow:hidden;
+  background:radial-gradient(900px 520px at 50% -120px,color-mix(in srgb,var(--accent) 28%,transparent),transparent 70%),
+             radial-gradient(600px 400px at 100% 100%,color-mix(in srgb,var(--accent) 10%,transparent),transparent 70%),var(--bg)}
+.backdrop-img{position:absolute;left:50%;top:-120px;width:900px;height:520px;transform:translateX(-50%);
+  background-size:cover;background-position:center;filter:blur(70px) saturate(1.3);opacity:.45}
+
+.card{width:100%;max-width:440px;background:var(--card);border-radius:28px;padding:20px 20px 22px;text-align:center;
+  box-shadow:0 1px 0 rgba(15,23,42,.04),0 30px 80px -30px rgba(15,23,42,.30);animation:rise .5s ease-out both}
+@keyframes rise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+
+.cover-wrap{position:relative;margin-bottom:18px}
+.cover{width:100%;height:auto;aspect-ratio:1;border-radius:20px;display:block;object-fit:cover;
+  box-shadow:0 18px 40px -18px rgba(15,23,42,.45);background:#eef0f6}
+.cover-fallback{background:linear-gradient(135deg,var(--accent),#ff4d8d 60%,#ffb36b)}
+.chip{position:absolute;left:12px;top:12px;background:rgba(255,255,255,.92);color:var(--ink);font-size:.75rem;font-weight:700;
+  letter-spacing:.02em;padding:6px 10px;border-radius:999px;box-shadow:0 4px 14px rgba(15,23,42,.12);text-transform:uppercase}
+
+h1{font-size:1.5rem;line-height:1.2;font-weight:800;letter-spacing:-.02em}
+.artist{color:var(--muted);margin-top:4px;font-size:1.02rem;font-weight:500}
+.sub{color:var(--muted);margin-top:8px;font-size:.9rem}
+.choose{margin:20px 0 10px;font-size:.78rem;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#94a3b8}
+
+.services{display:flex;flex-direction:column;gap:10px}
+.svc{display:flex;align-items:center;gap:12px;padding:10px 10px 10px 12px;border-radius:16px;background:#fff;border:1px solid var(--line);
+  color:var(--ink);text-decoration:none;font-weight:650;text-align:left;
+  transition:transform .15s ease,box-shadow .15s ease,border-color .15s ease}
+.svc:hover,.svc:focus-visible{transform:translateY(-2px);border-color:color-mix(in srgb,var(--svc) 35%,var(--line));
+  box-shadow:0 12px 26px -14px color-mix(in srgb,var(--svc) 70%,transparent);outline:none}
+.svc-badge{flex:0 0 38px;height:38px;border-radius:12px;display:grid;place-items:center;color:var(--svc-fg,#fff);
+  background:var(--svc)}
+.svc-badge svg{display:block}
+.svc-name{flex:1;font-size:1rem}
+.svc-action{font-size:.85rem;font-weight:700;color:var(--accent);background:color-mix(in srgb,var(--accent) 11%,white);
+  padding:8px 16px;border-radius:999px;transition:background .15s,color .15s}
+.svc:hover .svc-action{background:var(--accent);color:#fff}
+.empty{color:var(--muted)}
+
+/* ---------- Button-Designs ---------- */
+/* brand: ganze Zeile in Markenfarbe */
+.style-brand .svc{background:var(--svc);border-color:transparent;color:var(--svc-fg)}
+.style-brand .svc-badge{background:transparent;color:var(--svc-fg);flex-basis:28px}
+.style-brand .svc-action{background:color-mix(in srgb,var(--svc-fg) 16%,transparent);color:var(--svc-fg)}
+.style-brand .svc:hover .svc-action{background:var(--svc-fg);color:var(--svc)}
+.style-brand .svc:hover{box-shadow:0 14px 28px -14px var(--svc)}
+/* minimal: nur Logo in Markenfarbe, Trennlinien, Pfeil */
+.style-minimal .services{gap:0}
+.style-minimal .svc{background:transparent;border:0;border-bottom:1px solid var(--line);border-radius:0;padding:14px 4px}
+.style-minimal .svc:last-child{border-bottom:0}
+.style-minimal .svc-badge{background:transparent;color:var(--svc-ink);flex-basis:30px;height:30px}
+.style-minimal .svc-badge svg{width:26px;height:26px}
+.style-minimal .svc-action{background:none;color:var(--ink);padding:6px 4px}
+.style-minimal .svc-action::after{content:" →"}
+.style-minimal .svc:hover{transform:none;box-shadow:none}
+.style-minimal .svc:hover .svc-action{background:none;color:var(--accent)}
+/* outline: runde Pillen mit farbigem Rand */
+.style-outline .svc{border-radius:999px;border:2px solid var(--svc);padding:8px 8px 8px 10px}
+.style-outline .svc-badge{border-radius:50%;flex-basis:36px;height:36px}
+.style-outline .svc-action{background:var(--svc);color:var(--svc-fg)}
+.style-outline .svc:hover .svc-action{background:var(--svc);color:var(--svc-fg);opacity:.9}
+
+/* ---------- Dunkles Farbschema ---------- */
+.scheme-dark{--ink:#f5f6fb;--muted:#9aa3b5;--line:rgba(255,255,255,.10);--bg:#0b0b12;--card:#15151f;color-scheme:dark}
+.scheme-dark .card{box-shadow:0 30px 80px -30px rgba(0,0,0,.8)}
+.scheme-dark .svc{background:#1d1d29}
+.scheme-dark.style-brand .svc{background:var(--svc)}
+.scheme-dark.style-minimal .svc{background:transparent}
+.scheme-dark.style-cards .svc-action{background:color-mix(in srgb,var(--accent) 22%,#15151f);color:color-mix(in srgb,var(--accent) 40%,white)}
+.scheme-dark.style-outline .svc{border-color:var(--svc-ink)}
+.scheme-dark.style-outline .svc-badge{box-shadow:0 0 0 1px rgba(255,255,255,.15)}
+.scheme-dark.style-minimal .svc-action{color:var(--ink)}
+.scheme-dark .chip{background:rgba(20,20,30,.85);color:#fff}
+.scheme-dark .countdown div{background:color-mix(in srgb,var(--accent) 16%,#15151f)}
+.scheme-dark .consent{background:#15151f}
+.scheme-dark .consent-actions button{background:#232332}
+.scheme-dark .backdrop-img{opacity:.35}
+
+.countdown{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:16px}
+.countdown div{background:color-mix(in srgb,var(--accent) 8%,white);border-radius:14px;padding:10px 4px}
+.countdown b{display:block;font-size:1.4rem;font-weight:800;font-variant-numeric:tabular-nums;color:var(--ink)}
+.countdown span{font-size:.72rem;color:var(--muted);font-weight:600}
+
+footer{margin-top:22px;color:var(--muted);font-size:.8rem;display:flex;flex-direction:column;gap:6px;align-items:center}
+.powered b{color:var(--ink)}
+footer a,.linklike{color:var(--muted);text-decoration:underline;background:none;border:0;font:inherit;cursor:pointer}
+
+.consent{position:fixed;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom));max-width:480px;margin:0 auto;background:#fff;
+  border:1px solid var(--line);border-radius:18px;padding:16px;font-size:.88rem;color:var(--ink);
+  box-shadow:0 20px 60px -20px rgba(15,23,42,.35);animation:rise .35s ease-out both}
+.consent a{color:var(--ink)}
+.consent-actions{display:flex;gap:10px;margin-top:12px}
+.consent-actions button{flex:1;padding:12px;border-radius:12px;border:1px solid var(--line);font:inherit;font-weight:700;cursor:pointer;
+  background:#f1f3f8;color:var(--ink)}
+#consent-accept{background:var(--accent);border-color:var(--accent);color:#fff}
+
+@media (min-width:700px){body{padding-top:56px}.card{padding:24px 24px 26px}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+/* ---------- Bio-Seite ---------- */
+.bio-head{display:flex;justify-content:center;margin:6px 0 14px}
+.avatar{width:104px;height:104px;border-radius:50%;object-fit:cover;display:block;box-shadow:0 0 0 4px var(--card),0 0 0 6px color-mix(in srgb,var(--accent) 45%,transparent),0 16px 30px -14px rgba(15,23,42,.5)}
+.bio-text{color:var(--muted);font-size:.95rem;margin:10px auto 0;max-width:34ch}
+.type-bio .services{margin-top:20px}
+.socials{display:flex;justify-content:center;flex-wrap:wrap;gap:6px;margin-top:14px}
+.socials a{width:42px;height:42px;display:grid;place-items:center;border-radius:12px;color:var(--svc-ink);transition:background .15s,transform .15s}
+.socials a:hover{background:color-mix(in srgb,var(--svc-ink) 10%,transparent);transform:translateY(-2px)}
+.releases{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;text-align:left}
+.rel{text-decoration:none;color:var(--ink);display:flex;flex-direction:column;gap:2px;min-width:0}
+.rel img,.rel-ph{width:100%;aspect-ratio:1;border-radius:12px;object-fit:cover;display:block;margin-bottom:4px;box-shadow:0 8px 18px -12px rgba(15,23,42,.5);transition:transform .15s}
+.rel-ph{background:linear-gradient(135deg,var(--accent),#ff4d8d)}
+.rel:hover img{transform:translateY(-2px)}
+.rel b{font-size:.82rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rel small{font-size:.74rem;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* ---------- Tourdaten ---------- */
+.shows{display:flex;flex-direction:column;gap:8px;text-align:left}
+.show{display:flex;align-items:center;gap:12px;padding:10px;border-radius:16px;border:1px solid var(--line);background:var(--card)}
+.show-date{flex:0 0 48px;height:52px;border-radius:12px;display:flex;flex-direction:column;align-items:center;justify-content:center;
+  background:color-mix(in srgb,var(--accent) 10%,var(--card));color:var(--accent);font-size:.7rem;font-weight:800;text-transform:uppercase;letter-spacing:.04em}
+.show-date b{font-size:1.25rem;line-height:1;color:var(--ink)}
+.show-info{flex:1;min-width:0;display:flex;flex-direction:column}
+.show-info b{font-size:.98rem}.show-info small{color:var(--muted);font-size:.8rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.show-btn{flex:0 0 auto;background:var(--accent);color:#fff;text-decoration:none;font-weight:700;font-size:.85rem;padding:9px 14px;border-radius:999px}
+.show-btn.off{background:color-mix(in srgb,var(--muted) 18%,transparent);color:var(--muted)}
+.show-btn:hover{filter:brightness(1.08)}
+.scheme-dark .show{background:#1d1d29}
+
+/* Impressum / Datenschutz */
+.legal{text-align:left;max-width:640px}
+.legal h1{margin-bottom:12px}.legal h2{font-size:1rem;margin:18px 0 6px}
+.legal p{color:var(--ink);font-size:.92rem;line-height:1.55;margin:0 0 10px}.legal .muted{color:var(--muted)}
+.legal a{color:var(--accent)}
+.legal-warn{background:#fff7ed;border:1px solid #fed7aa;color:#9a3412 !important;border-radius:12px;padding:10px 12px}
+
+footer .owner{font-weight:600}

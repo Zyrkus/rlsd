@@ -1,0 +1,1071 @@
+// Admin-Oberfläche: Workspaces und Links verwalten. Reines JavaScript, keine Abhängigkeiten.
+(function () {
+  "use strict";
+  var app = document.getElementById("app");
+  var ME = null;
+  var SVC = {};
+  var workspacesCache = null;
+  // Link, der per /admin?url=… übergeben wurde (Kurzbefehl, Lesezeichen, Teilen). Wird im nächsten neuen Link eingesetzt.
+  var pendingSource = (function () {
+    try {
+      var q = new URLSearchParams(location.search);
+      var v = (q.get("url") || q.get("text") || "").trim();
+      var m = v.match(/https:\/\/\S+/);
+      if (m) v = m[0];
+      if (v) history.replaceState(null, "", location.pathname + location.hash);
+      return v.slice(0, 500);
+    } catch (e) { return ""; }
+  })();
+
+  // ---------- Helfer ----------
+  function h(tag, attrs) {
+    var el = document.createElement(tag);
+    attrs = attrs || {};
+    Object.keys(attrs).forEach(function (k) {
+      var v = attrs[k];
+      if (v === null || v === undefined || v === false) return;
+      if (k === "class") el.className = v;
+      else if (k === "text") el.textContent = v;
+      else if (k === "html") el.innerHTML = v; // nur für feste, eigene Inhalte
+      else if (k.slice(0, 2) === "on") el.addEventListener(k.slice(2), v);
+      else if (k === "style") el.setAttribute("style", v);
+      else if (k in el && typeof v !== "string") el[k] = v;
+      else el.setAttribute(k, v === true ? "" : v);
+    });
+    for (var i = 2; i < arguments.length; i++) append(el, arguments[i]);
+    return el;
+  }
+  function append(el, c) {
+    if (c === null || c === undefined || c === false) return;
+    if (Array.isArray(c)) return c.forEach(function (x) { append(el, x); });
+    el.appendChild(typeof c === "string" || typeof c === "number" ? document.createTextNode(String(c)) : c);
+  }
+  function esc(s) {
+    return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+    });
+  }
+  function slugify(s) {
+    return String(s || "").toLowerCase().replace(/ä/g, "ae").replace(/ö/g, "oe").replace(/ü/g, "ue").replace(/ß/g, "ss")
+      .normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 80);
+  }
+  function debounce(fn, ms) { var t; return function () { var a = arguments; clearTimeout(t); t = setTimeout(function () { fn.apply(null, a); }, ms); }; }
+  function svgIcon(key, size) {
+    var ns = "http://www.w3.org/2000/svg";
+    var svg = document.createElementNS(ns, "svg");
+    svg.setAttribute("viewBox", "0 0 24 24"); svg.setAttribute("width", size || 20); svg.setAttribute("height", size || 20);
+    svg.setAttribute("fill", "currentColor"); svg.setAttribute("aria-hidden", "true");
+    var path = document.createElementNS(ns, "path");
+    path.setAttribute("d", (SVC[key] || SVC.custom || {}).icon || "");
+    svg.appendChild(path);
+    return svg;
+  }
+  // Dienst aus einem eingefügten Link erkennen (gleiche Regeln wie der Server)
+  var HOSTS = [
+    [/(^|\.)open\.spotify\.com$|^spotify\.link$/, "spotify"], [/(^|\.)podcasts\.apple\.com$/, "apple_podcasts"],
+    [/(^|\.)music\.apple\.com$|(^|\.)itunes\.apple\.com$/, "apple_music"], [/(^|\.)music\.youtube\.com$/, "youtube_music"],
+    [/(^|\.)youtube\.com$|^youtu\.be$/, "youtube"], [/(^|\.)deezer\.com$|^deezer\.page\.link$|^link\.deezer\.com$/, "deezer"],
+    [/(^|\.)music\.amazon\.[a-z.]+$/, "amazon_music"], [/(^|\.)tidal\.com$/, "tidal"], [/(^|\.)soundcloud\.com$/, "soundcloud"],
+    [/(^|\.)beatport\.com$/, "beatport"], [/(^|\.)traxsource\.com$/, "traxsource"], [/(^|\.)bandcamp\.com$/, "bandcamp"],
+    [/(^|\.)pandora\.com$/, "pandora"], [/(^|\.)audiomack\.com$/, "audiomack"], [/(^|\.)napster\.com$/, "napster"],
+    [/(^|\.)shazam\.com$/, "shazam"], [/(^|\.)pocketcasts\.com$|^pca\.st$/, "pocket_casts"], [/(^|\.)overcast\.fm$/, "overcast"],
+    [/(^|\.)castbox\.fm$/, "castbox"], [/(^|\.)podcastaddict\.com$/, "podcast_addict"], [/(^|\.)audible\.[a-z.]+$/, "audible"],
+    [/(^|\.)bandsintown\.com$/, "bandsintown"], [/(^|\.)songkick\.com$/, "songkick"], [/(^|\.)ticketmaster\.[a-z.]+$/, "ticketmaster"],
+    [/(^|\.)eventim\.[a-z.]+$|(^|\.)reservix\.de$|(^|\.)dice\.fm$/, "tickets"], [/(^|\.)instagram\.com$/, "instagram"],
+    [/(^|\.)tiktok\.com$/, "tiktok"], [/(^|\.)facebook\.com$/, "facebook"], [/(^|\.)x\.com$|(^|\.)twitter\.com$/, "x"],
+    [/(^|\.)threads\.(net|com)$/, "threads"], [/(^|\.)snapchat\.com$/, "snapchat"], [/(^|\.)twitch\.tv$/, "twitch"],
+    [/(^|\.)discord\.(gg|com)$/, "discord"], [/(^|\.)patreon\.com$/, "patreon"], [/(^|\.)whatsapp\.com$|^wa\.me$/, "whatsapp"],
+  ];
+  function detectService(u) {
+    try { var host = new URL(u).hostname.toLowerCase(); for (var i = 0; i < HOSTS.length; i++) if (HOSTS[i][0].test(host)) return HOSTS[i][1]; } catch (e) {}
+    return null;
+  }
+
+  function fmt(n) { return new Intl.NumberFormat("de-DE").format(n || 0); }
+  function rate(c, v) { return v ? (Math.round((c / v) * 1000) / 10).toLocaleString("de-DE") + " %" : "–"; }
+
+  function toast(msg, type) {
+    var t = h("div", { class: "toast " + (type || "ok"), text: msg });
+    document.getElementById("toasts").appendChild(t);
+    setTimeout(function () { t.classList.add("out"); setTimeout(function () { t.remove(); }, 300); }, 3200);
+  }
+
+  function api(path, opts) {
+    opts = opts || {};
+    return fetch("/api/admin/" + path, {
+      method: opts.method || "GET",
+      headers: opts.body ? { "Content-Type": "application/json" } : {},
+      body: opts.body ? JSON.stringify(opts.body) : undefined,
+      credentials: "same-origin",
+    }).then(function (res) {
+      return res.json().catch(function () { return {}; }).then(function (data) {
+        if (res.status === 401 && path !== "login") { renderLogin(); var e0 = new Error("auth"); e0.silent = true; throw e0; }
+        if (!res.ok) { var e = new Error(data.error || "Fehler " + res.status); e.field = data.field; throw e; }
+        return data;
+      });
+    });
+  }
+  function onError(err) { if (!err.silent) toast(err.message || "Fehler", "err"); }
+
+  function copy(text) {
+    (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject()).then(
+      function () { toast("Link kopiert"); },
+      function () { window.prompt("Link kopieren:", text); }
+    );
+  }
+  function publicUrl(ws, slug) { return ME.baseUrl.replace(/\/$/, "") + "/" + ws + "/" + slug; }
+
+  var TYPES = [
+    ["release", "Release"], ["prerelease", "Pre-Release"], ["playlist", "Playlist"], ["bio", "Bio"],
+    ["podcast", "Podcast"], ["tour", "Tour"], ["content", "Sonstiges"],
+  ];
+  var TYPE_LABEL = {}; TYPES.forEach(function (t) { TYPE_LABEL[t[0]] = t[1]; });
+  var STATUS_LABEL = { published: "Live", draft: "Entwurf", archived: "Archiv" };
+  var SWATCHES = ["#5B5BF7", "#FF4D8D", "#F97316", "#10B981", "#0EA5E9", "#8B5CF6", "#111827", "#E11D48"];
+  var QUICK = ["spotify", "apple_music", "youtube_music", "deezer", "amazon_music", "tidal", "soundcloud", "beatport"];
+
+  // ---------- Login ----------
+  function renderLogin() {
+    app.innerHTML = "";
+    var pw = h("input", { type: "password", id: "pw", autocomplete: "current-password", required: true, placeholder: "Passwort" });
+    var btn = h("button", { class: "btn primary wide", type: "submit", text: "Anmelden" });
+    var form = h("form", {
+      class: "login-card",
+      onsubmit: function (e) {
+        e.preventDefault();
+        btn.disabled = true; btn.textContent = "Prüfe …";
+        api("login", { method: "POST", body: { password: pw.value } })
+          .then(function () { boot(); })
+          .catch(function (err) { onError(err); pw.select(); })
+          .then(function () { btn.disabled = false; btn.textContent = "Anmelden"; });
+      },
+    },
+      h("div", { class: "logo-mark big" }),
+      h("h1", { text: app.dataset.brand }),
+      h("p", { class: "muted", text: "Admin-Bereich – bitte anmelden" }),
+      h("label", { for: "pw", class: "sr", text: "Passwort" }), pw, btn
+    );
+    app.appendChild(h("div", { class: "login-wrap" }, form));
+    pw.focus();
+  }
+
+  // ---------- Grundgerüst ----------
+  function loadWorkspaces(force) {
+    if (workspacesCache && !force) return Promise.resolve(workspacesCache);
+    return api("workspaces").then(function (list) { workspacesCache = list; return list; });
+  }
+
+  function shell(activeSlug, content) {
+    return loadWorkspaces().then(function (list) {
+      app.innerHTML = "";
+      var nav = h("nav", { class: "ws-nav" },
+        h("p", { class: "nav-label", text: "Workspaces" }),
+        list.map(function (w) {
+          return h("a", { href: "#/w/" + w.slug, class: "ws-item" + (w.slug === activeSlug ? " active" : "") },
+            h("span", { class: "ws-dot", text: w.name.charAt(0).toUpperCase() }), h("span", { text: w.name }),
+            h("em", { text: String((w.links && w.links[0] && w.links[0].count) || 0) }));
+        }),
+        h("button", { class: "ws-add", type: "button", onclick: openWorkspaceModal, text: "+ Neuer Workspace" })
+      );
+      var side = h("aside", { class: "side" },
+        h("a", { class: "brand", href: "#/" }, h("span", { class: "logo-mark" }), h("span", { text: ME.brand })),
+        nav,
+        h("div", { class: "side-foot" },
+          h("a", { href: "/", target: "_blank", rel: "noopener", text: "Hauptseite ↗" }),
+          h("button", { class: "linklike", type: "button", text: "Abmelden", onclick: function () {
+            api("logout", { method: "POST" }).then(renderLogin);
+          } })
+        )
+      );
+      app.appendChild(h("div", { class: "layout" }, side, h("main", { class: "main" }, content)));
+    });
+  }
+
+  // ---------- Startseite ----------
+  function viewHome() {
+    return loadWorkspaces(true).then(function (list) {
+      // Übergebener Link: bei nur einem Workspace direkt in den neuen Link
+      if (pendingSource && list.length === 1) { location.hash = "#/w/" + list[0].slug + "/new"; return; }
+      var cards = list.map(function (w) {
+        var count = (w.links && w.links[0] && w.links[0].count) || 0;
+        return h("a", { class: "ws-card", href: "#/w/" + w.slug },
+          h("span", { class: "ws-avatar", text: w.name.charAt(0).toUpperCase() }),
+          h("div", null, h("h3", { text: w.name }), h("p", { class: "muted", text: "/" + w.slug })),
+          h("span", { class: "count", text: count + (count === 1 ? " Link" : " Links") }));
+      });
+      cards.push(h("button", { class: "ws-card add", type: "button", onclick: openWorkspaceModal },
+        h("span", { class: "ws-avatar plus", text: "+" }), h("div", null, h("h3", { text: "Neuer Workspace" }),
+          h("p", { class: "muted", text: "Für einen Artist, ein Label oder eine Playlist-Marke" }))));
+      return shell(null, [
+        h("header", { class: "page-head" },
+          h("div", null, h("h1", { text: "Workspaces" }), h("p", { class: "muted", text: "Jeder Workspace bündelt die Links eines Artists oder Labels." }))),
+        pendingSource && list.length ? h("div", { class: "hint" }, h("b", { text: "Link bereit: " }), "Wähle den Workspace – der neue Link startet dann automatisch mit dem Scan.") : null,
+        list.length ? null : h("div", { class: "hint" }, h("b", { text: "Los geht's: " }), "Lege deinen ersten Workspace an – pro Label, Artist oder Playlist-Marke einen."),
+        h("div", { class: "ws-grid" }, cards),
+      ]);
+    });
+  }
+
+  function openWorkspaceModal() {
+    var name = h("input", { id: "ws-name", placeholder: "z. B. Mein Label", maxlength: 80, required: true });
+    var slug = h("input", { id: "ws-slug", placeholder: "meinlabel", maxlength: 80 });
+    var slugTouched = false;
+    var preview = h("p", { class: "muted small" });
+    function upd() {
+      if (!slugTouched) slug.value = slugify(name.value);
+      preview.textContent = "Links sehen dann so aus: " + publicUrl(slug.value || "…", "songname");
+    }
+    name.addEventListener("input", upd);
+    slug.addEventListener("input", function () { slugTouched = true; slug.value = slugify(slug.value); upd(); });
+    upd();
+    var submit = h("button", { class: "btn primary", type: "submit", text: "Workspace anlegen" });
+    var modal = modalBox("Neuer Workspace", h("form", {
+      onsubmit: function (e) {
+        e.preventDefault(); submit.disabled = true;
+        api("workspaces", { method: "POST", body: { name: name.value, slug: slug.value } })
+          .then(function (ws) { close(); toast("Workspace „" + ws.name + "“ angelegt"); workspacesCache = null; location.hash = "#/w/" + ws.slug; })
+          .catch(onError).then(function () { submit.disabled = false; });
+      },
+    },
+      h("label", { for: "ws-name", text: "Name" }), name,
+      h("label", { for: "ws-slug", text: "Kurzname in der Link-Adresse" }), slug, preview,
+      h("div", { class: "modal-actions" }, h("button", { class: "btn", type: "button", text: "Abbrechen", onclick: function () { close(); } }), submit)
+    ));
+    var close = modal.close;
+    name.focus();
+  }
+
+  function modalBox(title, body) {
+    var overlay = h("div", { class: "overlay", onclick: function (e) { if (e.target === overlay) close(); } },
+      h("div", { class: "modal", role: "dialog", "aria-modal": "true", "aria-label": title }, h("h2", { text: title }), body));
+    function close() { overlay.remove(); document.removeEventListener("keydown", esc); }
+    function esc(e) { if (e.key === "Escape") close(); }
+    document.addEventListener("keydown", esc);
+    document.body.appendChild(overlay);
+    return { close: close };
+  }
+
+  // ---------- Workspace ----------
+  function viewWorkspace(slug) {
+    if (pendingSource) { location.hash = "#/w/" + encodeURIComponent(slug) + "/new"; return Promise.resolve(); }
+    return api("workspaces/" + encodeURIComponent(slug)).then(function (ws) {
+      var filter = "all", query = "";
+      var listEl = h("div", { class: "link-list" });
+      function draw() {
+        listEl.innerHTML = "";
+        var items = ws.links.filter(function (l) {
+          var okStatus = filter === "all" ? l.status !== "archived" : l.status === filter;
+          var hay = [l.title, l.artist, l.slug].concat(l.tags || []).join(" ").toLowerCase();
+          return okStatus && (!query || hay.indexOf(query) >= 0);
+        });
+        if (!items.length) {
+          listEl.appendChild(h("div", { class: "empty-state" },
+            h("div", { class: "empty-art" }),
+            h("h3", { text: ws.links.length ? "Keine Links in dieser Ansicht" : "Noch keine Links" }),
+            h("p", { class: "muted", text: "Füge einen Spotify-Link oder eine UPC ein – den Rest erledigt der Scanner." }),
+            h("a", { class: "btn primary", href: "#/w/" + ws.slug + "/new", text: "+ Ersten Link anlegen" })));
+          return;
+        }
+        items.forEach(function (l) {
+          var url = publicUrl(ws.slug, l.slug);
+          listEl.appendChild(h("div", { class: "link-row" },
+            l.cover_url ? h("img", { class: "thumb", src: l.cover_url, alt: "", loading: "lazy" }) : h("div", { class: "thumb ph" }),
+            h("a", { class: "link-main", href: "#/l/" + l.id },
+              h("b", { text: l.title || l.slug }),
+              h("span", { class: "muted", text: [l.artist, "/" + ws.slug + "/" + l.slug].filter(Boolean).join(" · ") }),
+              (l.tags && l.tags.length) ? h("span", { class: "tags" }, l.tags.slice(0, 4).map(function (t) { return h("em", { text: "#" + t }); })) : null),
+            h("span", { class: "tag", text: TYPE_LABEL[l.type] || l.type }),
+            h("span", { class: "pill " + l.status, text: STATUS_LABEL[l.status] }),
+            h("div", { class: "kpis" },
+              h("span", null, h("b", { text: fmt(l.stats.visits) }), " Besuche"),
+              h("span", null, h("b", { text: fmt(l.stats.clicks) }), " Klicks"),
+              h("span", null, h("b", { text: rate(l.stats.clicks, l.stats.visits) }), " Quote")),
+            h("div", { class: "row-actions" },
+              h("button", { class: "icon-btn", type: "button", title: "Link kopieren", text: "⧉", onclick: function () { copy(url); } }),
+              h("a", { class: "icon-btn", href: url, target: "_blank", rel: "noopener", title: "Öffnen", text: "↗" }),
+              h("a", { class: "btn small", href: "#/l/" + l.id, text: "Bearbeiten" }))));
+        });
+      }
+      var tabs = h("div", { class: "tabs" }, [["all", "Alle"], ["published", "Live"], ["draft", "Entwürfe"], ["archived", "Archiv"]].map(function (t) {
+        return h("button", { type: "button", class: "tab" + (t[0] === filter ? " active" : ""), text: t[1], onclick: function (e) {
+          filter = t[0];
+          tabs.querySelectorAll(".tab").forEach(function (b) { b.classList.remove("active"); });
+          e.currentTarget.classList.add("active"); draw();
+        } });
+      }));
+      var totals = ws.links.reduce(function (a, l) { a.v += l.stats.visits; a.c += l.stats.clicks; a.s += l.stats.spotify_clicks; return a; }, { v: 0, c: 0, s: 0 });
+      draw();
+      return shell(ws.slug, [
+        h("header", { class: "page-head" },
+          h("div", null, h("h1", { text: ws.name }), h("p", { class: "muted", text: ME.baseUrl.replace(/^https?:\/\//, "") + "/" + ws.slug + "/…" })),
+          h("div", { class: "head-actions" },
+            h("button", { class: "btn", type: "button", text: "Einstellungen", onclick: function () { openSettings(ws); } }),
+            h("button", { class: "btn", type: "button", text: "Export", onclick: function () { openExport(ws); } }),
+            h("button", { class: "btn", type: "button", text: "Kanäle (" + (ws.channels || []).length + ")", onclick: function () { openChannels(ws); } }),
+            h("button", { class: "btn", type: "button", text: "Sammel-Import", onclick: function () { openImport(ws); } }),
+            h("a", { class: "btn primary", href: "#/w/" + ws.slug + "/new", text: "+ Neuer Link" }))),
+        !ws.imprint_url && !(ws.imprint && ws.imprint.name) ? h("div", { class: "hint soft" }, "Deine Links zeigen im Seitenfuß noch das Impressum von " + ME.brand + ". ",
+          h("button", { class: "linklike", type: "button", text: "Eigenes Impressum hinterlegen", onclick: function () { openSettings(ws); } })) : null,
+        h("div", { class: "stat-tiles" },
+          tile("Links", fmt(ws.links.length)), tile("Besuche (30 T.)", fmt(totals.v)),
+          tile("Klicks (30 T.)", fmt(totals.c)), tile("Klickquote", rate(totals.c, totals.v)), tile("Spotify-Klicks", fmt(totals.s))),
+        h("div", { class: "list-tools" }, tabs, h("input", { class: "search", type: "search", placeholder: "Suchen: Titel, Artist, Tag …", oninput: function (e) { query = e.target.value.trim().toLowerCase(); draw(); } })),
+        listEl,
+      ]);
+    });
+  }
+  // Workspace-Einstellungen: Name und (optional) eigene Rechtstexte für den Seitenfuß
+  function openSettings(ws) {
+    var I = ws.imprint || {};
+    var mode = I.name ? "hosted" : ws.imprint_url ? "link" : "std";
+    var name = h("input", { value: ws.name || "", maxlength: 80 });
+    var legal = h("input", { value: ws.legal_name || "", maxlength: 120, placeholder: "leer = " + (ws.name || "Name des Workspace") });
+    var imp = h("input", { value: ws.imprint_url || "", type: "url", placeholder: "https://deine-seite.de/impressum" });
+    var pri = h("input", { value: ws.privacy_url || "", type: "url", placeholder: "https://deine-seite.de/datenschutz" });
+    var f = {
+      name: h("input", { value: I.name || "", maxlength: 120, placeholder: "Vor- und Nachname oder Firma" }),
+      address: h("textarea", { rows: 3, maxlength: 300, placeholder: "Straße Nr.\nPLZ Ort\nLand" }),
+      email: h("input", { value: I.email || "", type: "email", maxlength: 160 }),
+      phone: h("input", { value: I.phone || "", maxlength: 60, placeholder: "optional" }),
+      representative: h("input", { value: I.representative || "", maxlength: 160, placeholder: "optional, z. B. Geschäftsführer" }),
+      register: h("input", { value: I.register || "", maxlength: 160, placeholder: "optional, z. B. Amtsgericht …, HRB …" }),
+      vat: h("input", { value: I.vat || "", maxlength: 40, placeholder: "optional" }),
+    };
+    f.address.value = I.address || "";
+    var err = h("p", { class: "form-error" });
+    var row = function (label, input, hint) { return h("div", { class: "field" }, h("label", { text: label }), input, hint ? h("p", { class: "hint-text", text: hint }) : null); };
+    var opt = function (val, title, sub) {
+      var r = h("input", { type: "radio", name: "legal-mode", value: val });
+      r.checked = mode === val;
+      r.addEventListener("change", function () { mode = val; sync(); });
+      return h("label", { class: "choice" }, r, h("span", null, h("b", { text: title }), h("small", { class: "muted", text: sub })));
+    };
+    var linkBox = h("div", { class: "choice-body" }, row("Link zum Impressum", imp), row("Link zur Datenschutzerklärung", pri));
+    var hostBox = h("div", { class: "choice-body" },
+      row("Name / Firma", f.name), row("Anschrift", f.address, "Muss eine erreichbare Postanschrift sein. Wer die Privatadresse nicht zeigen will, nutzt eine Impressum-Adresse eines Dienstleisters."),
+      row("E-Mail", f.email), row("Telefon", f.phone), row("Vertreten durch", f.representative), row("Registereintrag", f.register), row("USt-IdNr.", f.vat),
+      h("p", { class: "muted small", text: "Wir erstellen daraus dein Impressum und eine passende Datenschutzerklärung – unter " + ME.baseUrl.replace(/^https?:\/\//, "") + "/" + ws.slug + "/impressum." }));
+    function sync() { linkBox.hidden = mode !== "link"; hostBox.hidden = mode !== "hosted"; }
+    var save = h("button", { class: "btn primary", type: "button", text: "Speichern" });
+    var m = modalBox("Einstellungen – " + ws.name, h("div", { class: "settings" },
+      row("Name", name),
+      row("Im Seitenfuß angezeigt als", legal, "„Eine Seite von …“"),
+      h("h3", { class: "sub-head", text: "Impressum & Datenschutz deiner Links" }),
+      h("div", { class: "choices" },
+        opt("std", "Standard von " + ME.brand, "Links verweisen auf Impressum und Datenschutz von " + ME.brand + "."),
+        opt("link", "Meine Website", "Ich habe eigene Seiten und verlinke sie."),
+        opt("hosted", "Hier anlegen", "Ich habe keine eigene Website – " + ME.brand + " zeigt mein Impressum.")),
+      linkBox, hostBox, err,
+      h("div", { class: "modal-actions" }, save)));
+    sync();
+    save.addEventListener("click", function () {
+      err.textContent = ""; save.disabled = true;
+      var body = { name: name.value, legal_name: legal.value, imprint_url: "", privacy_url: "", imprint: null };
+      if (mode === "link") { body.imprint_url = imp.value; body.privacy_url = pri.value; }
+      if (mode === "hosted") { body.imprint = {}; Object.keys(f).forEach(function (k) { body.imprint[k] = f[k].value; }); }
+      api("workspaces/" + ws.slug, { method: "PUT", body: body })
+        .then(function () { m.close(); toast("Gespeichert"); workspacesCache = null; route(); })
+        .catch(function (e) { err.textContent = (e && e.message) || "Speichern fehlgeschlagen."; })
+        .then(function () { save.disabled = false; });
+    });
+  }
+
+  // Daten-Export (CSV) – im Paket Label Pro
+  function openExport(ws) {
+    var allowed = ws.plan === "label_pro" || ws.plan === "enterprise";
+    if (!allowed) {
+      modalBox("Daten-Export", h("div", null,
+        h("p", { text: "Mit dem Export lädst du alle Besuche und Klicks deiner Links als Tabelle herunter – für Excel, Google Sheets oder dein eigenes Reporting." }),
+        h("p", { class: "muted small", text: "Der Export ist im Paket Label Pro enthalten. Die Statistik im Dashboard steht dir in jedem Paket zur Verfügung." })));
+      return;
+    }
+    var kind = h("select", null, h("option", { value: "clicks", text: "Klicks auf Dienste" }), h("option", { value: "visits", text: "Besuche" }));
+    var days = h("select", null, h("option", { value: "30", text: "Letzte 30 Tage" }), h("option", { value: "90", text: "Letzte 90 Tage" }), h("option", { value: "365", text: "Letztes Jahr" }));
+    days.value = "90";
+    var go = h("button", { class: "btn primary", type: "button", text: "CSV herunterladen" });
+    var m = modalBox("Daten-Export – " + ws.name, h("div", null,
+      h("p", { class: "muted small", text: "Eine Zeile pro Besuch bzw. Klick, mit Link, Kanal, Land, Gerät und Kampagne. Ohne IP-Adressen. Öffnet direkt in Excel." }),
+      h("div", { class: "field" }, h("label", { text: "Daten" }), kind),
+      h("div", { class: "field" }, h("label", { text: "Zeitraum" }), days),
+      h("div", { class: "modal-actions" }, go)));
+    go.addEventListener("click", function () {
+      go.disabled = true;
+      fetch("/api/admin/workspaces/" + encodeURIComponent(ws.slug) + "/export?kind=" + kind.value + "&days=" + days.value, { credentials: "same-origin" })
+        .then(function (res) {
+          if (!res.ok) return res.json().then(function (d) { throw new Error(d.error || "Export fehlgeschlagen"); });
+          var name = ((res.headers.get("Content-Disposition") || "").match(/filename="([^"]+)"/) || [])[1] || "export.csv";
+          return res.blob().then(function (b) {
+            var a = h("a", { href: URL.createObjectURL(b), download: name }); document.body.appendChild(a); a.click(); a.remove();
+            toast("Export heruntergeladen"); m.close();
+          });
+        })
+        .catch(onError)
+        .then(function () { go.disabled = false; });
+    });
+  }
+
+  function openChannels(ws) {
+    var list = h("div", { class: "ch-list" });
+    function draw() {
+      list.innerHTML = "";
+      (ws.channels || []).forEach(function (c) {
+        list.appendChild(h("div", { class: "ch-row" },
+          h("span", { class: "ch-code", text: c.code }),
+          h("div", { class: "ch-main" }, h("b", { text: c.name }), h("small", { class: "muted", text: c.kind === "paid" ? "Bezahlt (Ads)" : "Eigene Kanäle" })),
+          h("button", { type: "button", class: "icon-btn danger", title: "Kanal löschen", text: "✕", onclick: function () {
+            if (!confirm("Kanal „" + c.name + "“ löschen? Bereits gezählte Besuche bleiben erhalten.")) return;
+            api("channels/" + c.id, { method: "DELETE" }).then(function () { ws.channels = ws.channels.filter(function (x) { return x.id !== c.id; }); draw(); }).catch(onError);
+          } })));
+      });
+      if (!(ws.channels || []).length) list.appendChild(h("p", { class: "muted small", text: "Noch keine Kanäle." }));
+    }
+    var name = h("input", { placeholder: "z. B. Plakat Berlin" });
+    var kind = h("select", null, h("option", { value: "owned", text: "Eigene Kanäle" }), h("option", { value: "paid", text: "Bezahlt (Ads)" }));
+    function reload() { return api("workspaces/" + ws.slug).then(function (fresh) { ws.channels = fresh.channels; draw(); }); }
+    draw();
+    modalBox("Kanäle – " + ws.name, h("div", null,
+      h("p", { class: "muted small", text: "Jeder Kanal bekommt einen zweistelligen Code. Link-Beispiel: …/" + ws.slug + "/songname/01" }),
+      list,
+      h("div", { class: "ch-add" }, name, kind, h("button", { class: "btn", type: "button", text: "Hinzufügen", onclick: function () {
+        api("workspaces/" + ws.slug + "/channels", { method: "POST", body: { name: name.value, kind: kind.value } })
+          .then(function () { name.value = ""; return reload(); }).catch(onError);
+      } })),
+      h("div", { class: "modal-actions" },
+        h("button", { class: "btn", type: "button", text: "Standard-Kanäle anlegen", onclick: function () {
+          api("workspaces/" + ws.slug + "/channels/defaults", { method: "POST" }).then(function (r) { toast(r.added + " Kanäle angelegt"); return reload(); }).catch(onError);
+        } }),
+        h("button", { class: "btn primary", type: "button", text: "Fertig", onclick: function () { document.querySelector(".overlay").remove(); route(); } }))));
+  }
+
+  function openImport(ws) {
+    var ta = h("textarea", { rows: 8, placeholder: "Ein Link pro Zeile – Spotify, Apple Music, Deezer, TIDAL … oder UPC / ISRC\nhttps://open.spotify.com/album/…\n882557257768" });
+    var artist = h("input", { placeholder: "Artist (optional, falls der Scan keinen findet)" });
+    var live = h("input", { type: "checkbox" });
+    var log = h("div", { class: "import-log" });
+    var go = h("button", { class: "btn primary", type: "button", text: "Links anlegen" });
+    go.addEventListener("click", function () {
+      var lines = ta.value.split(/\n+/).map(function (x) { return x.trim(); }).filter(Boolean);
+      if (!lines.length) { toast("Bitte mindestens eine Zeile einfügen.", "err"); return; }
+      go.disabled = true; log.innerHTML = "";
+      var ok = 0;
+      lines.reduce(function (p, line) {
+        return p.then(function () {
+          var row = h("div", { class: "import-row" }, h("span", { class: "dot run" }), h("span", { text: line }));
+          log.appendChild(row);
+          return api("scan", { method: "POST", body: { source: line, artist: artist.value } }).then(function (r) {
+            var base = slugify(r.title || "link") || "link";
+            var future = r.releaseDate && new Date(r.releaseDate + "T00:00:00") > new Date();
+            var type = /\/playlist\//.test(line) ? "playlist" : future ? "prerelease" : "release";
+            function attempt(slug, n) {
+              return api("links", { method: "POST", body: {
+                workspace_id: ws.id, slug: slug, type: type, status: live.checked ? "published" : "draft",
+                title: r.title, artist: r.artist || artist.value || ws.name, cover_url: r.cover, upc: r.upc, isrc: r.isrc, release_date: r.releaseDate || "",
+                theme: { style: "cards", scheme: "light" }, tags: ["import"], destinations: r.destinations,
+              } }).catch(function (err) { if (/vergeben/.test(err.message) && n < 9) return attempt(base + "-" + (n + 1), n + 1); throw err; });
+            }
+            return attempt(base, 1).then(function (saved) {
+              ok++;
+              row.innerHTML = "";
+              row.appendChild(h("span", { class: "dot ok" }));
+              row.appendChild(h("a", { href: "#/l/" + saved.id, text: (r.title || saved.slug) + " – " + r.destinations.length + " Dienste" +
+                (r.missing && r.missing.length ? " (fehlt: " + r.missing.map(function (m) { return (SVC[m.service] || {}).label; }).join(", ") + ")" : "") }));
+            });
+          }).catch(function (err) {
+            row.innerHTML = ""; row.appendChild(h("span", { class: "dot bad" })); row.appendChild(h("span", { text: line + " – " + (err.message || "Fehler") }));
+          });
+        });
+      }, Promise.resolve()).then(function () {
+        go.disabled = false; toast(ok + " von " + lines.length + " Links angelegt"); workspacesCache = null;
+      });
+    });
+    modalBox("Sammel-Import – " + ws.name, h("div", { class: "import" },
+      h("p", { class: "muted small", text: "Für jede Zeile wird gescannt und ein Link angelegt (Tag „import“). Danach in Ruhe prüfen und ergänzen." }),
+      ta, artist,
+      h("label", { class: "check" }, live, h("span", { text: "Sofort veröffentlichen (sonst als Entwurf)" })),
+      log,
+      h("div", { class: "modal-actions" },
+        h("button", { class: "btn", type: "button", text: "Schließen", onclick: function () { document.querySelector(".overlay").remove(); route(); } }), go)));
+  }
+
+  function tile(label, value) { return h("div", { class: "tile" }, h("span", { text: label }), h("b", { text: value })); }
+
+  // ---------- Link-Editor ----------
+  function viewEditor(id, wsSlug) {
+    var load = id
+      ? api("links/" + id)
+      : api("workspaces/" + encodeURIComponent(wsSlug)).then(function (ws) {
+          return { workspaces: ws, type: "release", status: "draft", theme: {}, link_destinations: [], stats: null, _new: true };
+        });
+    return load.then(function (data) { return editor(data); });
+  }
+
+  function editor(data) {
+    var ws = data.workspaces;
+    var isNew = !!data._new;
+    var state = {
+      type: data.type || "release", status: data.status || "draft", title: data.title || "", artist: data.artist || "",
+      cover_url: data.cover_url || "", release_date: data.release_date || "", upc: data.upc || "", isrc: data.isrc || "",
+      slug: data.slug || "", accent: (data.theme && data.theme.accent) || "#5B5BF7",
+      style: (data.theme && data.theme.style) || "cards", scheme: (data.theme && data.theme.scheme) || "light",
+      tags: (data.tags || []).join(", "), fallback_url: data.fallback_url || "",
+      og_title: data.og_title || "", og_description: data.og_description || "", og_image: data.og_image || "",
+      redirect_returning: !!(data.settings && data.settings.redirect_returning),
+      show_releases: data.settings ? !!data.settings.show_releases : true,
+      description: (data.settings && data.settings.description) || "",
+      shows: (data.link_shows || []).map(function (sh) {
+        return { starts_on: sh.starts_on, title: sh.title || "", venue: sh.venue || "", ticket_url: sh.ticket_url || "", action_text: sh.action_text || "", visible: sh.visible !== false };
+      }),
+      destinations: (data.link_destinations || []).map(function (d) {
+        return { service: d.service, label: d.label || "", url: d.url, country: d.country || "", source: d.source || "manual" };
+      }),
+    };
+    var slugTouched = !isNew;
+    var dirty = false;
+
+    // Formularfelder
+    function field(label, input, hint) {
+      return h("div", { class: "field" }, h("label", { text: label }), input, hint ? h("p", { class: "hint-text", text: hint }) : null);
+    }
+    function bind(input, key, after) {
+      input.value = state[key] || "";
+      input.addEventListener("input", function () { state[key] = input.value; dirty = true; if (after) after(); refresh(); });
+      return input;
+    }
+
+    // ---- Schritt 1: ein Feld für alles. Einfügen genügt, der Scan startet von selbst. ----
+    var sourceIn = h("input", { class: "big-input", placeholder: "Link einfügen – Spotify, Apple Music, Deezer, TIDAL, YouTube … oder UPC / ISRC",
+      value: data.upc || data.isrc || "", autocomplete: "off", spellcheck: false });
+    var artistHint = h("input", { placeholder: "Artist (nur nötig, wenn nichts gefunden wird)" });
+    var scanBtn = h("button", { class: "btn primary", type: "button", text: "Suchen" });
+    var scanNotes = h("ul", { class: "notes" });
+    var scanResult = h("div", { class: "scan-result" });
+    var lastScanned = "";
+    function looksComplete(v) { return /^https:\/\/\S+\.\S+\/\S+/.test(v) || /^\d{12,14}$/.test(v.replace(/\s/g, "")) || /^[A-Z]{2}[A-Z0-9]{3}\d{7}$/i.test(v.trim()) || /^spotify:/.test(v); }
+    function runScan() {
+      var v = sourceIn.value.trim();
+      if (!v) { sourceIn.focus(); return; }
+      lastScanned = v;
+      scanBtn.disabled = true; scanBtn.classList.add("loading"); scanBtn.textContent = "Suche …";
+      scanResult.innerHTML = ""; scanResult.appendChild(h("p", { class: "muted small scanning", text: "Suche auf Spotify, Deezer, Apple Music" + (ME.scanner && ME.scanner.tidal ? ", TIDAL" : "") + (ME.scanner && ME.scanner.musicfetch ? " und 30+ weiteren Diensten" : "") + " …" }));
+      api("scan", { method: "POST", body: { source: v, artist: artistHint.value || state.artist } })
+        .then(function (r) {
+          if (r.title && !state.title) state.title = r.title;
+          if (r.artist && !state.artist) state.artist = r.artist;
+          if (r.cover && !state.cover_url) state.cover_url = r.cover;
+          if (r.upc) state.upc = r.upc;
+          if (r.isrc) state.isrc = r.isrc;
+          // Link-Art automatisch: Zukunft = Pre-Release, Playlist = Playlist
+          var future = r.releaseDate && new Date(r.releaseDate + "T00:00:00") > new Date();
+          if (isNew && future) { state.type = "prerelease"; state.release_date = r.releaseDate; }
+          else if (isNew && r.kind === "Playlist") state.type = "playlist";
+          if (r.releaseDate && !state.release_date) state.release_date = r.releaseDate;
+          var added = 0;
+          r.destinations.forEach(function (d) {
+            var existing = state.destinations.find(function (x) { return x.service === d.service && !x.country; });
+            if (existing && existing.url) return;
+            if (existing) existing.url = d.url; else state.destinations.push({ service: d.service, label: "", url: d.url, country: "", source: "scan", note: d.note });
+            added++;
+          });
+          if (!slugTouched) state.slug = slugify(state.title || "");
+          scanNotes.innerHTML = "";
+          r.notes.forEach(function (n) { scanNotes.appendChild(h("li", { text: n })); });
+          drawScanResult(r);
+          syncInputs(); syncType(); drawDests(); refresh(); dirty = true;
+        })
+        .catch(function (err) { scanResult.innerHTML = ""; onError(err); })
+        .then(function () { scanBtn.disabled = false; scanBtn.classList.remove("loading"); scanBtn.textContent = "Suchen"; });
+    }
+    scanBtn.addEventListener("click", runScan);
+    // Am Handy: Link aus der Zwischenablage holen, ohne lange zu tippen und zu halten
+    var clipBtn = null;
+    if (navigator.clipboard && navigator.clipboard.readText) {
+      clipBtn = h("button", { class: "btn ghost clip-btn", type: "button", text: "Aus Zwischenablage" });
+      clipBtn.addEventListener("click", function () {
+        navigator.clipboard.readText().then(function (t) {
+          t = (t || "").trim();
+          var m = t.match(/https:\/\/\S+/);
+          if (m) t = m[0];
+          if (!t) { toast("Zwischenablage ist leer"); return; }
+          sourceIn.value = t; runScan();
+        }).catch(function () { toast("Kein Zugriff auf die Zwischenablage – bitte einfügen"); sourceIn.focus(); });
+      });
+    }
+    if (isNew && pendingSource) { sourceIn.value = pendingSource; pendingSource = ""; setTimeout(runScan, 0); }
+    sourceIn.addEventListener("paste", function () { setTimeout(function () { if (looksComplete(sourceIn.value.trim())) runScan(); }, 30); });
+    sourceIn.addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); runScan(); } });
+    sourceIn.addEventListener("change", function () { var v = sourceIn.value.trim(); if (v && v !== lastScanned && looksComplete(v)) runScan(); });
+
+    // Ergebnis: pro Hauptdienst ✓ gefunden – oder „Suchen ↗“ + Feld zum Einfügen
+    function drawScanResult(r) {
+      scanResult.innerHTML = "";
+      var core = ["spotify", "apple_music", "youtube_music", "deezer", "amazon_music", "tidal", "soundcloud"];
+      var found = 0;
+      var grid = h("div", { class: "found-grid" }, core.map(function (k) {
+        var info = SVC[k];
+        var have = state.destinations.some(function (d) { return d.service === k && d.url; });
+        if (have) found++;
+        var miss = (r.missing || []).find(function (m) { return m.service === k; });
+        var row = h("div", { class: "found-row" + (have ? " ok" : "") },
+          h("span", { class: "badge sm", style: "background:" + info.color + ";color:" + info.fg }, svgIcon(k, 15)),
+          h("b", { text: info.label }));
+        if (have) row.appendChild(h("span", { class: "found-ok", text: "✓ gefunden" }));
+        else {
+          var paste = h("input", { class: "paste-in", placeholder: "Link einfügen" });
+          paste.addEventListener("input", function () {
+            var u = paste.value.trim();
+            if (!/^https:\/\//.test(u)) return;
+            if (detectService(u) && detectService(u) !== k) { toast("Das ist ein " + ((SVC[detectService(u)] || {}).label || "anderer") + "-Link – ich ordne ihn dort zu."); }
+            addOrUpdate(detectService(u) || k, u);
+            drawScanResult(r);
+          });
+          if (miss) row.appendChild(h("a", { class: "btn small", href: miss.search, target: "_blank", rel: "noopener", text: "Suchen ↗" }));
+          row.appendChild(paste);
+        }
+        return row;
+      }));
+      scanResult.appendChild(h("div", { class: "found-head" },
+        h("b", { text: found + " von " + core.length + " Hauptdiensten" }),
+        h("span", { class: "muted small", text: found < core.length ? "Fehlende: „Suchen ↗“ öffnet die Suche, Link kopieren, hier einfügen." : "Alles da." })));
+      scanResult.appendChild(grid);
+      if (r.sources && r.sources.length) scanResult.appendChild(h("p", { class: "muted tiny", text: "Quellen: " + r.sources.join(", ") + (r.upc ? " · UPC " + r.upc : "") + (r.label ? " · " + r.label : "") }));
+    }
+
+    var titleIn = bind(h("input", { maxlength: 200, placeholder: "Songtitel, Playlist-Name …" }), "title", autoSlug);
+    var artistIn = bind(h("input", { maxlength: 200, placeholder: "Artist" }), "artist", autoSlug);
+    var coverIn = bind(h("input", { placeholder: "https://…" }), "cover_url", function () { setThumb(); });
+    var coverThumb = h("div", { class: "cover-thumb" });
+    function setThumb() { coverThumb.style.backgroundImage = /^https:\/\//.test(state.cover_url) ? "url(\"" + state.cover_url.replace(/["\\]/g, "") + "\")" : ""; }
+    setThumb();
+    var dateIn = bind(h("input", { type: "date" }), "release_date");
+    var upcIn = bind(h("input", { placeholder: "UPC" }), "upc");
+    var isrcIn = bind(h("input", { placeholder: "ISRC" }), "isrc");
+    var slugIn = h("input", { maxlength: 80, placeholder: "songname" });
+    slugIn.value = state.slug;
+    var slugState = h("span", { class: "slug-state" });
+    slugIn.addEventListener("input", function () { slugTouched = true; state.slug = slugify(slugIn.value); dirty = true; checkSlug(); refresh(); });
+    slugIn.addEventListener("blur", function () { slugIn.value = state.slug; });
+    function autoSlug() {
+      if (slugTouched) return;
+      state.slug = slugify((state.artist ? state.artist + "-" : "") + state.title);
+      slugIn.value = state.slug; checkSlug();
+    }
+    var checkSlug = debounce(function () {
+      if (!state.slug) { slugState.textContent = ""; return; }
+      api("check-slug?workspace_id=" + ws.id + "&slug=" + encodeURIComponent(state.slug) + (data.id ? "&exclude=" + data.id : ""))
+        .then(function (r) {
+          slugState.textContent = r.available ? "✓ frei" : "✕ vergeben";
+          slugState.className = "slug-state " + (r.available ? "ok" : "bad");
+        }).catch(function () {});
+    }, 350);
+    function syncInputs() {
+      titleIn.value = state.title; artistIn.value = state.artist; coverIn.value = state.cover_url; setThumb();
+      upcIn.value = state.upc; isrcIn.value = state.isrc; slugIn.value = state.slug; checkSlug();
+    }
+
+    var typeSeg = h("div", { class: "segmented" }, TYPES.map(function (t) {
+      return h("button", { type: "button", class: t[0] === state.type ? "on" : "", text: t[1], onclick: function (e) {
+        state.type = t[0]; dirty = true;
+        typeSeg.querySelectorAll("button").forEach(function (b) { b.classList.remove("on"); });
+        e.currentTarget.classList.add("on");
+        dateWrap.hidden = !(state.type === "prerelease" || state.type === "release");
+        showsPanel.hidden = state.type !== "tour";
+        bioPanel.hidden = state.type !== "bio";
+        refresh();
+      } });
+    }));
+    function syncType() {
+      typeSeg.querySelectorAll("button").forEach(function (b, i) { b.classList.toggle("on", TYPES[i][0] === state.type); });
+      dateIn.value = state.release_date || "";
+      dateWrap.hidden = !(state.type === "prerelease" || state.type === "release");
+      showsPanel.hidden = state.type !== "tour";
+      bioPanel.hidden = state.type !== "bio";
+    }
+    var dateWrap = field("Release-Datum", dateIn, "Bei Pre-Releases läuft bis zu diesem Tag ein Countdown.");
+    dateWrap.hidden = !(state.type === "prerelease" || state.type === "release");
+
+    // Dienste
+    var destWrap = h("div", { class: "dests" });
+    var quickWrap = h("div", { class: "quick" });
+    function drawDests() {
+      destWrap.innerHTML = "";
+      state.destinations.forEach(function (d, i) {
+        var sel = h("select", { "aria-label": "Dienst" }, Object.keys(ME.groups).map(function (g) {
+          return h("optgroup", { label: ME.groups[g] }, ME.services.filter(function (s) { return s.group === g; }).map(function (s) {
+            return h("option", { value: s.key, text: s.label, selected: s.key === d.service });
+          }));
+        }));
+        sel.addEventListener("change", function () { d.service = sel.value; dirty = true; drawDests(); refresh(); });
+        var url = h("input", { class: "url", placeholder: "https://…", value: d.url });
+        url.addEventListener("input", function () { d.url = url.value.trim(); d.source = "manual"; dirty = true; refresh(); });
+        var label = d.service === "custom" ? h("input", { class: "lbl", placeholder: "Beschriftung, z. B. Tickets", value: d.label, maxlength: 60 }) : null;
+        if (label) label.addEventListener("input", function () { d.label = label.value; dirty = true; refresh(); });
+        var country = h("input", { class: "cty", placeholder: "Land", title: "Optional: nur für dieses Land, z. B. AT", value: d.country, maxlength: 2 });
+        country.addEventListener("input", function () { country.value = country.value.toUpperCase().replace(/[^A-Z]/g, ""); d.country = country.value; dirty = true; });
+        var info = SVC[d.service] || { color: "#64748b", fg: "#fff" };
+        destWrap.appendChild(h("div", { class: "dest" },
+          h("span", { class: "badge", style: "background:" + info.color + ";color:" + info.fg }, svgIcon(d.service, 20)),
+          h("div", { class: "dest-fields" }, h("div", { class: "dest-top" }, sel, label, country), url,
+            d.source === "scan" ? h("span", { class: "found", text: d.note ? "gefunden · " + d.note : "automatisch gefunden" }) : null),
+          h("div", { class: "dest-actions" },
+            h("button", { type: "button", class: "icon-btn", title: "Nach oben", text: "↑", disabled: i === 0, onclick: function () { move(i, -1); } }),
+            h("button", { type: "button", class: "icon-btn", title: "Nach unten", text: "↓", disabled: i === state.destinations.length - 1, onclick: function () { move(i, 1); } }),
+            h("button", { type: "button", class: "icon-btn danger", title: "Entfernen", text: "✕", onclick: function () { state.destinations.splice(i, 1); dirty = true; drawDests(); refresh(); } }))));
+      });
+      if (!state.destinations.length) destWrap.appendChild(h("p", { class: "muted small", text: "Noch keine Dienste – scanne oben oder füge unten welche hinzu." }));
+      quickWrap.innerHTML = "";
+      QUICK.filter(function (k) { return !state.destinations.some(function (d) { return d.service === k; }); }).forEach(function (k) {
+        quickWrap.appendChild(h("button", { type: "button", class: "chip-btn", style: "--c:" + SVC[k].ink, onclick: function () { addDest(k); } },
+          svgIcon(k, 16), SVC[k].label));
+      });
+      var more = h("select", { class: "chip-select", "aria-label": "Weiteren Dienst hinzufügen" },
+        h("option", { value: "", text: "+ Weitere Dienste …" }),
+        Object.keys(ME.groups).map(function (g) {
+          return h("optgroup", { label: ME.groups[g] }, ME.services.filter(function (s) { return s.group === g && QUICK.indexOf(s.key) < 0; }).map(function (s) {
+            return h("option", { value: s.key, text: s.label });
+          }));
+        }));
+      more.addEventListener("change", function () { if (more.value) addDest(more.value); });
+      quickWrap.appendChild(h("button", { type: "button", class: "chip-btn", style: "--c:#6366F1", onclick: function () { addDest("custom"); } }, svgIcon("custom", 16), "Eigener Button"));
+      quickWrap.appendChild(more);
+    }
+    function addOrUpdate(service, url) {
+      var ex = state.destinations.find(function (d) { return d.service === service && !d.country && service !== "custom"; });
+      if (ex) ex.url = url; else state.destinations.push({ service: service, label: "", url: url, country: "", source: "manual" });
+      dirty = true; drawDests(); refresh();
+    }
+    function addDest(k) {
+      state.destinations.push({ service: k, label: "", url: "", country: "", source: "manual" }); dirty = true; drawDests(); refresh();
+      var inputs = destWrap.querySelectorAll(".dest:last-child input"); if (inputs.length) inputs[inputs.length > 1 && k === "custom" ? 0 : inputs.length - 1].focus();
+    }
+    function move(i, dir) {
+      var d = state.destinations.splice(i, 1)[0]; state.destinations.splice(i + dir, 0, d); dirty = true; drawDests(); refresh();
+    }
+
+    // Design
+    var colorIn = h("input", { type: "color", value: state.accent, "aria-label": "Akzentfarbe" });
+    colorIn.addEventListener("input", function () { state.accent = colorIn.value; dirty = true; refresh(); });
+    var swatches = h("div", { class: "swatches" }, SWATCHES.map(function (c) {
+      return h("button", { type: "button", class: "swatch", style: "background:" + c, title: c, onclick: function () { state.accent = c; colorIn.value = c; dirty = true; refresh(); } });
+    }), colorIn);
+
+    var STYLE_DEFS = [["cards", "Karten", "Logo-Kachel, weiße Zeile"], ["brand", "Markenfarbe", "Ganze Zeile in Dienstfarbe"], ["minimal", "Minimal", "Logo, Linien, Pfeil"], ["outline", "Pille", "Runde Buttons mit Rand"]];
+    var styleGrid = h("div", { class: "style-grid" }, STYLE_DEFS.map(function (st) {
+      return h("button", { type: "button", class: "style-opt" + (st[0] === state.style ? " on" : ""), "data-style": st[0], onclick: function (e) {
+        state.style = st[0]; dirty = true;
+        styleGrid.querySelectorAll(".style-opt").forEach(function (b) { b.classList.remove("on"); });
+        e.currentTarget.classList.add("on"); refresh();
+      } }, h("span", { class: "mini mini-" + st[0] }, ["spotify", "apple_music", "deezer"].map(function (k) {
+        var i = SVC[k];
+        return h("i", { style: "--c:" + i.color + ";--fg:" + i.fg + ";--ink:" + i.ink }, svgIcon(k, 12));
+      })), h("b", { text: st[1] }), h("small", { text: st[2] }));
+    }));
+    var schemeSeg = h("div", { class: "segmented" }, [["light", "Hell"], ["dark", "Dunkel"]].map(function (sc) {
+      return h("button", { type: "button", class: sc[0] === state.scheme ? "on" : "", text: sc[1], onclick: function (e) {
+        state.scheme = sc[0]; dirty = true;
+        schemeSeg.querySelectorAll("button").forEach(function (b) { b.classList.remove("on"); });
+        e.currentTarget.classList.add("on"); refresh();
+      } });
+    }));
+
+    var anyLink = h("input", { class: "big-input sm", placeholder: "+ Link hinzufügen (Instagram, Tickets, Bandcamp, Shop …)" });
+    anyLink.addEventListener("input", function () {
+      var u = anyLink.value.trim();
+      if (!/^https:\/\/\S+\.\S+/.test(u)) return;
+      var svc = detectService(u);
+      if (svc) { addOrUpdate(svc, u); toast((SVC[svc] || {}).label + " hinzugefügt"); }
+      else { state.destinations.push({ service: "custom", label: "", url: u, country: "", source: "manual" }); dirty = true; drawDests(); refresh(); toast("Als eigener Button hinzugefügt – bitte Beschriftung eintragen"); }
+      anyLink.value = "";
+    });
+
+    // Shows (Tour-Links)
+    var showsWrap = h("div", { class: "shows-edit" });
+    function drawShows() {
+      showsWrap.innerHTML = "";
+      state.shows.forEach(function (sh, i) {
+        function inp(key, attrs) {
+          var el = h("input", attrs); el.value = sh[key] || "";
+          el.addEventListener("input", function () { sh[key] = el.value; dirty = true; refresh(); });
+          return el;
+        }
+        var vis = h("input", { type: "checkbox", checked: sh.visible, title: "Auf der Seite anzeigen" });
+        vis.addEventListener("change", function () { sh.visible = vis.checked; dirty = true; refresh(); });
+        showsWrap.appendChild(h("div", { class: "show-row" },
+          inp("starts_on", { type: "date", "aria-label": "Datum" }),
+          inp("title", { placeholder: "Stadt, z. B. Berlin", "aria-label": "Stadt" }),
+          inp("venue", { placeholder: "Location, Adresse", "aria-label": "Location" }),
+          inp("ticket_url", { placeholder: "Ticket-URL https://…", "aria-label": "Ticket-URL", class: "wide" }),
+          inp("action_text", { placeholder: "Tickets", "aria-label": "Button-Text", class: "short" }),
+          h("label", { class: "vis" }, vis, h("span", { text: "sichtbar" })),
+          h("button", { type: "button", class: "icon-btn danger", title: "Show entfernen", text: "✕", onclick: function () { state.shows.splice(i, 1); dirty = true; drawShows(); refresh(); } })));
+      });
+      if (!state.shows.length) showsWrap.appendChild(h("p", { class: "muted small", text: "Noch keine Termine." }));
+    }
+    var showsPanel = h("section", { class: "panel" },
+      h("h2", null, h("span", { class: "step", text: "♪" }), "Tourdaten"),
+      h("p", { class: "muted small", text: "Vergangene Termine werden automatisch ausgeblendet. Ticket-Klicks werden pro Show gezählt." }),
+      showsWrap,
+      h("button", { type: "button", class: "chip-btn", style: "margin-top:10px", text: "+ Show hinzufügen", onclick: function () {
+        state.shows.push({ starts_on: "", title: "", venue: "", ticket_url: "", action_text: "", visible: true }); dirty = true; drawShows();
+      } }));
+    showsPanel.hidden = state.type !== "tour";
+
+    // Bio-Seite
+    var descIn = h("textarea", { rows: 3, maxlength: 300, placeholder: "Kurzer Text unter dem Namen, z. B. „Lo-Fi aus dem Garten – neue Musik jeden Freitag.“" });
+    descIn.value = state.description;
+    descIn.addEventListener("input", function () { state.description = descIn.value; dirty = true; refresh(); });
+    var relCheck = h("input", { type: "checkbox", checked: state.show_releases });
+    relCheck.addEventListener("change", function () { state.show_releases = relCheck.checked; dirty = true; refresh(); });
+    var bioPanel = h("section", { class: "panel" },
+      h("h2", null, h("span", { class: "step", text: "★" }), "Bio-Seite"),
+      field("Beschreibung", descIn),
+      h("label", { class: "check" }, relCheck, h("span", { text: "Neueste Releases dieses Workspace automatisch anzeigen" })),
+      h("p", { class: "muted small", text: "Social-Profile (Instagram, TikTok …) aus „Dienste & Buttons“ erscheinen als Icon-Leiste oben, alles andere als Buttons. Das Cover wird als rundes Profilbild genutzt." }));
+    bioPanel.hidden = state.type !== "bio";
+
+    // Erweitert: Tags, Fallback, Social Card, Wiederkehrende Besucher
+    var tagsIn = bind(h("input", { placeholder: "z. B. single, sommer-kampagne" }), "tags");
+    var fallbackIn = bind(h("input", { placeholder: "https://… (wenn im Land kein Dienst verfügbar ist)" }), "fallback_url");
+    var ogTitleIn = bind(h("input", { maxlength: 120, placeholder: "Standard: Artist – Titel" }), "og_title");
+    var ogDescIn = bind(h("input", { maxlength: 300, placeholder: "Standard: Jetzt hören auf Spotify, Apple Music …" }), "og_description");
+    var ogImgIn = bind(h("input", { placeholder: "https://… (Standard: Cover)" }), "og_image");
+    var returning = h("input", { type: "checkbox", checked: state.redirect_returning });
+    returning.addEventListener("change", function () { state.redirect_returning = returning.checked; dirty = true; });
+
+    // Vorschau
+    var frame = h("iframe", { class: "preview-frame", title: "Vorschau", sandbox: "allow-same-origin" });
+    var refresh = debounce(function () { frame.srcdoc = previewHtml(state); }, 120);
+
+    // Aktionen
+    var statusSeg = h("div", { class: "segmented status" }, [["draft", "Entwurf"], ["published", "Live"], ["archived", "Archiv"]].map(function (s) {
+      return h("button", { type: "button", class: s[0] === state.status ? "on " + s[0] : "", text: s[1], onclick: function (e) {
+        state.status = s[0]; dirty = true;
+        statusSeg.querySelectorAll("button").forEach(function (b) { b.className = ""; });
+        e.currentTarget.className = "on " + s[0];
+      } });
+    }));
+    var saveBtn = h("button", { class: "btn primary", type: "button", text: isNew ? "Link anlegen" : "Speichern", onclick: save });
+    function save() {
+      if (!state.slug) { toast("Bitte eine Link-Adresse vergeben.", "err"); slugIn.focus(); return; }
+      saveBtn.disabled = true;
+      var body = {
+        workspace_id: ws.id, slug: state.slug, type: state.type, status: state.status, title: state.title, artist: state.artist,
+        cover_url: state.cover_url, release_date: state.release_date, upc: state.upc, isrc: state.isrc,
+        theme: { accent: state.accent, style: state.style, scheme: state.scheme },
+        tags: state.tags, fallback_url: state.fallback_url, og_title: state.og_title, og_description: state.og_description,
+        og_image: state.og_image,
+        settings: { redirect_returning: state.redirect_returning, show_releases: state.show_releases, description: state.description },
+        shows: state.type === "tour" ? state.shows : [],
+        destinations: state.destinations,
+      };
+      api(isNew ? "links" : "links/" + data.id, { method: isNew ? "POST" : "PUT", body: body })
+        .then(function (saved) {
+          dirty = false; workspacesCache = null;
+          toast(state.status === "published" ? "Gespeichert – der Link ist live" : "Gespeichert");
+          if (isNew) location.hash = "#/l/" + saved.id; else route();
+        })
+        .catch(onError)
+        .then(function () { saveBtn.disabled = false; });
+    }
+
+    var url = data.id ? publicUrl(ws.slug, data.slug) : null;
+    var share = url ? h("div", { class: "share" },
+      h("code", { text: url.replace(/^https?:\/\//, "") }),
+      h("button", { class: "btn small", type: "button", text: "Kopieren", onclick: function () { copy(url); } }),
+      h("a", { class: "btn small", href: url, target: "_blank", rel: "noopener", text: "Öffnen ↗" })) : null;
+
+    var channels = (ws.channels || []);
+    var chName = {}; channels.forEach(function (c) { chName[c.code] = c.name; });
+    var sharePanel = url ? h("section", { class: "panel share-panel" },
+      h("h2", { text: "Teilen & QR-Codes" }),
+      h("p", { class: "muted small", text: "Pro Kanal ein eigener Link – so siehst du, woher die Klicks kommen." }),
+      h("div", { class: "ch-list" },
+        [{ code: "", name: "Standard-Link" }].concat(channels).map(function (c) {
+          var u = url + (c.code ? "/" + c.code : "");
+          return h("div", { class: "ch-row" },
+            h("span", { class: "ch-code", text: c.code || "–" }),
+            h("div", { class: "ch-main" }, h("b", { text: c.name }), h("code", { text: u.replace(/^https?:\/\//, "") })),
+            h("button", { type: "button", class: "icon-btn", title: "Kopieren", text: "⧉", onclick: function () { copy(u); } }),
+            h("button", { type: "button", class: "icon-btn", title: "QR-Code", text: "▦", onclick: function () { openQr(u, (data.title || data.slug) + (c.code ? " – " + c.name : "")); } }));
+        })),
+      channels.length ? null : h("p", { class: "muted small", style: "margin-top:8px" }, "Noch keine Kanäle – ", h("a", { href: "#/w/" + ws.slug, text: "im Workspace anlegen" }), ".")) : null;
+
+    var stats = data.stats ? h("section", { class: "panel" },
+      h("h2", { text: "Statistik (30 Tage)" }),
+      h("div", { class: "stat-tiles compact" }, tile("Besuche", fmt(data.stats.visits)), tile("Klicks", fmt(data.stats.clicks)),
+        tile("Klickquote", rate(data.stats.clicks, data.stats.visits))),
+      data.stats.byService.length ? h("div", { class: "bars" }, data.stats.byService.map(function (s) {
+        var max = data.stats.byService[0].clicks || 1;
+        return h("div", { class: "bar" }, h("span", { text: (SVC[s.service] || {}).label || s.service }),
+          h("i", { style: "width:" + Math.max(4, (s.clicks / max) * 100) + "%;background:" + ((SVC[s.service] || {}).color || "#94a3b8") }),
+          h("b", { text: fmt(s.clicks) }));
+      })) : h("p", { class: "muted small", text: "Noch keine Klicks." }),
+      (data.stats.byChannel || []).length ? h("div", { class: "ch-stats" }, h("h3", { text: "Nach Kanal" }),
+        data.stats.byChannel.slice().sort(function (a, b) { return b.visits - a.visits; }).map(function (c) {
+          return h("div", { class: "ch-stat" }, h("span", { text: c.channel_code ? (chName[c.channel_code] || "Kanal " + c.channel_code) : "Standard-Link" }),
+            h("em", { text: fmt(c.visits) + " Besuche · " + fmt(c.clicks) + " Klicks · " + rate(c.clicks, c.visits) }));
+        })) : null) : null;
+
+    var del = !isNew ? h("button", { class: "linklike danger", type: "button", text: "Link löschen", onclick: function () {
+      if (!confirm("Diesen Link mit allen Statistiken endgültig löschen? Das lässt sich nicht rückgängig machen. Tipp: „Archiv“ blendet ihn nur aus.")) return;
+      api("links/" + data.id, { method: "DELETE" }).then(function () { toast("Link gelöscht"); workspacesCache = null; location.hash = "#/w/" + ws.slug; }).catch(onError);
+    } }) : null;
+
+    drawDests();
+    drawShows();
+    refresh();
+    if (!isNew) checkSlug();
+    window.onbeforeunload = function () { return dirty ? "Ungespeicherte Änderungen" : undefined; };
+
+    return shell(ws.slug, [
+      h("header", { class: "page-head" },
+        h("div", null,
+          h("a", { class: "back", href: "#/w/" + ws.slug, text: "← " + ws.name }),
+          h("h1", { text: isNew ? "Neuer Link" : (data.title || data.slug) })),
+        share),
+      h("div", { class: "editor" },
+        h("div", { class: "editor-form" },
+          h("section", { class: "panel" },
+            h("h2", null, h("span", { class: "step", text: "1" }), "Link einfügen"),
+            h("p", { class: "muted small", text: "Einfach einfügen – Titel, Cover, Artist und alle auffindbaren Dienste kommen automatisch." }),
+            h("div", { class: "scan-row" }, sourceIn, scanBtn, clipBtn), scanResult, scanNotes,
+            h("details", { class: "more" }, h("summary", { text: "Nichts gefunden? Artist angeben" }), artistHint)),
+          h("section", { class: "panel" },
+            h("h2", null, h("span", { class: "step", text: "2" }), "Details"),
+            field("Art des Links", typeSeg),
+            h("div", { class: "grid2" }, field("Titel", titleIn), field("Artist", artistIn)),
+            h("div", { class: "cover-field" }, coverThumb, field("Cover-URL", coverIn, "Wird beim Scannen automatisch gesetzt.")),
+            dateWrap,
+            h("div", { class: "field" }, h("label", { text: "Link-Adresse" }),
+              h("div", { class: "slug-row" }, h("span", { class: "prefix", text: ME.baseUrl.replace(/^https?:\/\//, "") + "/" + ws.slug + "/" }), slugIn, slugState)),
+            h("details", { class: "more" }, h("summary", { text: "Codes (UPC / ISRC)" }), h("div", { class: "grid2" }, field("UPC", upcIn), field("ISRC", isrcIn)))),
+          h("section", { class: "panel" },
+            h("h2", null, h("span", { class: "step", text: "3" }), "Dienste & Buttons"),
+            h("div", { class: "any-link" }, anyLink, h("span", { class: "muted small", text: "Beliebigen Link einfügen – der Dienst wird automatisch erkannt." })),
+            destWrap, quickWrap),
+          showsPanel,
+          bioPanel,
+          h("section", { class: "panel" },
+            h("h2", null, h("span", { class: "step", text: "4" }), "Design"),
+            field("Button-Design", styleGrid),
+            h("div", { class: "grid2" }, field("Farbschema", schemeSeg), field("Akzentfarbe", swatches))),
+          h("section", { class: "panel" },
+            h("h2", null, h("span", { class: "step", text: "5" }), "Erweitert"),
+            field("Tags", tagsIn, "Mit Komma trennen – zum Filtern in der Linkliste."),
+            field("Fallback-URL", fallbackIn, "Ziel, wenn im Land des Besuchers kein Dienst eingetragen ist."),
+            h("label", { class: "check" }, returning, h("span", { text: "Wiederkehrende Besucher direkt zu ihrem zuletzt gewählten Dienst weiterleiten" })),
+            h("details", { class: "more" }, h("summary", { text: "Social Card (Vorschau in WhatsApp, Instagram, Facebook …)" }),
+              field("Titel", ogTitleIn), field("Beschreibung", ogDescIn), field("Bild-URL", ogImgIn))),
+          h("div", { class: "actionbar" }, h("div", null, h("span", { class: "muted small", text: "Status" }), statusSeg), h("div", { class: "actionbar-right" }, del, saveBtn))),
+        h("aside", { class: "editor-side" },
+          h("div", { class: "phone-frame" }, frame),
+          sharePanel,
+          stats))
+    ]);
+  }
+
+  // Vorschau mit denselben Styles wie die echte Landingpage
+  function previewHtml(s) {
+    var isBio = s.type === "bio";
+    var dests = s.destinations.filter(function (d) { return d.url; });
+    var socials = isBio ? dests.filter(function (d) { return (SVC[d.service] || {}).group === "social"; }) : [];
+    var buttons = isBio ? dests.filter(function (d) { return (SVC[d.service] || {}).group !== "social"; }) : dests;
+    function icon(key, size) { return '<svg viewBox="0 0 24 24" width="' + size + '" height="' + size + '" fill="currentColor"><path d="' + esc((SVC[key] || SVC.custom || {}).icon || "") + '"/></svg>'; }
+    var rows = buttons.map(function (d) {
+      var info = SVC[d.service] || { label: d.service, color: "#64748b" };
+      var name = d.service === "custom" ? d.label || "Link" : info.label;
+      var ink = s.scheme === "dark" ? (lumDark(info.color) ? "#F5F6FB" : info.color) : (info.ink || info.color);
+      return '<a class="svc" style="--svc:' + info.color + ';--svc-fg:' + (info.fg || "#fff") + ';--svc-ink:' + ink + '"><span class="svc-badge">' + icon(d.service, 22) +
+        '</span><span class="svc-name">' + esc(name) + '</span><span class="svc-action">' + esc(isBio && d.service === "custom" ? "Öffnen" : (info.action || "Play")) + '</span></a>';
+    }).join("");
+    var today = new Date().toISOString().slice(0, 10);
+    var shows = s.type === "tour" ? s.shows.filter(function (x) { return x.visible && x.title && x.starts_on >= today; })
+      .sort(function (a, b) { return a.starts_on.localeCompare(b.starts_on); }) : [];
+    var showHtml = shows.map(function (x) {
+      var d = new Date(x.starts_on + "T12:00:00");
+      return '<div class="show"><span class="show-date"><b>' + d.toLocaleDateString("de-DE", { day: "2-digit" }) + "</b>" +
+        esc(d.toLocaleDateString("de-DE", { month: "short" }).replace(".", "")) + '</span><span class="show-info"><b>' + esc(x.title) + "</b>" +
+        (x.venue ? "<small>" + esc(x.venue) + "</small>" : "") + "</span>" +
+        (x.ticket_url ? '<a class="show-btn">' + esc(x.action_text || "Tickets") + "</a>" : '<span class="show-btn off">' + esc(x.action_text || "Bald") + "</span>") + "</div>";
+    }).join("");
+    var chip = { release: "Out now", prerelease: "Pre-Release", playlist: "Playlist", podcast: "Podcast", tour: "Live" }[s.type] || "";
+    var head;
+    if (isBio) {
+      head = '<div class="bio-head">' + (s.cover_url ? '<img class="avatar" src="' + esc(s.cover_url) + '" alt="">' : '<div class="avatar cover-fallback"></div>') + "</div>" +
+        "<h1>" + esc(s.title || "Name") + "</h1>" + (s.artist ? '<p class="artist">' + esc(s.artist) + "</p>" : "") +
+        (s.description ? '<p class="bio-text">' + esc(s.description) + "</p>" : "") +
+        (socials.length ? '<nav class="socials">' + socials.map(function (d) {
+          var info = SVC[d.service] || {}; return '<a style="--svc-ink:' + (s.scheme === "dark" ? (lumDark(info.color) ? "#F5F6FB" : info.color) : info.ink) + '">' + icon(d.service, 22) + "</a>";
+        }).join("") + "</nav>" : "");
+    } else {
+      var cover = s.cover_url ? '<img class="cover" src="' + esc(s.cover_url) + '" alt="">' : '<div class="cover cover-fallback"></div>';
+      head = '<div class="cover-wrap">' + cover + (chip ? '<span class="chip">' + chip + "</span>" : "") + "</div>" +
+        "<h1>" + esc(s.title || "Titel") + "</h1>" + (s.artist ? '<p class="artist">' + esc(s.artist) + "</p>" : "");
+    }
+    var releasesHint = isBio && s.show_releases ? '<p class="choose">Neueste Releases</p><p class="sub">Erscheinen hier automatisch</p>' : "";
+    return '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
+      '<link rel="stylesheet" href="/assets/styles.css"><style>:root{--accent:' + esc(s.accent) + '}body{padding:18px 12px}.card{animation:none}</style></head>' +
+      '<body class="style-' + esc(s.style) + ' scheme-' + esc(s.scheme) + ' type-' + esc(s.type) + '">' +
+      '<div class="backdrop">' + (s.cover_url ? '<div class="backdrop-img" style="background-image:url(\'' + esc(s.cover_url) + '\')"></div>' : "") + "</div>" +
+      '<main class="card">' + head +
+      (showHtml ? '<p class="choose">Tourdaten</p><div class="shows">' + showHtml + "</div>" : "") +
+      (rows ? (isBio ? "" : '<p class="choose">' + (s.type === "prerelease" ? "Folge vorab auf" : s.type === "tour" ? "Weitere Links" : "Wähle deinen Dienst") + "</p>") +
+        '<nav class="services">' + rows + "</nav>" : (showHtml || isBio ? "" : '<p class="empty">Noch keine Dienste</p>')) +
+      releasesHint + "</main></body></html>";
+  }
+
+  // QR-Code als SVG anzeigen und herunterladen (SVG für Druck, PNG für Social/Web)
+  function openQr(u, label) {
+    if (typeof qrcode !== "function") { toast("QR-Bibliothek nicht geladen", "err"); return; }
+    var qr = qrcode(0, "M"); qr.addData(u); qr.make();
+    var svgText = qr.createSvgTag({ cellSize: 8, margin: 4, scalable: true });
+    var holder = h("div", { class: "qr-box" }); holder.innerHTML = svgText; // SVG aus der Bibliothek, Inhalt = eigene URL
+    var fname = slugify(label || "qr") || "qr";
+    function dl(blob, ext) { var a = h("a", { href: URL.createObjectURL(blob), download: fname + "." + ext }); document.body.appendChild(a); a.click(); a.remove(); }
+    var m = modalBox("QR-Code", h("div", null, h("p", { class: "muted small", text: u }), holder,
+      h("div", { class: "modal-actions" },
+        h("button", { class: "btn", type: "button", text: "SVG (Druck)", onclick: function () { dl(new Blob([svgText], { type: "image/svg+xml" }), "svg"); } }),
+        h("button", { class: "btn primary", type: "button", text: "PNG", onclick: function () {
+          var img = new Image(); img.onload = function () {
+            var c = document.createElement("canvas"); c.width = c.height = 1024;
+            var ctx = c.getContext("2d"); ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, 1024, 1024); ctx.drawImage(img, 0, 0, 1024, 1024);
+            c.toBlob(function (b) { dl(b, "png"); }, "image/png");
+          };
+          img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svgText);
+        } }))));
+    return m;
+  }
+
+  function lumDark(hex) {
+    if (!/^#[0-9a-fA-F]{6}$/.test(hex || "")) return false;
+    var c = [1, 3, 5].map(function (i) { var v = parseInt(hex.slice(i, i + 2), 16) / 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); });
+    return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2] < 0.06;
+  }
+
+  // ---------- Router ----------
+  function route() {
+    window.onbeforeunload = null;
+    document.querySelectorAll(".overlay").forEach(function (o) { o.remove(); });
+    var hash = location.hash.replace(/^#\/?/, "");
+    var p = hash.split("/").filter(Boolean);
+    var job;
+    if (p[0] === "w" && p[1] && p[2] === "new") job = viewEditor(null, decodeURIComponent(p[1]));
+    else if (p[0] === "w" && p[1]) job = viewWorkspace(decodeURIComponent(p[1]));
+    else if (p[0] === "l" && p[1]) job = viewEditor(p[1]);
+    else job = viewHome();
+    job.then(function () { window.scrollTo(0, 0); }).catch(function (err) {
+      onError(err);
+      if (!err.silent && hash) location.hash = "#/";
+    });
+  }
+
+  function boot() {
+    api("me").then(function (me) {
+      ME = me;
+      me.services.forEach(function (s) { SVC[s.key] = s; });
+      window.onhashchange = route;
+      route();
+    }).catch(onError);
+  }
+
+  boot();
+})();

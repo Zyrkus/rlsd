@@ -1,0 +1,13 @@
+{
+  "name": "smartlink",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler pages dev public",
+    "link": "node --env-file=.env scripts/new-link.mjs",
+    "test": "node tests/scan.test.mjs"
+  },
+  "devDependencies": {
+    "wrangler": "^4"
+  }
+}

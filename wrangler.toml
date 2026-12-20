@@ -1,0 +1,42 @@
+# Cloudflare Pages – Smartlink-Tool (Arbeitsname, Marke noch offen)
+name = "rlsd"
+pages_build_output_dir = "public"
+compatibility_date = "2026-12-01"
+
+[vars]
+# Arbeitsname (Testmarke). Wird im Seitentitel, Footer und Admin angezeigt.
+BRAND_NAME = "RLSD"
+# Optional: Workspace für Kurz-URLs wie /songname. Leer = Links immer mit Workspace (/workspace/songname).
+DEFAULT_WORKSPACE = ""
+# Meta Graph API Version für die Conversions API (vor dem Livegang aktuelle Version prüfen)
+META_API_VERSION = "v21.0"
+# Öffentliche Adresse für kopierte Links. Leer = die Adresse, unter der das Tool läuft (zum Testen rlsd.pages.dev).
+# Später die eigene RLSD-Domain eintragen.
+PUBLIC_BASE_URL = ""
+# Testbetrieb: "1" = Seiten erscheinen nicht in Suchmaschinen. Zum öffentlichen Start auf "" setzen.
+NOINDEX = "1"
+# Betreiber (für /impressum und /datenschutz). Mehrzeilige Adresse mit " | " trennen.
+OPERATOR_NAME = "ZYRKUS GmbH"
+OPERATOR_ADDRESS = "Greifswalder Str. 24 | 10405 Berlin | Deutschland"
+OPERATOR_MANAGER = "Ben Baumgarten"
+OPERATOR_EMAIL = "info@zyrkus.com"
+OPERATOR_PHONE = ""
+OPERATOR_REGISTER = "Amtsgericht Charlottenburg, HRB 216791 B"
+OPERATOR_VAT = "DE330259675"
+# Optional: statt der eingebauten Seiten auf bestehende Seiten weiterleiten
+IMPRINT_URL = ""
+PRIVACY_URL = ""
+# Ziel für "Zugang anfragen" auf der Hauptseite (leer = Button führt zum Login)
+CONTACT_EMAIL = ""
+
+# Geheimnisse NICHT hier eintragen, sondern im Cloudflare-Dashboard unter
+# Pages > Projekt > Settings > Variables and Secrets (Typ "Secret"):
+#   SUPABASE_URL          z. B. https://abcd1234.supabase.co
+#   SUPABASE_SERVICE_KEY  service_role key aus Supabase (nur serverseitig!)
+#   ADMIN_PASSWORD        Passwort für /admin (lang, nur im Passwortmanager)
+#   ADMIN_SESSION_SECRET  optional, zufällige Zeichenkette für Login-Cookies
+#   TIDAL_CLIENT_ID / TIDAL_CLIENT_SECRET  optional, kostenlos (developer.tidal.com) – Scanner findet TIDAL
+#   MUSICFETCH_TOKEN      optional, bezahlt (musicfetch.io) – Scanner findet Amazon Music, YouTube Music, SoundCloud u. v. m.
+#   META_PIXEL_ID         optional, aktiviert Pixel + Conversions API
+#   META_CAPI_TOKEN       optional, Zugriffstoken für die Conversions API
+#   META_TEST_EVENT_CODE  optional, nur zum Testen im Meta Events Manager

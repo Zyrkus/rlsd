@@ -1,0 +1,402 @@
+// Admin-API für Workspaces und Links. Alle Routen außer /login verlangen eine gültige Session.
+import { select, insertReturning, update, remove, insert } from "../../_lib/supabase.js";
+import { checkPassword, sessionCookie, clearCookie, isLoggedIn, sameOrigin } from "../../_lib/auth.js";
+import { scan, detectInput, serviceFromUrl } from "../../_lib/scan.js";
+import { SERVICES, GROUPS } from "../../_lib/services.js";
+
+const SLUG = /^[a-z0-9][a-z0-9-]{0,79}$/;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const RESERVED = new Set(["admin", "api", "go", "img", "assets", "impressum", "datenschutz", "robots-txt", "favicon-ico"]);
+const TYPES = ["release", "prerelease", "bio", "playlist", "podcast", "tour", "content"];
+const STATUSES = ["draft", "published", "archived"];
+
+const json = (data, status = 200, extra = {}) =>
+  new Response(JSON.stringify(data), {
+    status,
+    headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", ...extra },
+  });
+const fail = (status, message, field) => json({ error: message, field }, status);
+
+export function slugify(s) {
+  return String(s || "")
+    .toLowerCase()
+    .replace(/ä/g, "ae").replace(/ö/g, "oe").replace(/ü/g, "ue").replace(/ß/g, "ss")
+    .normalize("NFKD").replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 80);
+}
+
+export async function onRequest(context) {
+  const { request, env } = context;
+  const url = new URL(request.url);
+  const parts = url.pathname.replace(/^\/api\/admin\/?/, "").split("/").filter(Boolean);
+  const method = request.method;
+
+  if (method !== "GET" && !sameOrigin(request)) return fail(403, "Ungültige Herkunft der Anfrage.");
+
+  try {
+    if (parts[0] === "login" && method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      if (!(await checkPassword(env, body.password))) {
+        await new Promise((r) => setTimeout(r, 600)); // bremst Passwort-Raten aus
+        return fail(401, "Passwort ist falsch.");
+      }
+      return json({ ok: true }, 200, { "Set-Cookie": await sessionCookie(env) });
+    }
+    if (parts[0] === "logout" && method === "POST") return json({ ok: true }, 200, { "Set-Cookie": clearCookie() });
+
+    if (!(await isLoggedIn(env, request))) return fail(401, "Bitte anmelden.");
+
+    if (parts[0] === "me") {
+      return json({
+        brand: env.BRAND_NAME || "Links",
+        baseUrl: env.PUBLIC_BASE_URL || url.origin,
+        defaultWorkspace: env.DEFAULT_WORKSPACE || null,
+        services: Object.entries(SERVICES).map(([key, s]) => ({ key, label: s.label, color: s.color, fg: s.fg, ink: s.ink, group: s.group, action: s.action, icon: s.icon })),
+        groups: GROUPS,
+        scanner: { tidal: !!(env.TIDAL_CLIENT_ID && env.TIDAL_CLIENT_SECRET), musicfetch: !!env.MUSICFETCH_TOKEN },
+      });
+    }
+
+    if (parts[0] === "workspaces") {
+      if (parts.length === 1 && method === "GET") return json(await listWorkspaces(env));
+      if (parts.length === 1 && method === "POST") return await createWorkspace(env, await request.json());
+      if (parts.length === 2 && method === "GET") return await getWorkspace(env, parts[1]);
+      if (parts.length === 2 && method === "PUT") return await updateWorkspace(env, parts[1], await request.json());
+      if (parts.length === 3 && parts[2] === "export" && method === "GET") return await exportWorkspace(env, parts[1], url.searchParams);
+      if (parts.length === 3 && parts[2] === "channels" && method === "POST") return await addChannel(env, parts[1], await request.json());
+      if (parts.length === 4 && parts[2] === "channels" && parts[3] === "defaults" && method === "POST") return await addDefaultChannels(env, parts[1]);
+    }
+
+    if (parts[0] === "links") {
+      if (parts.length === 1 && method === "POST") return await saveLink(env, null, await request.json());
+      if (parts.length === 2 && UUID.test(parts[1])) {
+        if (method === "GET") return await getLink(env, parts[1]);
+        if (method === "PUT") return await saveLink(env, parts[1], await request.json());
+        if (method === "DELETE") {
+          await remove(env, "links", `id=eq.${parts[1]}`);
+          return json({ ok: true });
+        }
+      }
+    }
+
+    if (parts[0] === "channels" && parts.length === 2 && UUID.test(parts[1]) && method === "DELETE") {
+      await remove(env, "channels", `id=eq.${parts[1]}`);
+      return json({ ok: true });
+    }
+
+    if (parts[0] === "check-slug" && method === "GET") {
+      const ws = url.searchParams.get("workspace_id");
+      const slug = url.searchParams.get("slug") || "";
+      const exclude = url.searchParams.get("exclude");
+      if (!UUID.test(ws || "") || !SLUG.test(slug)) return json({ available: false, valid: false });
+      const rows = await select(env, "links", `select=id&workspace_id=eq.${ws}&slug=eq.${slug}`);
+      return json({ valid: true, available: rows.every((r) => r.id === exclude) });
+    }
+
+    if (parts[0] === "scan" && method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      const input = detectInput(body.source);
+      if (input.kind === "unknown") {
+        return fail(400, "Bitte einen Link von Spotify, Apple Music, Deezer, TIDAL oder YouTube einfügen – oder UPC, ISRC bzw. „Artist - Titel“.", "source");
+      }
+      const result = await scan(input, { env, artistHint: clean(body.artist, 200) });
+      return json({ ...result, input: input.kind, inputService: input.service || null });
+    }
+
+    if (parts[0] === "detect" && method === "GET") {
+      return json({ service: serviceFromUrl(url.searchParams.get("url") || "") });
+    }
+
+    return fail(404, "Unbekannte Route.");
+  } catch (err) {
+    console.error(err);
+    if (err.status === 409 || /23505/.test(err.detail || "")) return fail(409, "Dieser Slug ist schon vergeben.", "slug");
+    return fail(500, "Serverfehler – bitte erneut versuchen. Details stehen im Cloudflare-Log.");
+  }
+}
+
+const clean = (v, max = 300) => (typeof v === "string" && v.trim() ? v.trim().slice(0, max) : null);
+
+async function listWorkspaces(env) {
+  return select(env, "workspaces", "select=id,slug,name,created_at,links(count)&order=name.asc");
+}
+
+async function createWorkspace(env, body) {
+  const name = clean(body.name, 80);
+  if (!name) return fail(400, "Bitte einen Namen eingeben.", "name");
+  const slug = body.slug ? slugify(body.slug) : slugify(name);
+  if (!SLUG.test(slug)) return fail(400, "Kurzname: nur Kleinbuchstaben, Zahlen und Bindestriche.", "slug");
+  if (RESERVED.has(slug)) return fail(400, `„${slug}“ ist reserviert.`, "slug");
+  const [ws] = await insertReturning(env, "workspaces", [{ name, slug }]);
+  return json(ws, 201);
+}
+
+// Name und rechtliche Angaben (optional) – erscheinen im Seitenfuß aller Links des Workspace
+async function updateWorkspace(env, slug, body) {
+  const ws = await wsBySlug(env, slug);
+  if (!ws) return fail(404, "Workspace nicht gefunden.");
+  const name = clean(body.name, 80);
+  if (!name) return fail(400, "Bitte einen Namen eingeben.", "name");
+  const url = (v, field) => {
+    const u = clean(v, 500);
+    if (!u) return { ok: true, v: null };
+    try {
+      const x = new URL(u);
+      if (x.protocol !== "https:") throw 0;
+      return { ok: true, v: x.toString() };
+    } catch {
+      return { ok: false, field };
+    }
+  };
+  const imp = url(body.imprint_url, "imprint_url");
+  const pri = url(body.privacy_url, "privacy_url");
+  if (!imp.ok || !pri.ok) return fail(400, "Bitte eine vollständige Adresse mit https:// eingeben.", !imp.ok ? imp.field : pri.field);
+  // Impressum hier anlegen (für Kunden ohne eigene Website)
+  let imprint = null;
+  if (body.imprint && typeof body.imprint === "object") {
+    const i = body.imprint;
+    imprint = {
+      name: clean(i.name, 120), address: clean(i.address, 300), email: clean(i.email, 160), phone: clean(i.phone, 60),
+      representative: clean(i.representative, 160), register: clean(i.register, 160), vat: clean(i.vat, 40),
+    };
+    if (!imprint.name) return fail(400, "Für das Impressum fehlt der Name bzw. die Firma.", "imprint_name");
+    if (!imprint.address) return fail(400, "Für das Impressum fehlt die Anschrift.", "imprint_address");
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(imprint.email || "")) return fail(400, "Für das Impressum fehlt eine gültige E-Mail-Adresse.", "imprint_email");
+  }
+  await update(env, "workspaces", `id=eq.${ws.id}`, {
+    name, legal_name: clean(body.legal_name, 120),
+    imprint_url: imprint ? null : imp.v, privacy_url: imprint ? null : pri.v, imprint,
+  });
+  return json({ ok: true });
+}
+
+// Daten-Export als CSV (Excel-tauglich). Nur in den großen Tarifen.
+const EXPORT_PLANS = new Set(["label_pro", "enterprise"]);
+const BERLIN = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Berlin", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" });
+const berlin = (ts) => (ts ? BERLIN.format(new Date(ts)) : "");
+async function exportWorkspace(env, slug, params) {
+  const [ws] = await select(env, "workspaces", `select=id,slug,name,plan&slug=eq.${encodeURIComponent(slug)}`);
+  if (!ws) return fail(404, "Workspace nicht gefunden.");
+  if (!EXPORT_PLANS.has(ws.plan)) return fail(403, "Der Daten-Export ist im Paket Label Pro enthalten.");
+  const kind = params.get("kind") === "visits" ? "visits" : "clicks";
+  const days = Math.min(Math.max(parseInt(params.get("days") || "90", 10) || 90, 1), 730);
+  const since = new Date(Date.now() - days * 864e5).toISOString();
+  const links = await select(env, "links", `select=id,slug,title,artist&workspace_id=eq.${ws.id}`);
+  const byId = Object.fromEntries(links.map((l) => [l.id, l]));
+  const cols =
+    kind === "visits"
+      ? ["ts", "link_id", "channel_code", "country", "device", "referrer_host", "utm_source", "utm_medium", "utm_campaign", "utm_content", "consent"]
+      : ["ts", "link_id", "service", "channel_code", "country", "device", "utm_campaign", "utm_content", "consent"];
+  let rows = [];
+  // In Blöcken laden, damit große Kataloge nicht an der Zeilengrenze der Datenbank scheitern
+  for (let i = 0; i < links.length; i += 80) {
+    const ids = links.slice(i, i + 80).map((l) => l.id).join(",");
+    const part = await select(env, kind, `select=${cols.join(",")}&link_id=in.(${ids})&ts=gte.${encodeURIComponent(since)}&order=ts.desc&limit=50000`);
+    rows = rows.concat(part);
+  }
+  rows.sort((a, b) => (a.ts < b.ts ? 1 : -1));
+  const head =
+    kind === "visits"
+      ? ["Zeitpunkt (Berlin)", "Link", "Titel", "Artist", "Kanal", "Land", "Gerät", "Herkunft", "utm_source", "utm_medium", "utm_campaign", "utm_content", "Einwilligung"]
+      : ["Zeitpunkt (Berlin)", "Link", "Titel", "Artist", "Dienst", "Kanal", "Land", "Gerät", "utm_campaign", "utm_content", "Einwilligung"];
+  const cell = (v) => {
+    let t = v === null || v === undefined ? "" : String(v);
+    if (/^[=+\-@]/.test(t)) t = "'" + t; // keine Formeln in Excel ausführen
+    return /[";\n\r]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t;
+  };
+  const lines = rows.map((r) => {
+    const l = byId[r.link_id] || {};
+    const base = [berlin(r.ts), `${ws.slug}/${l.slug || ""}`, l.title, l.artist];
+    const rest =
+      kind === "visits"
+        ? [r.channel_code, r.country, r.device, r.referrer_host, r.utm_source, r.utm_medium, r.utm_campaign, r.utm_content, r.consent ? "ja" : "nein"]
+        : [r.service, r.channel_code, r.country, r.device, r.utm_campaign, r.utm_content, r.consent ? "ja" : "nein"];
+    return base.concat(rest).map(cell).join(";");
+  });
+  const csv = "\uFEFF" + [head.join(";")].concat(lines).join("\r\n");
+  const file = `${ws.slug}-${kind === "visits" ? "besuche" : "klicks"}-${days}-tage.csv`;
+  return new Response(csv, {
+    headers: { "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": `attachment; filename="${file}"`, "Cache-Control": "no-store" },
+  });
+}
+
+const DEFAULT_CHANNELS = [
+  ["01", "Instagram", "owned"], ["02", "TikTok", "owned"], ["03", "Facebook", "owned"], ["04", "YouTube", "owned"],
+  ["05", "Newsletter", "owned"], ["06", "Website", "owned"], ["07", "Plakat / Flyer", "owned"], ["08", "QR / Offline", "owned"],
+  ["10", "Meta Ads", "paid"], ["11", "TikTok Ads", "paid"], ["12", "Spotify Ads", "paid"], ["13", "YouTube Ads", "paid"],
+];
+
+async function wsBySlug(env, slug) {
+  const [ws] = await select(env, "workspaces", `select=id,slug,name&slug=eq.${encodeURIComponent(slug)}`);
+  return ws || null;
+}
+
+async function addChannel(env, wsSlug, body) {
+  const ws = await wsBySlug(env, wsSlug);
+  if (!ws) return fail(404, "Workspace nicht gefunden.");
+  const name = clean(body.name, 60);
+  if (!name) return fail(400, "Bitte einen Namen für den Kanal angeben.", "name");
+  let code = String(body.code || "").trim();
+  const existing = await select(env, "channels", `select=code&workspace_id=eq.${ws.id}`);
+  const used = new Set(existing.map((c) => c.code));
+  if (!code) {
+    for (let i = 20; i < 100; i++) if (!used.has(String(i))) { code = String(i); break; }
+  }
+  if (!/^[0-9]{2}$/.test(code)) return fail(400, "Code: genau zwei Ziffern, z. B. 14.", "code");
+  if (used.has(code)) return fail(409, `Code ${code} ist schon vergeben.`, "code");
+  const [ch] = await insertReturning(env, "channels", [
+    { workspace_id: ws.id, code, name, kind: body.kind === "paid" ? "paid" : "owned", position: parseInt(code, 10) },
+  ]);
+  return json(ch, 201);
+}
+
+async function addDefaultChannels(env, wsSlug) {
+  const ws = await wsBySlug(env, wsSlug);
+  if (!ws) return fail(404, "Workspace nicht gefunden.");
+  const existing = await select(env, "channels", `select=code&workspace_id=eq.${ws.id}`);
+  const used = new Set(existing.map((c) => c.code));
+  const rows = DEFAULT_CHANNELS.filter(([code]) => !used.has(code)).map(([code, name, kind]) => ({
+    workspace_id: ws.id, code, name, kind, position: parseInt(code, 10),
+  }));
+  if (rows.length) await insert(env, "channels", rows);
+  return json({ added: rows.length });
+}
+
+async function getWorkspace(env, slug) {
+  const [ws] = await select(env, "workspaces", `select=id,slug,name,plan,legal_name,imprint_url,privacy_url,imprint,channels(id,code,name,kind,position)&slug=eq.${encodeURIComponent(slug)}`);
+  if (!ws) return fail(404, "Workspace nicht gefunden.");
+  ws.channels = (ws.channels || []).sort((a, b) => a.code.localeCompare(b.code));
+  const links = await select(
+    env,
+    "links",
+    `select=id,slug,type,title,artist,cover_url,status,release_date,tags,updated_at&workspace_id=eq.${ws.id}&order=updated_at.desc`
+  );
+  const ids = links.map((l) => l.id);
+  const totals = ids.length ? await select(env, "link_totals_30d", `select=*&link_id=in.(${ids.join(",")})`) : [];
+  const byId = Object.fromEntries(totals.map((t) => [t.link_id, t]));
+  return json({ ...ws, links: links.map((l) => ({ ...l, stats: byId[l.id] || { visits: 0, clicks: 0, spotify_clicks: 0 } })) });
+}
+
+async function getLink(env, id) {
+  const [link] = await select(
+    env,
+    "links",
+    `select=*,workspaces(id,slug,name,channels(id,code,name,kind)),link_destinations(id,service,label,url,country,position,source),link_shows(id,starts_on,title,venue,ticket_url,action_text,visible)&id=eq.${id}`
+  );
+  if (!link) return fail(404, "Link nicht gefunden.");
+  link.link_destinations.sort((a, b) => (a.position ?? 999) - (b.position ?? 999));
+  link.link_shows = (link.link_shows || []).sort((a, b) => a.starts_on.localeCompare(b.starts_on));
+  if (link.workspaces?.channels) link.workspaces.channels.sort((a, b) => a.code.localeCompare(b.code));
+  const [totals] = await select(env, "link_totals_30d", `select=*&link_id=eq.${id}`);
+  const byService = await select(env, "link_clicks_by_service_30d", `select=service,clicks&link_id=eq.${id}&order=clicks.desc`);
+  const byChannel = await select(env, "link_channels_30d", `select=channel_code,visits,clicks&link_id=eq.${id}`).catch(() => []);
+  return json({ ...link, stats: { ...(totals || { visits: 0, clicks: 0, spotify_clicks: 0 }), byService, byChannel } });
+}
+
+function validateLink(body) {
+  const errors = [];
+  const slug = slugify(body.slug);
+  if (!SLUG.test(slug)) errors.push(["slug", "Bitte eine Link-Adresse vergeben (Kleinbuchstaben, Zahlen, Bindestriche)."]);
+  else if (slug === "impressum" || slug === "datenschutz") errors.push(["slug", `„${slug}“ ist für die Rechtstexte reserviert.`]);
+  if (!TYPES.includes(body.type)) errors.push(["type", "Unbekannter Link-Typ."]);
+  if (!STATUSES.includes(body.status)) errors.push(["status", "Unbekannter Status."]);
+  if (body.type === "prerelease" && !/^\d{4}-\d{2}-\d{2}$/.test(body.release_date || ""))
+    errors.push(["release_date", "Für einen Pre-Release bitte das Release-Datum angeben."]);
+  if (body.cover_url && !/^https:\/\//.test(body.cover_url)) errors.push(["cover_url", "Cover-URL muss mit https:// beginnen."]);
+  const accent = /^#[0-9a-fA-F]{6}$/.test(body.theme?.accent || "") ? body.theme.accent : null;
+  const style = ["cards", "brand", "minimal", "outline"].includes(body.theme?.style) ? body.theme.style : "cards";
+  const scheme = body.theme?.scheme === "dark" ? "dark" : "light";
+  if (body.fallback_url && !/^https:\/\/\S+$/.test(body.fallback_url)) errors.push(["fallback_url", "Fallback-URL muss mit https:// beginnen."]);
+  if (body.og_image && !/^https:\/\/\S+$/.test(body.og_image)) errors.push(["og_image", "Social-Bild muss mit https:// beginnen."]);
+  const tags = [...new Set((Array.isArray(body.tags) ? body.tags : String(body.tags || "").split(","))
+    .map((t) => String(t).trim().toLowerCase().slice(0, 40)).filter(Boolean))].slice(0, 20);
+
+  const destinations = [];
+  (Array.isArray(body.destinations) ? body.destinations : []).forEach((d, i) => {
+    const urlOk = /^https:\/\/[^\s]+$/.test(d.url || "");
+    if (!d.url) return; // leere Zeilen ignorieren
+    if (!urlOk) errors.push([`dest-${i}`, `Zeile ${i + 1}: Die URL muss mit https:// beginnen.`]);
+    if (!/^[a-z_]{2,30}$/.test(d.service || "")) errors.push([`dest-${i}`, `Zeile ${i + 1}: Dienst fehlt.`]);
+    if (d.service === "custom" && !clean(d.label)) errors.push([`dest-${i}`, `Zeile ${i + 1}: Bitte eine Beschriftung für den eigenen Button angeben.`]);
+    const country = d.country ? String(d.country).toUpperCase() : null;
+    if (country && !/^[A-Z]{2}$/.test(country)) errors.push([`dest-${i}`, `Zeile ${i + 1}: Land als Kürzel, z. B. AT.`]);
+    destinations.push({
+      service: d.service,
+      label: clean(d.label, 60),
+      url: String(d.url).trim(),
+      country,
+      position: (i + 1) * 10,
+      source: ["manual", "scan", "import"].includes(d.source) ? d.source : "manual",
+    });
+  });
+  const seen = new Set();
+  for (const d of destinations) {
+    if (d.service === "custom") continue;
+    const k = `${d.service}|${d.country || ""}`;
+    if (seen.has(k)) errors.push(["destinations", `${SERVICES[d.service]?.label || d.service} ist doppelt eingetragen${d.country ? " für " + d.country : ""}.`]);
+    seen.add(k);
+  }
+
+  const shows = [];
+  (Array.isArray(body.shows) ? body.shows : []).forEach((sh, i) => {
+    if (!sh || (!sh.title && !sh.starts_on && !sh.ticket_url)) return;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(sh.starts_on || "")) errors.push([`show-${i}`, `Show ${i + 1}: Bitte ein Datum angeben.`]);
+    if (!clean(sh.title)) errors.push([`show-${i}`, `Show ${i + 1}: Bitte Stadt oder Titel angeben.`]);
+    if (sh.ticket_url && !/^https:\/\/\S+$/.test(sh.ticket_url)) errors.push([`show-${i}`, `Show ${i + 1}: Ticket-URL muss mit https:// beginnen.`]);
+    shows.push({
+      starts_on: sh.starts_on,
+      title: clean(sh.title, 120),
+      venue: clean(sh.venue, 200),
+      ticket_url: clean(sh.ticket_url, 500),
+      action_text: clean(sh.action_text, 30),
+      visible: sh.visible !== false,
+    });
+  });
+
+  const link = {
+    slug,
+    type: body.type,
+    status: body.status,
+    title: clean(body.title, 200),
+    artist: clean(body.artist, 200),
+    cover_url: clean(body.cover_url, 500),
+    release_date: /^\d{4}-\d{2}-\d{2}$/.test(body.release_date || "") ? body.release_date : null,
+    upc: clean(body.upc, 20),
+    isrc: clean(body.isrc, 20),
+    theme: { ...(accent ? { accent } : {}), style, scheme },
+    tags,
+    fallback_url: clean(body.fallback_url, 500),
+    og_title: clean(body.og_title, 120),
+    og_description: clean(body.og_description, 300),
+    og_image: clean(body.og_image, 500),
+    settings: {
+      redirect_returning: !!body.settings?.redirect_returning,
+      show_releases: !!body.settings?.show_releases,
+      description: clean(body.settings?.description, 300),
+    },
+  };
+  return { errors, link, destinations, shows };
+}
+
+async function saveLink(env, id, body) {
+  const { errors, link, destinations, shows } = validateLink(body || {});
+  if (errors.length) return json({ error: errors[0][1], field: errors[0][0], errors }, 400);
+
+  let saved;
+  if (id) {
+    [saved] = await update(env, "links", `id=eq.${id}`, link);
+    if (!saved) return fail(404, "Link nicht gefunden.");
+    await remove(env, "link_destinations", `link_id=eq.${id}`);
+    await remove(env, "link_shows", `link_id=eq.${id}`);
+  } else {
+    if (!UUID.test(body.workspace_id || "")) return fail(400, "Workspace fehlt.", "workspace_id");
+    [saved] = await insertReturning(env, "links", [{ ...link, workspace_id: body.workspace_id }]);
+  }
+  if (destinations.length) {
+    await insert(env, "link_destinations", destinations.map((d) => ({ ...d, link_id: saved.id })));
+  }
+  if (shows.length) {
+    await insert(env, "link_shows", shows.map((sh) => ({ ...sh, link_id: saved.id })));
+  }
+  return json(saved, id ? 200 : 201);
+}
