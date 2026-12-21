@@ -33,8 +33,10 @@ CONTACT_EMAIL = ""
 # Pages > Projekt > Settings > Variables and Secrets (Typ "Secret"):
 #   SUPABASE_URL          z. B. https://abcd1234.supabase.co
 #   SUPABASE_SERVICE_KEY  service_role key aus Supabase (nur serverseitig!)
-#   ADMIN_PASSWORD        Passwort für /admin (lang, nur im Passwortmanager)
-#   ADMIN_SESSION_SECRET  optional, zufällige Zeichenkette für Login-Cookies
+#   ADMIN_PASSWORD        Notzugang für den Betreiber (lang, nur im Passwortmanager)
+#   ADMIN_SESSION_SECRET  zufällige Zeichenkette für Login-Cookies (empfohlen, mind. 32 Zeichen)
+#   SUPABASE_ANON_KEY     Publishable/anon key aus Supabase (für den E-Mail-Code der Nutzerkonten)
+#   OPERATOR_EMAILS       E-Mail-Adressen der Betreiber (kommagetrennt): sehen alle Workspaces, legen neue an
 #   TIDAL_CLIENT_ID / TIDAL_CLIENT_SECRET  optional, kostenlos (developer.tidal.com) – Scanner findet TIDAL
 #   MUSICFETCH_TOKEN      optional, bezahlt (musicfetch.io) – Scanner findet Amazon Music, YouTube Music, SoundCloud u. v. m.
 #   META_PIXEL_ID         optional, aktiviert Pixel + Conversions API
