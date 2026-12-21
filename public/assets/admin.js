@@ -258,12 +258,12 @@
           h("p", { class: "nav-label", text: "Links" }),
           item("links", "Alle Links", { href: base, on: ctx.section === "links", badge: active ? count(active) : null }),
           isEd ? item("plus", "Neuer Link", { href: base + "/new", on: ctx.section === "new" }) : null,
-          isEd ? item("import", "Sammel-Import", { click: function () { withWs(ctx.slug, openImport); } }) : null,
+          isEd ? item("import", "Sammel-Import", { href: base + "/import", on: ctx.section === "import" }) : null,
           (isEd || isAd) ? h("p", { class: "nav-label", text: "Workspace" }) : null,
-          isAd ? item("channels", "Kanäle", { click: function () { withWs(ctx.slug, openChannels); } }) : null,
-          isEd ? item("export", "Export", { click: function () { withWs(ctx.slug, openExport); } }) : null,
-          isAd ? item("team", "Team", { click: function () { withWs(ctx.slug, openTeam); } }) : null,
-          isAd ? item("settings", "Einstellungen", { click: function () { withWs(ctx.slug, openSettings); } }) : null);
+          isAd ? item("channels", "Kanäle", { href: base + "/channels", on: ctx.section === "channels" }) : null,
+          isEd ? item("export", "Export", { href: base + "/export", on: ctx.section === "export" }) : null,
+          isAd ? item("team", "Team", { href: base + "/team", on: ctx.section === "team" }) : null,
+          isAd ? item("settings", "Einstellungen", { href: base + "/settings", on: ctx.section === "settings" }) : null);
       }
 
       var side = h("aside", { class: "side" },
@@ -338,7 +338,19 @@
     name.focus();
   }
 
+  // Seitenmodus: Die Dialoge (Team, Einstellungen, Kanäle, Export, Import) erscheinen als eigene Seite im Hauptbereich
+  var pageHost = null, pageSlug = null;
+  function closeTop() {
+    if (pageHost) { location.hash = "#/w/" + encodeURIComponent(pageSlug); return; }
+    var o = document.querySelector(".overlay"); if (o) o.remove();
+    route();
+  }
   function modalBox(title, body) {
+    if (pageHost) {
+      pageHost.appendChild(h("header", { class: "page-head" }, h("h1", { text: title })));
+      pageHost.appendChild(h("section", { class: "page-card" }, body));
+      return { close: function () {} };
+    }
     var overlay = h("div", { class: "overlay", onclick: function (e) { if (e.target === overlay) close(); } },
       h("div", { class: "modal", role: "dialog", "aria-modal": "true", "aria-label": title }, h("h2", { text: title }), body));
     function close() { overlay.remove(); document.removeEventListener("keydown", esc); }
@@ -490,7 +502,7 @@
           h("div", { class: "head-actions" },
             isEditor ? h("a", { class: "btn primary", href: "#/w/" + ws.slug + "/new", text: "+ Neuer Link" }) : h("span", { class: "tag", text: "Nur Ansicht" }))),
         isAdmin && !ws.imprint_url && !(ws.imprint && ws.imprint.name) ? h("div", { class: "hint soft" }, "Deine Links zeigen im Seitenfuß noch das Impressum von " + ME.brand + ". ",
-          h("button", { class: "linklike", type: "button", text: "Eigenes Impressum hinterlegen", onclick: function () { openSettings(ws); } })) : null,
+          h("button", { class: "linklike", type: "button", text: "Eigenes Impressum hinterlegen", onclick: function () { location.hash = "#/w/" + ws.slug + "/settings"; } })) : null,
         h("div", { class: "stat-tiles" },
           tile("Links", fmt(ws.links.length)), tile("Besuche (30 T.)", fmt(totals.v)),
           tile("Klicks (30 T.)", fmt(totals.c)), tile("Klickquote", rate(totals.c, totals.v)), tile("Spotify-Klicks", fmt(totals.s))),
@@ -563,7 +575,7 @@
         h("div", { class: "team-add-row" }, email, role, add),
         help,
         h("p", { class: "muted small", text: "Die Person öffnet " + location.origin + "/admin, gibt ihre E-Mail-Adresse ein und bekommt einen Anmelde-Code. Ein Passwort gibt es nicht." })),
-      h("div", { class: "modal-actions" }, h("button", { class: "btn", type: "button", text: "Schließen", onclick: function () { modal.close(); } }))));
+      h("div", { class: "modal-actions" }, h("button", { class: "btn", type: "button", text: "Schließen", onclick: function () { closeTop(); } }))));
     load();
   }
 
@@ -687,7 +699,7 @@
         h("button", { class: "btn", type: "button", text: "Standard-Kanäle anlegen", onclick: function () {
           api("workspaces/" + ws.slug + "/channels/defaults", { method: "POST" }).then(function (r) { toast(r.added + " Kanäle angelegt"); return reload(); }).catch(onError);
         } }),
-        h("button", { class: "btn primary", type: "button", text: "Fertig", onclick: function () { document.querySelector(".overlay").remove(); route(); } }))));
+        h("button", { class: "btn primary", type: "button", text: "Fertig", onclick: function () { closeTop(); } }))));
   }
 
   function openImport(ws) {
@@ -737,7 +749,7 @@
       h("label", { class: "check" }, live, h("span", { text: "Sofort veröffentlichen (sonst als Entwurf)" })),
       log,
       h("div", { class: "modal-actions" },
-        h("button", { class: "btn", type: "button", text: "Schließen", onclick: function () { document.querySelector(".overlay").remove(); route(); } }), go)));
+        h("button", { class: "btn", type: "button", text: "Schließen", onclick: function () { closeTop(); } }), go)));
   }
 
   function tile(label, value) { return h("div", { class: "tile" }, h("span", { text: label }), h("b", { text: value })); }
@@ -1322,6 +1334,21 @@
     return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2] < 0.06;
   }
 
+  // Eigene Seiten im Workspace: /settings, /team, /channels, /export, /import
+  var WS_PAGES = { settings: openSettings, team: openTeam, channels: openChannels, export: openExport, import: openImport };
+  function viewWsPage(slug, section) {
+    return api("workspaces/" + encodeURIComponent(slug)).then(function (ws) {
+      var rank = ROLE_RANK[ws.my_role] || 0;
+      var need = section === "export" || section === "import" ? ROLE_RANK.editor : ROLE_RANK.admin;
+      if (rank < need) { location.hash = "#/w/" + encodeURIComponent(slug); return; }
+      var host = h("div", { class: "page-host" });
+      return shell(slug, host, { slug: ws.slug, name: ws.name, role: ws.my_role, section: section }).then(function () {
+        pageHost = host; pageSlug = ws.slug;
+        try { WS_PAGES[section](ws); } finally { pageHost = null; }
+      });
+    });
+  }
+
   // ---------- Router ----------
   function route() {
     window.onbeforeunload = null;
@@ -1330,6 +1357,7 @@
     var p = hash.split("/").filter(Boolean);
     var job;
     if (p[0] === "w" && p[1] && p[2] === "new") job = viewEditor(null, decodeURIComponent(p[1]));
+    else if (p[0] === "w" && p[1] && WS_PAGES[p[2]]) job = viewWsPage(decodeURIComponent(p[1]), p[2]);
     else if (p[0] === "w" && p[1]) job = viewWorkspace(decodeURIComponent(p[1]));
     else if (p[0] === "l" && p[1]) job = viewEditor(p[1]);
     else job = viewHome();

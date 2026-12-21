@@ -355,3 +355,10 @@ input:focus,select:focus,textarea:focus{border-color:#0a0a0a;box-shadow:0 0 0 3p
   .list-controls .search{flex:1 1 100%;width:auto}
   .link-grid{grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
 }
+
+/* Workspace-Seiten (Einstellungen, Team, Kanäle, Export, Import) */
+.page-host{max-width:760px}
+.page-card{background:#fff;border:1px solid var(--line);border-radius:18px;padding:24px}
+.page-card .modal-actions{justify-content:flex-start;flex-wrap:wrap}
+.page-card .settings .modal-actions{position:static}
+.page-card .import textarea{min-height:200px}
