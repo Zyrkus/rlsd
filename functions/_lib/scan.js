@@ -247,14 +247,32 @@ async function findYoutubeMusic(env, { artist, title, isRelease }) {
   const wantArtist = norm(firstArtist(artist));
   const artistOk = (ch) => norm(String(ch || "").replace(/ - Topic$/i, "")).includes(wantArtist);
   if (isRelease) {
-    const r = await getJson(`${base}&type=playlist`);
     const wantTitle = norm(title);
-    const albums = (r?.items || []).filter((x) => /^OLAK5uy_/.test(x.id?.playlistId || ""));
-    const hit =
-      albums.find((x) => norm(x.snippet?.title) === wantTitle && artistOk(x.snippet?.channelTitle)) ||
-      albums.find((x) => artistOk(x.snippet?.channelTitle) && wantTitle.length > 3 && norm(x.snippet?.title).startsWith(wantTitle));
-    if (hit) return { url: `https://music.youtube.com/playlist?list=${hit.id.playlistId}`, fuzzy: true };
-    if (r) ytInfo.note = `YouTube Music: kein passendes Album gefunden (${r.items?.length ?? 0} Treffer, ${albums.length} davon Alben)`;
+    const key = encodeURIComponent(env.YOUTUBE_API_KEY);
+    const pick = (items) =>
+      items.find((x) => norm(x.snippet?.title) === wantTitle) ||
+      (wantTitle.length > 3 ? items.find((x) => norm(x.snippet?.title).startsWith(wantTitle)) : null);
+    const found = (x) => ({ url: `https://music.youtube.com/playlist?list=${x.id?.playlistId || x.id}`, fuzzy: true });
+    // Weg 1: Kanal "Artist - Topic" suchen und dessen Alben-Playlists lesen (die Playlist-Suche findet die Album-Listen oft nicht)
+    const ch = await getJson(
+      `https://www.googleapis.com/youtube/v3/search?part=snippet&maxResults=5&type=channel&q=${encodeURIComponent(firstArtist(artist) + " - Topic")}&key=${key}`
+    );
+    const topic = ch?.items?.find((x) => / - Topic$/i.test(x.snippet?.channelTitle || x.snippet?.title || "") && artistOk(x.snippet?.channelTitle || x.snippet?.title));
+    const chId = topic?.id?.channelId;
+    if (chId) {
+      const pl = await getJson(`https://www.googleapis.com/youtube/v3/playlists?part=snippet&maxResults=50&channelId=${chId}&key=${key}`);
+      const hit = pick((pl?.items || []).filter((x) => /^OLAK5uy_/.test(x.id || "")));
+      if (hit) return found(hit);
+      if (pl) ytInfo.note = `YouTube Music: Kanal gefunden, aber kein Album „${title}“ darin (${pl.items?.length ?? 0} Playlists)`;
+    }
+    // Weg 2: klassische Playlist-Suche
+    const r = await getJson(`${base}&type=playlist`);
+    const albums = (r?.items || []).filter((x) => /^OLAK5uy_/.test(x.id?.playlistId || "") && artistOk(x.snippet?.channelTitle));
+    const hit2 = pick(albums);
+    if (hit2) return found(hit2);
+    if (!ytInfo.note && r) ytInfo.note = chId
+      ? "YouTube Music: kein passendes Album gefunden"
+      : `YouTube Music: kein Kanal „${firstArtist(artist)} - Topic“ gefunden (${r.items?.length ?? 0} Playlist-Treffer)`;
   } else {
     const r = await getJson(`${base}&type=video&videoCategoryId=10`);
     if (r && !r.items?.length) ytInfo.note = "YouTube Music: keine Treffer";
