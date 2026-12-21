@@ -1425,7 +1425,7 @@
             srcBox, srcHint, scanResult, scanNotes,
             h("details", { class: "more" }, h("summary", { text: "Nichts gefunden? Artist angeben" }), artistHint)),
           h("section", { class: "panel panel-fold" },
-            h("details", null,
+            h("details", { open: !!(state.tags || state.fallback_url || state.redirect_returning) },
               h("summary", null, h("h2", null, h("span", { class: "step", text: "2" }), "Erweitert"), h("span", { class: "muted small", text: "Tags, Fallback, Weiterleitung" })),
               h("div", { class: "fold-body" },
                 field("Tags", tagsIn, "Mit Komma trennen – zum Filtern in der Linkliste."),
