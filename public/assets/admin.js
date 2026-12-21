@@ -297,7 +297,7 @@
         sections,
         system,
         h("div", { class: "side-foot" },
-          ME.user.email ? h("span", { class: "who", title: ME.user.email, text: ME.user.email }) : null,
+          h("button", { class: "linklike who", type: "button", title: "Mein Profil", text: ME.user.name || ME.user.email || "Mein Profil", onclick: function () { openProfile(); } }),
           h("a", { href: "/", target: "_blank", rel: "noopener", text: "Hauptseite ↗" }),
           h("button", { class: "linklike", type: "button", text: "Abmelden", onclick: function () {
             api("logout", { method: "POST" }).then(renderLogin);
@@ -1963,6 +1963,34 @@
         h("div", { class: "result-line" }, countEl),
         listEl,
       ], { section: "users" });
+    });
+  }
+
+  // Mein Profil: Betreiber öffnen ihr Konto im vollen Editor (inkl. Anmelde-Code ohne E-Mail), alle anderen ändern ihren Namen
+  function openProfile() {
+    if (ME.user.operator) {
+      loadWorkspaces().then(function () { return api("users"); }).then(function (users) {
+        var me = users.filter(function (u) { return u.email === ME.user.email; })[0];
+        if (me) { openUserEditor(me); return; }
+        modalBox("Mein Profil", h("div", { class: "settings" },
+          h("p", { text: ME.user.email ? ME.user.email + " hat noch kein Konto in der Nutzerliste." : "Du bist mit dem Betreiber-Passwort angemeldet, daher gibt es kein persönliches Profil." }),
+          h("p", { class: "muted small", text: "Lege dein Konto unter „Nutzer“ an (E-Mail eintragen, Betreiber ankreuzen). Danach öffnet „Mein Profil“ direkt dein Konto." }),
+          h("div", { class: "modal-actions" }, h("a", { class: "btn primary", href: "#/users", text: "Zu den Nutzern", onclick: function () { closeTop(); } }))));
+      }).catch(onError);
+      return;
+    }
+    var name = h("input", { value: ME.user.name || "", maxlength: 120, placeholder: "Anzeigename" });
+    var save = h("button", { class: "btn primary", type: "button", text: "Speichern" });
+    var m = modalBox("Mein Profil", h("div", { class: "settings" },
+      h("label", { text: "E-Mail (Anmelde-Adresse)" }), h("input", { value: ME.user.email || "", disabled: true }),
+      h("p", { class: "hint-text", text: "Die Adresse ändert dein Betreiber auf Anfrage." }),
+      h("label", { text: "Anzeigename" }), name,
+      h("div", { class: "modal-actions" }, save)));
+    save.addEventListener("click", function () {
+      save.disabled = true;
+      api("profile", { method: "PUT", body: { name: name.value } })
+        .then(function () { ME.user.name = name.value.trim() || null; m.close(); toast("Gespeichert"); route(); })
+        .catch(onError).then(function () { save.disabled = false; });
     });
   }
 

@@ -85,11 +85,19 @@ export async function onRequest(context) {
         shortBase: env.SHORT_HOST ? "https://" + env.SHORT_HOST.toLowerCase() + "/" : (env.PUBLIC_BASE_URL || url.origin).replace(/\/$/, "") + "/s/",
         domains: { cnameTarget: cnameTarget(env), auto: pagesEnabled(env) },
         defaultWorkspace: env.DEFAULT_WORKSPACE || null,
-        user: { email: access.email, name: access.name || null, operator: access.op },
+        user: { id: access.uid || null, email: access.email, name: access.name || null, operator: access.op },
         services: Object.entries(SERVICES).map(([key, s]) => ({ key, label: s.label, color: s.color, fg: s.fg, ink: s.ink, group: s.group, action: s.action, icon: s.icon })),
         groups: GROUPS,
         scanner: { tidal: !!(env.TIDAL_CLIENT_ID && env.TIDAL_CLIENT_SECRET), spotify: !!(env.SPOTIFY_CLIENT_ID && env.SPOTIFY_CLIENT_SECRET), youtube: !!env.YOUTUBE_API_KEY },
       });
+    }
+
+    // Eigenes Profil: Anzeigename ändern (E-Mail ändern nur Betreiber über „Nutzer“)
+    if (parts[0] === "profile" && parts.length === 1 && method === "PUT") {
+      if (!access.uid) return fail(400, "Mit dem Betreiber-Passwort gibt es kein persönliches Profil.");
+      const body = await request.json().catch(() => ({}));
+      await update(env, "app_users", `id=eq.${access.uid}`, { name: clean(body.name, 120) });
+      return json({ ok: true });
     }
 
     if (parts[0] === "workspaces") {

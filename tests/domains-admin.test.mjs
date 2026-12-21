@@ -169,4 +169,10 @@ assert.equal((await call("workspaces/eins/bulk", { method: "POST", cookie: ed, b
 assert.equal((await call("workspaces/eins/rescan", { method: "POST", cookie: ed, body: { ids: [] } })).status, 400);
 assert.equal((await call("workspaces/eins/rescan", { method: "POST", cookie: ed, body: { ids: ["cccccccc-cccc-4ccc-8ccc-cccccccccccc"] } })).status, 404, "Link aus fremdem Workspace");
 
+// --- Eigenes Profil
+assert.equal((await call("profile", { method: "PUT", cookie: ed, body: { name: "  Eddi  " } })).status, 200);
+assert.equal(db.app_users.find((u) => u.id === U_ED).name, "Eddi");
+assert.equal((await call("profile", { method: "PUT", body: { name: "x" } })).status, 401);
+assert.equal((await call("me", { cookie: ed })).data.user.id, U_ED);
+
 console.log("domains-admin.test.mjs: alles ok");
