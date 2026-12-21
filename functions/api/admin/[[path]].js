@@ -113,12 +113,20 @@ export async function onRequest(context) {
         if (!UUID.test(body.workspace_id || "") || !can(access, body.workspace_id, "editor")) return fail(403, "Dafür fehlt dir die Berechtigung.");
         return await saveLink(env, null, body);
       }
-      if (parts.length === 2 && UUID.test(parts[1])) {
+      if ((parts.length === 2 || (parts.length === 3 && parts[2] === "dismiss-suggestion")) && UUID.test(parts[1])) {
         const wsId = await workspaceOf(env, "links", parts[1]);
         if (!wsId || !can(access, wsId, "viewer")) return fail(404, "Link nicht gefunden.");
         if (method === "GET") return await getLink(env, parts[1], roleIn(access, wsId));
         if (!can(access, wsId, "editor")) return fail(403, "Dafür fehlt dir die Berechtigung.");
         if (method === "PUT") return await saveLink(env, parts[1], await request.json());
+        if (method === "POST" && parts[2] === "dismiss-suggestion") {
+          // Vorschlag des Nachzieh-Workers verwerfen (oder nach dem Übernehmen aufräumen)
+          const { service } = await request.json();
+          const [row] = await select(env, "links", `select=scan_found&id=eq.${parts[1]}`);
+          const rest = (row?.scan_found || []).filter((f) => f.service !== service);
+          await update(env, "links", `id=eq.${parts[1]}`, { scan_found: rest });
+          return json({ ok: true, scan_found: rest });
+        }
         if (method === "DELETE") {
           await remove(env, "links", `id=eq.${parts[1]}`);
           return json({ ok: true });

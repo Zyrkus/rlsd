@@ -788,6 +788,33 @@
 
     // Dienste
     var destWrap = h("div", { class: "dests" });
+    // Vorschläge des Nachzieh-Workers (nur per Namen gefunden) – erst nach Bestätigung übernehmen
+    var sugWrap = h("div", { class: "suggestions" });
+    var suggestions = (data.scan_found || []).filter(function (f) { return f && f.service && f.url; });
+    function drawSuggestions() {
+      sugWrap.innerHTML = "";
+      var open = suggestions.filter(function (f) { return !state.destinations.some(function (d) { return d.service === f.service; }); });
+      if (!open.length) return;
+      sugWrap.appendChild(h("p", { class: "sug-head", text: "Vorschläge vom Scanner – bitte kurz prüfen" }));
+      open.forEach(function (f) {
+        var info = SVC[f.service] || { label: f.service };
+        function drop() {
+          suggestions = suggestions.filter(function (x) { return x.service !== f.service; });
+          if (data.id) api("links/" + data.id + "/dismiss-suggestion", { method: "POST", body: { service: f.service } }).catch(function () {});
+          drawSuggestions();
+        }
+        sugWrap.appendChild(h("div", { class: "sug" },
+          h("div", { class: "sug-main" }, h("b", { text: info.label || f.service }),
+            h("a", { href: f.url, target: "_blank", rel: "noopener", text: f.url }),
+            f.fuzzy ? h("span", { class: "sug-note", text: "über den Namen gefunden" }) : null),
+          h("div", { class: "sug-actions" },
+            h("button", { type: "button", class: "btn small primary", text: "Übernehmen", onclick: function () {
+              state.destinations.push({ service: f.service, label: "", url: f.url, country: "", source: "scan", note: "Vorschlag übernommen" });
+              dirty = true; drawDests(); drawSuggestions(); refresh();
+            } }),
+            h("button", { type: "button", class: "btn small", text: "Verwerfen", onclick: drop }))));
+      });
+    }
     var quickWrap = h("div", { class: "quick" });
     function drawDests() {
       destWrap.innerHTML = "";
@@ -815,6 +842,7 @@
             h("button", { type: "button", class: "icon-btn danger", title: "Entfernen", text: "✕", onclick: function () { state.destinations.splice(i, 1); dirty = true; drawDests(); refresh(); } }))));
       });
       if (!state.destinations.length) destWrap.appendChild(h("p", { class: "muted small", text: "Noch keine Dienste – scanne oben oder füge unten welche hinzu." }));
+      drawSuggestions();
       quickWrap.innerHTML = "";
       QUICK.filter(function (k) { return !state.destinations.some(function (d) { return d.service === k; }); }).forEach(function (k) {
         quickWrap.appendChild(h("button", { type: "button", class: "chip-btn", style: "--c:" + SVC[k].ink, onclick: function () { addDest(k); } },
@@ -1044,7 +1072,7 @@
           h("section", { class: "panel" },
             h("h2", null, h("span", { class: "step", text: "3" }), "Dienste & Buttons"),
             h("div", { class: "any-link" }, anyLink, h("span", { class: "muted small", text: "Beliebigen Link einfügen – der Dienst wird automatisch erkannt." })),
-            destWrap, quickWrap),
+            sugWrap, destWrap, quickWrap),
           showsPanel,
           bioPanel,
           h("section", { class: "panel" },
