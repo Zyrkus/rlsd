@@ -249,7 +249,8 @@ async function findSpotify(env, { upc, isrc, artist, title, isRelease }) {
 }
 
 // YouTube Music: es gibt keine eigene API. Alben liegen als "OLAK5uy_…"-Playlists vom Kanal "Artist - Topic",
-// Songs als Videos desselben Kanals. Ein Treffer ist immer ein Namensabgleich (fuzzy).
+// Songs als Videos desselben Kanals. Sicher (nicht fuzzy) ist ein Treffer nur, wenn er vom offiziellen Kanal
+// "Artist - Topic" kommt und der Titel exakt passt; alles andere ist ein Namensabgleich (fuzzy, nur Vorschlag).
 // Kosten: 100 Kontingent-Einheiten je Suche, kostenlos sind ca. 10.000 pro Tag.
 const ytInfo = { note: null };
 async function findYoutubeMusic(env, { artist, title, isRelease }) {
@@ -265,7 +266,7 @@ async function findYoutubeMusic(env, { artist, title, isRelease }) {
     const pick = (items) =>
       items.find((x) => norm(x.snippet?.title) === wantTitle) ||
       (wantTitle.length > 3 ? items.find((x) => norm(x.snippet?.title).startsWith(wantTitle)) : null);
-    const found = (x) => ({ url: `https://music.youtube.com/playlist?list=${x.id?.playlistId || x.id}`, fuzzy: true });
+    const found = (x, safe) => ({ url: `https://music.youtube.com/playlist?list=${x.id?.playlistId || x.id}`, fuzzy: !safe });
     // Weg 1: Kanal "Artist - Topic" suchen und dessen Alben-Playlists lesen (die Playlist-Suche findet die Album-Listen oft nicht)
     const ch = await getJson(
       `https://www.googleapis.com/youtube/v3/search?part=snippet&maxResults=5&type=channel&q=${encodeURIComponent(firstArtist(artist) + " - Topic")}&key=${key}`
@@ -275,7 +276,7 @@ async function findYoutubeMusic(env, { artist, title, isRelease }) {
     if (chId) {
       const pl = await getJson(`https://www.googleapis.com/youtube/v3/playlists?part=snippet&maxResults=50&channelId=${chId}&key=${key}`);
       const hit = pick((pl?.items || []).filter((x) => /^OLAK5uy_/.test(x.id || "")));
-      if (hit) return found(hit);
+      if (hit) return found(hit, norm(hit.snippet?.title) === wantTitle);
       if (pl) ytInfo.note = `YouTube Music: Kanal gefunden, aber kein Album „${title}“ darin (${pl.items?.length ?? 0} Playlists)`;
     }
     // Weg 1b: Album-Listen von Topic-Kanälen liefert die API oft nicht aus – dann ein Titel der Veröffentlichung als Ersatz.
@@ -284,7 +285,11 @@ async function findYoutubeMusic(env, { artist, title, isRelease }) {
       const vs = await getJson(
         `https://www.googleapis.com/youtube/v3/search?part=snippet&maxResults=15&type=video&videoCategoryId=10&channelId=${chId}&q=${encodeURIComponent(title)}&key=${key}`
       );
-      const v = (vs?.items || []).find((x) => norm(x.snippet?.description || "").includes(wantTitle) && wantTitle.length > 3);
+      const items = (vs?.items || []).filter((x) => x.snippet?.channelId === undefined || x.snippet.channelId === chId);
+      // Single: Song mit exakt gleichem Titel vom Topic-Kanal = die Veröffentlichung selbst → sicher
+      const single = items.find((x) => norm(x.snippet?.title) === wantTitle);
+      if (single?.id?.videoId) return { url: `https://music.youtube.com/watch?v=${single.id.videoId}` };
+      const v = items.find((x) => norm(x.snippet?.description || "").includes(wantTitle) && wantTitle.length > 3);
       if (v?.id?.videoId) {
         ytInfo.note = `YouTube Music: Album-Link nicht auslesbar, stattdessen ein Titel der Veröffentlichung eingetragen („${v.snippet.title}“) – bitte den Album-Link von Hand einfügen`;
         return { url: `https://music.youtube.com/watch?v=${v.id.videoId}`, fuzzy: true, song: true };
