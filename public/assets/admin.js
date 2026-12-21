@@ -491,7 +491,9 @@
       function openReasons(l) {
         if (l.status === "archived") return [];
         var out = [];
-        var sug = (l.scan_found || []).filter(function (f) { return f && f.fuzzy; });
+        // Nur Vorschläge, die noch nicht als Ziel eingetragen sind (sonst ist es längst erledigt)
+        var haveSvc = (l.link_destinations || []).filter(function (d) { return !d.country; }).map(function (d) { return d.service; });
+        var sug = (l.scan_found || []).filter(function (f) { return f && f.fuzzy && haveSvc.indexOf(f.service) < 0; });
         if (sug.length) out.push(sug.length + (sug.length === 1 ? " Vorschlag wartet" : " Vorschläge warten"));
         if (l.type === "release" || l.type === "prerelease") {
           var have = (l.link_destinations || []).filter(function (d) { return !d.country; }).map(function (d) { return d.service; });
