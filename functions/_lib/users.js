@@ -52,12 +52,17 @@ export async function verifyLoginCode(env, emailRaw, codeRaw) {
   const email = normEmail(emailRaw);
   const code = String(codeRaw || "").replace(/\s+/g, "");
   if (!validEmail(email) || !/^\d{6,10}$/.test(code)) return null;
-  const res = await fetch(`${base(env)}/auth/v1/verify`, {
-    method: "POST",
-    headers: { apikey: env.SUPABASE_ANON_KEY.trim(), "Content-Type": "application/json" },
-    body: JSON.stringify({ type: "email", email, token: code }),
-  });
-  if (!res.ok) return null;
+  // Codes aus der Mail gelten als Typ „email“, vom Betreiber erzeugte (generate_link) je nach Version als „magiclink“
+  let res = null;
+  for (const type of ["email", "magiclink"]) {
+    res = await fetch(`${base(env)}/auth/v1/verify`, {
+      method: "POST",
+      headers: { apikey: env.SUPABASE_ANON_KEY.trim(), "Content-Type": "application/json" },
+      body: JSON.stringify({ type, email, token: code }),
+    });
+    if (res.ok) break;
+  }
+  if (!res || !res.ok) return null;
   const data = await res.json().catch(() => null);
   const uid = data?.user?.id;
   if (!uid) return null;
@@ -191,4 +196,17 @@ export async function createUser(env, emailRaw, name, isOperator = false) {
 export async function deleteUserRows(env, id) {
   await remove(env, "members", `user_id=eq.${id}`);
   await remove(env, "app_users", `id=eq.${id}`);
+}
+
+// Anmelde-Code erzeugen, ohne dass Supabase eine Mail verschickt (Betreiber gibt ihn selbst weiter).
+// Nützlich, wenn der Mailversand klemmt oder für Testkonten. Der Code gilt eine Stunde.
+export async function generateLoginCode(env, emailRaw) {
+  const res = await fetch(`${base(env)}/auth/v1/admin/generate_link`, {
+    method: "POST",
+    headers: serviceHeaders(env),
+    body: JSON.stringify({ type: "magiclink", email: normEmail(emailRaw) }),
+  });
+  if (!res.ok) { console.error("Code erzeugen fehlgeschlagen", res.status, await res.text().catch(() => "")); return null; }
+  const data = await res.json().catch(() => null);
+  return data?.email_otp || data?.properties?.email_otp || null;
 }

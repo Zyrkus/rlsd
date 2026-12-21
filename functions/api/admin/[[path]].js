@@ -4,7 +4,7 @@ import { checkPassword, sessionCookie, clearCookie, readSession, sameOrigin } fr
 import {
   ROLES, sendLoginCode, verifyLoginCode, loadAccess, roleIn, can, canAnywhere,
   listMembers, addMember, setMemberRole, removeMember, countOwners, normEmail, validEmail,
-  isOperatorEmail, listAllUsers, authSetEmail, authDeleteUser, createUser, deleteUserRows,
+  isOperatorEmail, generateLoginCode, listAllUsers, authSetEmail, authDeleteUser, createUser, deleteUserRows,
 } from "../../_lib/users.js";
 import { scan, detectInput, serviceFromUrl } from "../../_lib/scan.js";
 import { scanCache } from "../../_lib/scan-cache.js";
@@ -608,7 +608,7 @@ async function usersRoute(env, access, rest, method, request) {
     return json({ ok: true, id: user.id, mailed }, 201);
   }
 
-  if (rest.length === 1 && UUID.test(rest[0])) {
+  if ((rest.length === 1 || (rest.length === 2 && rest[1] === "code")) && UUID.test(rest[0])) {
     const id = rest[0];
     const [user] = await select(env, "app_users", `select=id,email,name,disabled,is_operator&id=eq.${id}&limit=1`);
     if (!user) return fail(404, "Konto nicht gefunden.");
@@ -641,6 +641,14 @@ async function usersRoute(env, access, rest, method, request) {
       }
       if (Object.keys(patch).length) await update(env, "app_users", `id=eq.${id}`, patch);
       return json({ ok: true, ...patch });
+    }
+
+    if (rest[1] === "code" && method === "POST") {
+      if (user.disabled) return fail(400, "Das Konto ist gesperrt.");
+      const code = await generateLoginCode(env, user.email);
+      if (!code) return fail(502, "Der Code konnte nicht erzeugt werden.");
+      console.log(`Anmelde-Code für ${user.email} von ${access.email || "Betreiber"} erzeugt`);
+      return json({ code, email: user.email });
     }
 
     if (method === "DELETE") {

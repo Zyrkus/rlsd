@@ -1565,6 +1565,7 @@
     var off = h("input", { type: "checkbox", checked: !!u.disabled });
     var op = h("input", { type: "checkbox", checked: !!u.operator, disabled: !!u.env_operator });
     var err = h("p", { class: "form-error" });
+    var codeOut = h("span", { class: "code-out" });
     var memberBox = h("div", { class: "team-list" });
     var wss = workspacesCache || [];
     function drawMembers() {
@@ -1601,6 +1602,14 @@
         api("workspaces/" + addWs.value + "/members", { method: "POST", body: { email: u.email, role: addRole.value } })
           .then(function () { toast("Hinzugefügt"); m.close(); route(); }).catch(onError);
       } })) : null,
+      h("div", { class: "code-box" },
+        h("button", { class: "btn small", type: "button", text: "Anmelde-Code anzeigen", onclick: function (e) {
+          var b = e.currentTarget; b.disabled = true;
+          api("users/" + u.id + "/code", { method: "POST" }).then(function (r) {
+            codeOut.innerHTML = ""; codeOut.appendChild(h("b", { class: "code-show", text: r.code }));
+            codeOut.appendChild(h("span", { class: "muted small", text: " gilt 1 Stunde – Anmeldung unter /admin mit " + u.email }));
+          }).catch(onError).then(function () { b.disabled = false; });
+        } }), codeOut),
       err,
       h("div", { class: "modal-actions spread" },
         h("button", { class: "linklike danger", type: "button", text: "Konto löschen", onclick: function () {

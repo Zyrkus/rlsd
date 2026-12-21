@@ -53,6 +53,7 @@ globalThis.fetch = async (input, init = {}) => {
     const b = JSON.parse(init.body);
     return res({ id: "c0000000-0000-4000-8000-" + String(db.app_users.length).padStart(12, "0"), email: b.email }, 200);
   }
+  if (u.pathname === "/auth/v1/admin/generate_link") return res({ email_otp: "654321", action_link: "x" });
   if (u.pathname.startsWith("/auth/v1/admin/users/")) {
     authCalls.push({ method: init.method, id: u.pathname.split("/").pop(), body: init.body ? JSON.parse(init.body) : null });
     return init.method === "PUT" && JSON.parse(init.body).email === "doppelt@x.de" ? res({ msg: "taken" }, 422) : res({});
@@ -195,5 +196,10 @@ assert.equal((await call(`users/${U_VW}`, { method: "PUT", cookie: boss, body: {
 assert.equal((await call("users", { cookie: vw })).status, 403, "Entzug wirkt sofort");
 db.app_users.push({ id: "e0000000-0000-4000-8000-0000000000bb", email: "boss@zyrkus.com", disabled: false });
 assert.equal((await call("users/e0000000-0000-4000-8000-0000000000bb", { method: "PUT", cookie: boss, body: { is_operator: false } })).status, 400, "Secret-Betreiber bleibt Betreiber");
+
+// Anmelde-Code ohne Mailversand
+r = await call(`users/${U_OW}/code`, { method: "POST", cookie: boss });
+assert.equal(r.status, 200); assert.equal(r.data.code, "654321");
+assert.equal((await call(`users/${U_OW}/code`, { method: "POST", cookie: ed })).status, 403);
 
 console.log("users.test.mjs: alle Tests bestanden");
