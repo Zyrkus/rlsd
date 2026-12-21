@@ -148,3 +148,44 @@ export async function countOwners(env, wsId) {
   const rows = await select(env, "members", `select=user_id&workspace_id=eq.${wsId}&role=eq.owner`);
   return rows.length;
 }
+
+// ---------- Alle Nutzer (nur Betreiber) ----------
+export async function listAllUsers(env) {
+  const users = await select(env, "app_users", "select=id,email,name,disabled,created_at,last_login_at&order=email.asc&limit=1000");
+  if (!users.length) return [];
+  const members = await select(env, "members", "select=workspace_id,user_id,role&limit=5000");
+  const wss = await select(env, "workspaces", "select=id,slug,name&limit=1000");
+  const wsById = Object.fromEntries(wss.map((w) => [w.id, w]));
+  return users.map((u) => ({
+    ...u,
+    operator: isOperatorEmail(env, u.email),
+    memberships: members.filter((m) => m.user_id === u.id && wsById[m.workspace_id]).map((m) => ({ slug: wsById[m.workspace_id].slug, name: wsById[m.workspace_id].name, role: m.role })),
+  }));
+}
+
+// Konto in Supabase Auth anpassen (E-Mail ändern). Gibt null bei Erfolg zurück, sonst eine Fehlermeldung.
+export async function authSetEmail(env, id, email) {
+  const res = await fetch(`${base(env)}/auth/v1/admin/users/${id}`, {
+    method: "PUT",
+    headers: serviceHeaders(env),
+    body: JSON.stringify({ email, email_confirm: true }),
+  });
+  if (res.ok) return null;
+  const t = await res.text().catch(() => "");
+  console.error("Auth-E-Mail ändern fehlgeschlagen", res.status, t);
+  return res.status === 422 ? "Diese E-Mail-Adresse ist in der Anmeldung schon vergeben." : "Die Anmeldung konnte nicht geändert werden.";
+}
+
+export async function authDeleteUser(env, id) {
+  const res = await fetch(`${base(env)}/auth/v1/admin/users/${id}`, { method: "DELETE", headers: serviceHeaders(env) });
+  if (!res.ok && res.status !== 404) console.error("Auth-Konto löschen fehlgeschlagen", res.status);
+}
+
+export async function createUser(env, emailRaw, name) {
+  return ensureUser(env, normEmail(emailRaw), name);
+}
+
+export async function deleteUserRows(env, id) {
+  await remove(env, "members", `user_id=eq.${id}`);
+  await remove(env, "app_users", `id=eq.${id}`);
+}

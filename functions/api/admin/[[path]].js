@@ -4,6 +4,7 @@ import { checkPassword, sessionCookie, clearCookie, readSession, sameOrigin } fr
 import {
   ROLES, sendLoginCode, verifyLoginCode, loadAccess, roleIn, can, canAnywhere,
   listMembers, addMember, setMemberRole, removeMember, countOwners, normEmail, validEmail,
+  isOperatorEmail, listAllUsers, authSetEmail, authDeleteUser, createUser, deleteUserRows,
 } from "../../_lib/users.js";
 import { scan, detectInput, serviceFromUrl } from "../../_lib/scan.js";
 import { scanCache } from "../../_lib/scan-cache.js";
@@ -106,6 +107,11 @@ export async function onRequest(context) {
           return await membersRoute(env, access, ws, parts.slice(3), method, request);
         }
       }
+    }
+
+    if (parts[0] === "users") {
+      if (!access.op) return fail(403, "Dafür fehlt dir die Berechtigung.");
+      return await usersRoute(env, access, parts.slice(1), method, request);
     }
 
     if (parts[0] === "links") {
@@ -578,4 +584,69 @@ async function saveLink(env, id, body) {
     await insert(env, "link_shows", shows.map((sh) => ({ ...sh, link_id: saved.id })));
   }
   return json(saved, id ? 200 : 201);
+}
+
+// Nutzerverwaltung über alle Workspaces – nur für Betreiber
+async function usersRoute(env, access, rest, method, request) {
+  if (rest.length === 0 && method === "GET") return json(await listAllUsers(env));
+
+  if (rest.length === 0 && method === "POST") {
+    const body = await request.json().catch(() => ({}));
+    const email = normEmail(body.email);
+    if (!validEmail(email)) return fail(400, "Bitte eine gültige E-Mail-Adresse eingeben.", "email");
+    if (isOperatorEmail(env, email)) return fail(400, "Betreiber-Adressen werden in den Secrets verwaltet.", "email");
+    const [dup] = await select(env, "app_users", `select=id&email=eq.${encodeURIComponent(email)}&limit=1`);
+    if (dup) return fail(409, "Diese E-Mail-Adresse hat schon ein Konto.", "email");
+    const user = await createUser(env, email, clean(body.name, 120));
+    if (body.workspace && ROLES.includes(body.role)) {
+      const ws = await wsBySlug(env, String(body.workspace));
+      if (!ws) return fail(404, "Workspace nicht gefunden.", "workspace");
+      await addMember(env, ws.id, email, body.role);
+    }
+    let mailed = false;
+    if (body.invite) { try { mailed = (await sendLoginCode(env, email)).ok === true; } catch (e) { console.error("Einladungsmail", e && e.message); } }
+    return json({ ok: true, id: user.id, mailed }, 201);
+  }
+
+  if (rest.length === 1 && UUID.test(rest[0])) {
+    const id = rest[0];
+    const [user] = await select(env, "app_users", `select=id,email,name,disabled&id=eq.${id}&limit=1`);
+    if (!user) return fail(404, "Konto nicht gefunden.");
+    const self = !!access.uid && access.uid === id;
+
+    if (method === "PUT") {
+      const body = await request.json().catch(() => ({}));
+      const patch = {};
+      if (body.name !== undefined) patch.name = clean(body.name, 120) || null;
+      if (body.disabled !== undefined) {
+        if (self && body.disabled) return fail(400, "Du kannst dein eigenes Konto nicht sperren.");
+        patch.disabled = !!body.disabled;
+      }
+      if (body.email !== undefined) {
+        const email = normEmail(body.email);
+        if (!validEmail(email)) return fail(400, "Bitte eine gültige E-Mail-Adresse eingeben.", "email");
+        if (email !== user.email) {
+          if (isOperatorEmail(env, email) || isOperatorEmail(env, user.email)) return fail(400, "Betreiber-Adressen werden in den Secrets verwaltet.", "email");
+          const [dup] = await select(env, "app_users", `select=id&email=eq.${encodeURIComponent(email)}&limit=1`);
+          if (dup) return fail(409, "Diese E-Mail-Adresse hat schon ein Konto.", "email");
+          const err = await authSetEmail(env, id, email);
+          if (err) return fail(502, err, "email");
+          patch.email = email;
+        }
+      }
+      if (Object.keys(patch).length) await update(env, "app_users", `id=eq.${id}`, patch);
+      return json({ ok: true, ...patch });
+    }
+
+    if (method === "DELETE") {
+      if (self) return fail(400, "Du kannst dein eigenes Konto nicht löschen.");
+      // Letzter Besitzer eines Workspace: erst jemand anderen ernennen
+      const owned = await select(env, "members", `select=workspace_id&user_id=eq.${id}&role=eq.owner`);
+      for (const m of owned) if ((await countOwners(env, m.workspace_id)) <= 1) return fail(400, "Das Konto ist der letzte Besitzer eines Workspace. Ernenne dort zuerst jemand anderen.");
+      await deleteUserRows(env, id);
+      await authDeleteUser(env, id);
+      return json({ ok: true });
+    }
+  }
+  return fail(404, "Unbekannte Route.");
 }

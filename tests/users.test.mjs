@@ -25,6 +25,7 @@ const db = {
   ],
 };
 let sentOtp = [];
+const authCalls = [];
 
 function filterRows(rows, params) {
   let out = rows;
@@ -51,6 +52,10 @@ globalThis.fetch = async (input, init = {}) => {
   if (u.pathname === "/auth/v1/admin/users") {
     const b = JSON.parse(init.body);
     return res({ id: "c0000000-0000-4000-8000-" + String(db.app_users.length).padStart(12, "0"), email: b.email }, 200);
+  }
+  if (u.pathname.startsWith("/auth/v1/admin/users/")) {
+    authCalls.push({ method: init.method, id: u.pathname.split("/").pop(), body: init.body ? JSON.parse(init.body) : null });
+    return init.method === "PUT" && JSON.parse(init.body).email === "doppelt@x.de" ? res({ msg: "taken" }, 422) : res({});
   }
   const table = u.pathname.replace("/rest/v1/", "");
   const method = init.method || "GET";
@@ -146,5 +151,38 @@ const pw = await call("login", { method: "POST", body: { password: env.ADMIN_PAS
 assert.equal(pw.status, 200);
 assert.equal((await call("workspaces", { cookie: pw.cookie })).data.length, 2);
 assert.equal((await call("login", { method: "POST", body: { password: "falsch" } })).status, 401);
+
+// --- Nutzerverwaltung über alle Workspaces (nur Betreiber)
+db.app_users.find((u) => u.id === U_OW).disabled = false;
+assert.equal((await call("users", { cookie: ed })).status, 403, "normale Nutzer sehen die Nutzerliste nicht");
+assert.equal((await call("users", { cookie: pw.cookie })).status, 200);
+const all = (await call("users", { cookie: boss })).data;
+assert.ok(all.length >= 4 && all.find((u) => u.id === U_OW).memberships[0].slug === "eins");
+// Name und E-Mail ändern
+assert.equal((await call(`users/${U_VW}`, { method: "PUT", cookie: boss, body: { name: "  Vera W.  " } })).status, 200);
+assert.equal(db.app_users.find((u) => u.id === U_VW).name, "Vera W.");
+r = await call(`users/${U_VW}`, { method: "PUT", cookie: boss, body: { email: "Vera@Neu.de" } });
+assert.equal(r.status, 200);
+assert.equal(db.app_users.find((u) => u.id === U_VW).email, "vera@neu.de");
+assert.deepEqual(authCalls.at(-1), { method: "PUT", id: U_VW, body: { email: "vera@neu.de", email_confirm: true } });
+assert.equal((await call(`users/${U_VW}`, { method: "PUT", cookie: boss, body: { email: "ow@x.de" } })).status, 409, "Adresse schon vergeben");
+assert.equal((await call(`users/${U_VW}`, { method: "PUT", cookie: boss, body: { email: "boss@zyrkus.com" } })).status, 400, "keine Betreiber-Adresse vergeben");
+assert.equal((await call(`users/${U_VW}`, { method: "PUT", cookie: boss, body: { email: "doppelt@x.de" } })).status, 502, "Auth lehnt ab");
+assert.equal(db.app_users.find((u) => u.id === U_VW).email, "vera@neu.de", "bei Auth-Fehler bleibt die alte Adresse");
+assert.equal((await call(`users/${U_VW}`, { method: "PUT", cookie: boss, body: { email: "kaputt" } })).status, 400);
+// Sperren/Entsperren
+assert.equal((await call(`users/${U_VW}`, { method: "PUT", cookie: boss, body: { disabled: true } })).status, 200);
+assert.equal((await call("workspaces", { cookie: vw })).status, 401, "gesperrt wirkt sofort");
+await call(`users/${U_VW}`, { method: "PUT", cookie: boss, body: { disabled: false } });
+// Neues Konto mit Workspace
+r = await call("users", { method: "POST", cookie: boss, body: { email: "Frisch@X.de", name: "Frida", workspace: "zwei", role: "editor" } });
+assert.equal(r.status, 201);
+assert.ok(db.members.some((m) => m.workspace_id === W2 && m.user_id === r.data.id && m.role === "editor"));
+assert.equal((await call("users", { method: "POST", cookie: boss, body: { email: "frisch@x.de" } })).status, 409);
+// Löschen: letzter Besitzer geschützt
+assert.equal((await call(`users/${U_OW}`, { method: "DELETE", cookie: boss })).status, 400);
+assert.equal((await call(`users/${r.data.id}`, { method: "DELETE", cookie: boss })).status, 200);
+assert.ok(!db.app_users.some((u) => u.id === r.data.id) && !db.members.some((m) => m.user_id === r.data.id));
+assert.equal(authCalls.at(-1).method, "DELETE");
 
 console.log("users.test.mjs: alle Tests bestanden");

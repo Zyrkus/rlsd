@@ -378,3 +378,14 @@ input:focus,select:focus,textarea:focus{border-color:#0a0a0a;box-shadow:0 0 0 3p
 .bar2 b{font-size:.82rem;white-space:nowrap}
 .page-head .tabs{margin-bottom:0}
 a.tab{text-decoration:none}
+
+/* Nutzerverwaltung */
+.user-list{display:flex;flex-direction:column;gap:8px}
+.user-row{display:grid;grid-template-columns:34px minmax(180px,1.2fr) minmax(0,2fr) auto auto auto;align-items:center;gap:14px;background:#fff;border:1px solid var(--line);border-radius:16px;padding:10px 14px}
+.user-row.off{opacity:.65}
+.user-who{display:flex;flex-direction:column;min-width:0}.user-who b,.user-who span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.user-ws{display:flex;gap:6px;flex-wrap:wrap}
+.modal-actions.spread{justify-content:space-between;align-items:center}
+@media (max-width:820px){.user-row{grid-template-columns:34px 1fr auto}.user-ws,.user-login{display:none}}
+.ws-row{grid-template-columns:46px minmax(0,1fr) auto;text-decoration:none}
+.ws-row .count{font-size:.8rem;font-weight:700;color:var(--muted);background:#f4f4f4;padding:4px 10px;border-radius:99px}
