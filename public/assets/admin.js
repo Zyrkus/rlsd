@@ -131,6 +131,10 @@
     if (WS_BASE[ws]) return WS_BASE[ws] + "/s/" + code;
     return ME.shortBase + code;
   }
+  // Adresse zum Teilen: bevorzugt die Kurz-URL (rlsd.me/<code>), sonst die lange Adresse
+  function linkUrl(ws, slug, code) {
+    return code ? shortUrl(ws, code) : publicUrl(ws, slug);
+  }
 
   var TYPES = [
     ["release", "Release"], ["prerelease", "Pre-Release"], ["playlist", "Playlist"], ["bio", "Bio"],
@@ -559,7 +563,7 @@
         ] : []);
       }
       function rowEl(l) {
-        var url = publicUrl(ws.slug, l.slug);
+        var url = linkUrl(ws.slug, l.slug, l.short_code);
         return h("div", { class: "link-row" },
           h("div", { class: "sel-wrap" }, l.cover_url ? h("img", { class: "thumb", src: l.cover_url, alt: "", loading: "lazy" }) : h("div", { class: "thumb ph" }), checkEl(l)),
           h("a", { class: "link-main", href: "#/l/" + l.id },
@@ -577,7 +581,7 @@
             h("a", { class: "btn small", href: "#/l/" + l.id, text: isEditor ? "Bearbeiten" : "Ansehen" })));
       }
       function cardEl(l) {
-        var url = publicUrl(ws.slug, l.slug);
+        var url = linkUrl(ws.slug, l.slug, l.short_code);
         return h("div", { class: "link-card" },
           h("a", { class: "card-cover", href: "#/l/" + l.id, "aria-label": (l.title || l.slug) + (isEditor ? " bearbeiten" : " ansehen") },
             l.cover_url ? h("img", { src: l.cover_url, alt: "", loading: "lazy" }) : h("span", { class: "card-ph", text: (l.title || l.slug || "?").charAt(0).toUpperCase() }),
@@ -1655,7 +1659,7 @@
         .then(function () { saveBtn.disabled = false; });
     }
 
-    var url = data.id ? publicUrl(ws.slug, data.slug) : null;
+    var url = data.id ? linkUrl(ws.slug, data.slug, data.short_code) : null;
     var share = url ? h("div", { class: "share" },
       h("code", { text: url.replace(/^https?:\/\//, "") }),
       h("button", { class: "btn small", type: "button", text: "Kopieren", onclick: function () { copy(url); } }),
