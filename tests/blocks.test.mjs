@@ -1,6 +1,6 @@
 // Bio-Baukasten: Prüfung der Blöcke, Darstellung der Seite und Klick-Weiterleitung je Block (Supabase wird nachgestellt)
 import assert from "node:assert/strict";
-import { sanitizeBlocks } from "../functions/_lib/blocks.js";
+import { sanitizeBlocks, embedInfo } from "../functions/_lib/blocks.js";
 import { renderLanding } from "../functions/_lib/render.js";
 import { onRequestGet } from "../functions/[[path]].js";
 
@@ -23,6 +23,14 @@ assert.equal(ok.blocks[1].data.items.length, 1, "unsichere Adresse wird verworfe
 const bad = sanitizeBlocks([{ kind: "custom_link", data: { label: "x", url: "http://unsicher.example" } }, { kind: "evil", data: {} }, { kind: "release", data: { link_id: "nein" } }]);
 assert.equal(bad.errors.length, 3);
 
+// Embeds
+assert.equal(embedInfo("https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC?si=x").src, "https://open.spotify.com/embed/track/4uLU6hMCjMI75M1A2tKUQC");
+assert.ok(embedInfo("https://youtu.be/dQw4w9WgXcQ").src.startsWith("https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ"));
+assert.equal(embedInfo("https://evil.example/embed/x"), null);
+assert.equal(embedInfo("http://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC"), null);
+assert.equal(sanitizeBlocks([{ kind: "video", data: { url: "https://evil.example/x" } }]).errors.length, 1);
+assert.equal(sanitizeBlocks([{ kind: "video", data: { url: "https://soundcloud.com/a/b", title: "Mix" } }]).blocks.length, 1);
+
 // Darstellung
 const link = {
   id: ID, type: "bio", title: "Treegarten", artist: "", cover_url: "", theme: { style: "minimal", scheme: "glass" }, settings: {}, workspaces: { slug: "tg" },
@@ -31,6 +39,7 @@ const link = {
   link_blocks: [
     { id: B1, position: 1, kind: "custom_link", data: { label: "Tickets <3", url: "https://t.example", service: "" }, visible: true },
     { id: B2, position: 0, kind: "socials", data: { items: [{ service: "instagram", url: "https://instagram.com/a" }, { service: "tiktok", url: "https://tiktok.com/@a" }] }, visible: true },
+    { id: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee", position: 5, kind: "video", data: { url: "https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC", title: "Neu" }, visible: true },
     { id: B3, position: 2, kind: "text", data: { text: "Versteckt" }, visible: false },
     { id: "dddddddd-dddd-4ddd-8ddd-dddddddddddd", position: 3, kind: "release", data: { link_id: REL }, visible: true },
   ],
@@ -41,8 +50,10 @@ assert.ok(html.includes(`/go/${ID}/block/${B2}/0`) && html.includes(`/go/${ID}/b
 assert.ok(html.indexOf(`/block/${B2}/0`) < html.indexOf(`/block/${B1}`), "Reihenfolge nach position");
 assert.ok(!html.includes("Versteckt"), "ausgeblendete Blöcke fehlen");
 assert.ok(html.includes("Tickets &lt;3"), "Text wird maskiert");
-assert.ok(!html.includes("open.spotify.com") && !html.includes('data-service="spotify"'), "alte Buttons entfallen im Baukasten");
+assert.ok(!html.includes("open.spotify.com/x") && !html.includes('data-service="spotify"'), "alte Buttons entfallen im Baukasten");
 assert.ok(html.includes("Song"), "Release-Karte");
+assert.ok(html.includes('data-embed="https://open.spotify.com/embed/track/') && html.includes('data-h="152"'), "Spotify-Embed");
+assert.ok(!html.includes("<iframe"), "kein Player vor dem Antippen");
 
 // Klick: Weiterleitung und Zählung mit block_id
 const inserted = [];

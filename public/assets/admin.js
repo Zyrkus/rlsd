@@ -1607,14 +1607,14 @@
     var relCheck = h("input", { type: "checkbox", checked: state.show_releases });
     relCheck.addEventListener("change", function () { state.show_releases = relCheck.checked; dirty = true; refresh(); });
     // Bio-Baukasten: Blöcke (Link, Social-Icons, Release, Text, Überschrift, Bild) mit Klickzähler je Block
-    var BLOCK_LABEL = { custom_link: "Link", socials: "Social-Icons", release: "Release", heading: "Überschrift", text: "Text", image: "Bild" };
+    var BLOCK_LABEL = { custom_link: "Link", socials: "Social-Icons", release: "Release", heading: "Überschrift", text: "Text", image: "Bild", video: "Embed (Video/Audio)" };
     var blocksWrap = h("div", { class: "blocks-list" });
     var wsLinksP = null;
     function wsLinks() { return wsLinksP || (wsLinksP = api("workspaces/" + encodeURIComponent(ws.slug)).then(function (w) { return w.links || []; }).catch(function () { return []; })); }
     function newId() { return (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, function (c) { var r = Math.random() * 16 | 0; return (c === "x" ? r : (r & 3 | 8)).toString(16); }); }
     function blocksChanged() { dirty = true; refresh(); }
     function addBlock(kind, data) {
-      var b = { id: newId(), kind: kind, data: data || ({ custom_link: { label: "", url: "", service: "" }, socials: { items: [{ service: "instagram", url: "" }] }, release: { link_id: "" }, heading: { text: "" }, text: { text: "" }, image: { url: "", alt: "", href: "" } })[kind], visible: true, clicks: 0, item_clicks: [] };
+      var b = { id: newId(), kind: kind, data: data || ({ custom_link: { label: "", url: "", service: "" }, socials: { items: [{ service: "instagram", url: "" }] }, release: { link_id: "" }, heading: { text: "" }, text: { text: "" }, image: { url: "", alt: "", href: "" }, video: { url: "", title: "" } })[kind], visible: true, clicks: 0, item_clicks: [] };
       state.blocks.push(b); return b;
     }
     function moveBlock(i, dir) { var j = i + dir; if (j < 0 || j >= state.blocks.length) return; var t = state.blocks[i]; state.blocks[i] = state.blocks[j]; state.blocks[j] = t; drawBlocks(); blocksChanged(); }
@@ -1664,6 +1664,14 @@
       }
       if (b.kind === "heading") return h("div", { class: "block-fields" }, textIn(d, "text", "Überschrift, z. B. Neu", 80));
       if (b.kind === "text") return h("div", { class: "block-fields" }, textIn(d, "text", "Text", 600, true));
+      if (b.kind === "video") {
+        var vu = h("input", { placeholder: "YouTube, Vimeo, Spotify, SoundCloud, Apple Music oder Deezer-Link" });
+        vu.value = d.url || "";
+        vu.addEventListener("input", function () { d.url = vu.value.trim(); blocksChanged(); });
+        vu.addEventListener("paste", function () { setTimeout(function () { vu.value = extractSource(vu.value); d.url = vu.value.trim(); blocksChanged(); }, 30); });
+        return h("div", { class: "block-fields" }, vu, textIn(d, "title", "Optionaler Titel über dem Player", 80),
+          h("p", { class: "muted tiny", text: "Der Player lädt erst nach dem Antippen (kein Datenabfluss beim Seitenaufruf). Das Antippen zählt als Klick." }));
+      }
       var up = h("button", { type: "button", class: "btn small", text: d.url ? "Bild ersetzen" : "Bild hochladen" });
       var file = h("input", { type: "file", accept: "image/jpeg,image/png,image/webp", class: "sr", tabindex: "-1" });
       up.addEventListener("click", function () { file.click(); });
@@ -1716,7 +1724,7 @@
       drawBlocks(); blocksChanged();
     } });
     function latestReleases(list, n) { return list.filter(function (l) { return l.status === "published" && ["release", "prerelease"].indexOf(l.type) >= 0 && l.id !== data.id; }).slice(0, n); }
-    var addBar = h("div", { class: "block-add" }, ["custom_link", "socials", "release", "heading", "text", "image"].map(function (k) {
+    var addBar = h("div", { class: "block-add" }, ["custom_link", "socials", "release", "video", "heading", "text", "image"].map(function (k) {
       return h("button", { type: "button", class: "chip-btn", text: "+ " + BLOCK_LABEL[k], onclick: function () { addBlock(k); drawBlocks(); blocksChanged(); } });
     }));
     var latestBtn = h("button", { type: "button", class: "btn small", text: "Neueste 3 Releases einfügen", onclick: function () {
@@ -2043,6 +2051,7 @@
           var r = (s._rel || {})[d.link_id]; if (!r) return "";
           return '<div class="releases block-release"><a class="rel">' + (r.cover_url ? '<img src="' + esc(r.cover_url) + '" alt="">' : '<span class="rel-ph"></span>') + "<b>" + esc(r.title || r.slug) + "</b>" + (r.artist ? "<small>" + esc(r.artist) + "</small>" : "") + "</a></div>";
         }
+        if (b.kind === "video") return d.url ? '<div class="block-video is-audio"><a class="video-play"><span class="video-btn"></span><span class="video-title">' + esc(d.title || "Abspielen") + "</span></a></div>" : "";
         if (b.kind === "image") return /^https:\/\//.test(d.url || "") ? '<figure class="block-img"><img src="' + esc(d.url) + '" alt=""></figure>' : "";
         return "";
       }).join("") + "</div>";

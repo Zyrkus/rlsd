@@ -107,7 +107,7 @@
   }
 
   // Klick: gleiche event_id an Browser-Pixel und Server (Deduplizierung bei Meta und TikTok).
-  document.querySelectorAll("a.svc, a.show-btn, .socials a").forEach(function (a) {
+  document.querySelectorAll("a.svc, a.show-btn, .socials a, .block-release a, .block-img a, .block-video a").forEach(function (a) {
     a.addEventListener("click", function () {
       var eid = uuid();
       var url = new URL(a.href, location.href);
@@ -124,6 +124,24 @@
         else window.fbq("track", name, data, { eventID: eid });
       }
       if (window.ttq) window.ttq.track("ClickButton", { content_id: linkId, content_name: service, content_type: "product" }, { event_id: eid });
+    });
+  });
+
+  // Video-Block: Einbettung erst nach dem Tippen, der Klick wird vorher gezählt
+  document.querySelectorAll(".block-video").forEach(function (box) {
+    var a = box.querySelector("a.video-play");
+    a.addEventListener("click", function (e) {
+      var embed = box.getAttribute("data-embed");
+      if (!/^https:\/\/(www\.youtube-nocookie\.com\/embed\/|player\.vimeo\.com\/video\/|open\.spotify\.com\/embed\/|w\.soundcloud\.com\/player\/|embed\.music\.apple\.com\/|widget\.deezer\.com\/widget\/)/.test(embed || "")) return;
+      e.preventDefault();
+      try { fetch(a.href, { keepalive: true, redirect: "manual", credentials: "same-origin" }); } catch (x) { /* egal */ }
+      var f = document.createElement("iframe");
+      f.src = embed; f.title = "Video"; f.loading = "lazy"; f.referrerPolicy = "strict-origin-when-cross-origin";
+      f.allow = "autoplay; encrypted-media; picture-in-picture; fullscreen"; f.allowFullscreen = true;
+      f.setAttribute("sandbox", "allow-scripts allow-same-origin allow-presentation allow-popups allow-forms");
+      var ht = parseInt(box.getAttribute("data-h"), 10) || 0;
+      if (ht) { f.style.aspectRatio = "auto"; f.style.height = ht + "px"; }
+      box.innerHTML = ""; box.appendChild(f);
     });
   });
 })();

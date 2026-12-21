@@ -332,6 +332,7 @@ async function blockTarget(env, linkId, blockId, item) {
   let url = null;
   if (b.kind === "custom_link") url = d.url;
   else if (b.kind === "image") url = d.href;
+  else if (b.kind === "video") url = d.url;
   else if (b.kind === "socials") url = (d.items || [])[item ?? 0]?.url;
   else if (b.kind === "release") {
     const [r] = await select(env, "links", `select=short_code&id=eq.${encodeURIComponent(d.link_id || "")}&workspace_id=eq.${b.links.workspace_id}&status=eq.published&limit=1`).catch(() => []);
