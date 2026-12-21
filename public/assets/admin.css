@@ -291,3 +291,67 @@ input:focus,select:focus,textarea:focus{border-color:#0a0a0a;box-shadow:0 0 0 3p
 .sug-note{font-size:.74rem;color:#92400e}
 .sug-actions{display:flex;gap:6px;flex-shrink:0}
 @media (max-width:820px){.sug{flex-direction:column;align-items:stretch}}
+
+/* ===== Seitenleiste: Workspace-Wechsler und Bereiche ===== */
+.side{overflow-y:auto}
+.ws-switch{display:flex;flex-direction:column;gap:2px}
+.ws-current{display:flex;align-items:center;gap:10px;width:100%;padding:8px;border:1px solid var(--line);border-radius:12px;background:#fff;font:inherit;font-weight:700;color:var(--ink);cursor:pointer;text-align:left}
+.ws-current:hover{border-color:#cfcfcf}
+.ws-current .ws-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ws-current svg{flex:none;color:var(--muted);transition:transform .15s}
+.ws-switch.open .ws-current svg{transform:rotate(180deg)}
+.ws-dot.on{background:var(--ink);color:#fff}
+.ws-list,.ws-find,.ws-switch .ws-add{display:none}
+.ws-switch.open .ws-list{display:flex;flex-direction:column;gap:2px;max-height:min(40vh,320px);overflow:auto;margin-top:6px}
+.ws-switch.open .ws-find{display:block;margin-top:6px;padding:8px 10px;font-size:.88rem}
+.ws-switch.open .ws-add{display:block}
+.ws-item .ws-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ws-item.active{background:#f0f0f0;color:var(--ink)}
+.ws-item.active .ws-dot{background:var(--ink);color:#fff}
+.ws-sections{display:flex;flex-direction:column;gap:2px}
+.ws-sections .nav-label{padding-top:12px}
+.ws-sections .nav-label:first-child{padding-top:0}
+.nav-item{display:flex;align-items:center;gap:10px;width:100%;padding:8px 10px;border:0;border-radius:10px;background:none;font:inherit;font-weight:600;color:#404040;text-decoration:none;text-align:left;cursor:pointer}
+.nav-item svg{flex:none;color:#737373}
+.nav-item:hover{background:#f4f4f4}
+.nav-item.active{background:#f0f0f0;color:var(--ink)}.nav-item.active svg{color:var(--ink)}
+.nav-item em{margin-left:auto;font-style:normal;font-size:.78rem;color:var(--muted)}
+
+/* ===== Linkliste: Werkzeugleiste, Ansichten ===== */
+.list-tools{align-items:flex-start}
+.list-controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+.list-controls .search{width:240px;max-width:100%}
+.chip-select{width:auto;border-radius:11px;padding:9px 12px;font-size:.88rem}
+.view-toggle{display:inline-flex;background:#eeeeee;padding:3px;border-radius:11px;gap:2px}
+.view-btn{width:34px;height:32px;display:grid;place-items:center;border:0;border-radius:8px;background:none;color:var(--muted);cursor:pointer}
+.view-btn.on{background:#fff;color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.12)}
+.result-line{margin:-2px 2px 8px}
+.group-head{display:flex;align-items:baseline;gap:8px;margin:14px 2px 2px}
+.group-head:first-child{margin-top:0}
+.group-head b{font-size:.95rem}
+.link-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:14px}
+.link-grid .group-head{grid-column:1/-1}
+.link-card{background:#fff;border:1px solid var(--line);border-radius:16px;overflow:hidden;display:flex;flex-direction:column;transition:box-shadow .15s,transform .15s}
+.link-card:hover{box-shadow:0 14px 30px -22px rgba(0,0,0,.5);transform:translateY(-2px)}
+.card-cover{position:relative;display:block;aspect-ratio:1;background:#f0f0f0}
+.card-cover img{width:100%;height:100%;object-fit:cover;display:block}
+.card-ph{position:absolute;inset:0;display:grid;place-items:center;font-size:2.6rem;font-weight:800;color:#a3a3a3}
+.card-cover .pill{position:absolute;top:10px;left:10px;box-shadow:0 1px 3px rgba(0,0,0,.15)}
+.card-body{display:flex;flex-direction:column;gap:2px;padding:12px;min-width:0}
+.card-title{font-weight:750;text-decoration:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.card-artist{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.card-meta{display:flex;align-items:center;gap:8px;margin-top:8px;flex-wrap:wrap}
+.card-meta .row-actions{margin-left:auto}
+.link-card .icon-btn{width:30px;height:30px;font-size:.85rem}
+
+@media (max-width:820px){
+  .side{overflow:visible}
+  .ws-switch,.ws-sections{flex:1 1 100%}
+  .ws-sections{flex-direction:row;overflow-x:auto;gap:4px;padding-bottom:2px}
+  .ws-sections .nav-label{display:none}
+  .nav-item{width:auto;white-space:nowrap;flex:none}
+  .nav-item em{display:none}
+  .list-controls{justify-content:flex-start;width:100%}
+  .list-controls .search{flex:1 1 100%;width:auto}
+  .link-grid{grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+}

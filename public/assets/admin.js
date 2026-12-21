@@ -190,21 +190,86 @@
     return api("workspaces").then(function (list) { workspacesCache = list; return list; });
   }
 
-  function shell(activeSlug, content) {
+  // Kleine Strichsymbole für die Seitenleiste
+  var NAV_ICONS = {
+    links: "M4 6h16M4 12h16M4 18h16", plus: "M12 5v14M5 12h14", import: "M12 4v11m0 0l-4-4m4 4l4-4M5 20h14",
+    channels: "M4 9h16M4 15h16M10 3L8 21M16 3l-2 18", export: "M12 20V9m0 0l-4 4m4-4l4 4M5 4h14",
+    team: "M16 20v-1.5a3.5 3.5 0 00-3.5-3.5h-5A3.5 3.5 0 004 18.5V20M10 12a3.5 3.5 0 100-7 3.5 3.5 0 000 7zM20 20v-1.5a3.5 3.5 0 00-2.5-3.35M15 5.2a3.5 3.5 0 010 6.6",
+    settings: "M4 7h9M17 7h3M4 17h3M11 17h9M15 5a2 2 0 100 4 2 2 0 000-4zM9 15a2 2 0 100 4 2 2 0 000-4z",
+    chevron: "M6 9l6 6 6-6", grid: "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z", list: "M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01",
+  };
+  function navIcon(name, size) {
+    var ns = "http://www.w3.org/2000/svg", svg = document.createElementNS(ns, "svg");
+    svg.setAttribute("viewBox", "0 0 24 24"); svg.setAttribute("width", size || 18); svg.setAttribute("height", size || 18);
+    svg.setAttribute("fill", "none"); svg.setAttribute("stroke", "currentColor"); svg.setAttribute("stroke-width", "1.8");
+    svg.setAttribute("stroke-linecap", "round"); svg.setAttribute("stroke-linejoin", "round"); svg.setAttribute("aria-hidden", "true");
+    var path = document.createElementNS(ns, "path"); path.setAttribute("d", NAV_ICONS[name] || ""); svg.appendChild(path);
+    return svg;
+  }
+  // Workspace frisch laden und dann einen der Dialoge öffnen (aus der Seitenleiste heraus)
+  function withWs(slug, fn) {
+    return api("workspaces/" + encodeURIComponent(slug)).then(fn).catch(onError);
+  }
+
+  // ctx (optional): { slug, name, role, section } – dann zeigt die Seitenleiste die Bereiche dieses Workspace
+  function shell(activeSlug, content, ctx) {
     return loadWorkspaces().then(function (list) {
       app.innerHTML = "";
-      var nav = h("nav", { class: "ws-nav" },
-        h("p", { class: "nav-label", text: "Workspaces" }),
-        list.map(function (w) {
-          return h("a", { href: "#/w/" + w.slug, class: "ws-item" + (w.slug === activeSlug ? " active" : "") },
-            h("span", { class: "ws-dot", text: w.name.charAt(0).toUpperCase() }), h("span", { text: w.name }),
-            h("em", { text: String((w.links && w.links[0] && w.links[0].count) || 0) }));
-        }),
-        ME.user.operator ? h("button", { class: "ws-add", type: "button", onclick: openWorkspaceModal, text: "+ Neuer Workspace" }) : null
-      );
+      var count = function (w) { return (w.links && w.links[0] && w.links[0].count) || 0; };
+      var active = list.filter(function (w) { return w.slug === activeSlug; })[0];
+
+      // Workspace-Wechsler: aktueller Workspace oben, Liste klappt auf. Ohne aktiven Workspace steht die Liste offen.
+      var switcher = h("div", { class: "ws-switch" + (active ? "" : " open") });
+      var listBox = h("div", { class: "ws-list" });
+      function drawList(q) {
+        listBox.innerHTML = "";
+        list.filter(function (w) { return !q || (w.name + " " + w.slug).toLowerCase().indexOf(q) >= 0; }).forEach(function (w) {
+          listBox.appendChild(h("a", { href: "#/w/" + w.slug, class: "ws-item" + (w.slug === activeSlug ? " active" : "") },
+            h("span", { class: "ws-dot", text: w.name.charAt(0).toUpperCase() }), h("span", { class: "ws-name", text: w.name }), h("em", { text: String(count(w)) })));
+        });
+      }
+      drawList("");
+      if (active) {
+        switcher.appendChild(h("button", { type: "button", class: "ws-current", "aria-expanded": "false", onclick: function (e) {
+          var open = switcher.classList.toggle("open"); e.currentTarget.setAttribute("aria-expanded", open ? "true" : "false");
+        } },
+          h("span", { class: "ws-dot on", text: active.name.charAt(0).toUpperCase() }),
+          h("span", { class: "ws-name", text: active.name }), navIcon("chevron", 16)));
+      } else {
+        switcher.appendChild(h("p", { class: "nav-label", text: "Workspaces" }));
+      }
+      if (list.length > 7) switcher.appendChild(h("input", { class: "ws-find", type: "search", placeholder: "Workspace suchen …", oninput: function (e) { drawList(e.target.value.trim().toLowerCase()); } }));
+      switcher.appendChild(listBox);
+      if (ME.user.operator) switcher.appendChild(h("button", { class: "ws-add", type: "button", onclick: openWorkspaceModal, text: "+ Neuer Workspace" }));
+
+      // Bereiche des Workspace
+      var sections = null;
+      if (ctx && ctx.slug) {
+        var rank = ROLE_RANK[ctx.role] || 0, isEd = rank >= ROLE_RANK.editor, isAd = rank >= ROLE_RANK.admin;
+        var item = function (icon, label, opts) {
+          opts = opts || {};
+          var attrs = { class: "nav-item" + (opts.on ? " active" : ""), title: label };
+          var kids = [navIcon(icon), h("span", { text: label }), opts.badge != null ? h("em", { text: String(opts.badge) }) : null];
+          return opts.href ? h("a", Object.assign({ href: opts.href }, attrs), kids)
+            : h("button", Object.assign({ type: "button", onclick: opts.click }, attrs), kids);
+        };
+        var base = "#/w/" + ctx.slug;
+        sections = h("nav", { class: "ws-sections", "aria-label": "Bereiche von " + ctx.name },
+          h("p", { class: "nav-label", text: "Links" }),
+          item("links", "Alle Links", { href: base, on: ctx.section === "links", badge: active ? count(active) : null }),
+          isEd ? item("plus", "Neuer Link", { href: base + "/new", on: ctx.section === "new" }) : null,
+          isEd ? item("import", "Sammel-Import", { click: function () { withWs(ctx.slug, openImport); } }) : null,
+          (isEd || isAd) ? h("p", { class: "nav-label", text: "Workspace" }) : null,
+          isAd ? item("channels", "Kanäle", { click: function () { withWs(ctx.slug, openChannels); } }) : null,
+          isEd ? item("export", "Export", { click: function () { withWs(ctx.slug, openExport); } }) : null,
+          isAd ? item("team", "Team", { click: function () { withWs(ctx.slug, openTeam); } }) : null,
+          isAd ? item("settings", "Einstellungen", { click: function () { withWs(ctx.slug, openSettings); } }) : null);
+      }
+
       var side = h("aside", { class: "side" },
         h("a", { class: "brand", href: "#/" }, h("span", { class: "logo-mark" }), h("span", { text: ME.brand })),
-        nav,
+        switcher,
+        sections,
         h("div", { class: "side-foot" },
           ME.user.email ? h("span", { class: "who", title: ME.user.email, text: ME.user.email }) : null,
           h("a", { href: "/", target: "_blank", rel: "noopener", text: "Hauptseite ↗" }),
@@ -284,47 +349,115 @@
   }
 
   // ---------- Workspace ----------
+  // Merkt sich Ansicht, Sortierung und Typ-Filter pro Browser (nur Komfort; ohne Speicher läuft alles trotzdem)
+  var LIST_PREF_KEY = "rlsd.listprefs";
+  function loadListPrefs() {
+    var d = { view: "list", sort: "new", type: "all" };
+    try { var v = JSON.parse(localStorage.getItem(LIST_PREF_KEY) || "{}"); if (v.view === "grid") d.view = "grid"; if (SORTS[v.sort]) d.sort = v.sort; if (v.type) d.type = v.type; } catch (e) { /* egal */ }
+    return d;
+  }
+  function saveListPrefs(p) { try { localStorage.setItem(LIST_PREF_KEY, JSON.stringify(p)); } catch (e) { /* egal */ } }
+  var cmpText = function (a, b) { return String(a || "").localeCompare(String(b || ""), "de", { sensitivity: "base", numeric: true }); };
+  var cmpDate = function (a, b) { return String(a || "") < String(b || "") ? -1 : String(a || "") > String(b || "") ? 1 : 0; };
+  // Sortierungen: label + Vergleichsfunktion. Leere Werte stehen immer hinten.
+  var SORTS = {
+    new: { label: "Neueste zuerst", fn: function (a, b) { return cmpDate(b.created_at, a.created_at); } },
+    old: { label: "Älteste zuerst", fn: function (a, b) { return cmpDate(a.created_at, b.created_at); } },
+    edited: { label: "Zuletzt bearbeitet", fn: function (a, b) { return cmpDate(b.updated_at, a.updated_at); } },
+    title: { label: "Titel A–Z", fn: function (a, b) { return cmpText(a.title || a.slug, b.title || b.slug); } },
+    artist: { label: "Artist A–Z", fn: function (a, b) {
+      if (!a.artist !== !b.artist) return a.artist ? -1 : 1;
+      return cmpText(a.artist, b.artist) || cmpText(a.title || a.slug, b.title || b.slug); } },
+    release: { label: "Release-Datum", fn: function (a, b) {
+      if (!a.release_date !== !b.release_date) return a.release_date ? -1 : 1;
+      return cmpDate(b.release_date, a.release_date); } },
+    clicks: { label: "Meiste Klicks (30 T.)", fn: function (a, b) { return (b.stats.clicks || 0) - (a.stats.clicks || 0); } },
+  };
+
   function viewWorkspace(slug) {
     if (pendingSource) { location.hash = "#/w/" + encodeURIComponent(slug) + "/new"; return Promise.resolve(); }
     return api("workspaces/" + encodeURIComponent(slug)).then(function (ws) {
+      var prefs = loadListPrefs();
       var filter = "all", query = "";
       var isAdmin = ROLE_RANK[ws.my_role] >= ROLE_RANK.admin, isEditor = ROLE_RANK[ws.my_role] >= ROLE_RANK.editor;
       var listEl = h("div", { class: "link-list" });
-      function draw() {
-        listEl.innerHTML = "";
+      var countEl = h("span", { class: "muted small result-count" });
+
+      function visible() {
         var items = ws.links.filter(function (l) {
           var okStatus = filter === "all" ? l.status !== "archived" : l.status === filter;
+          var okType = prefs.type === "all" || l.type === prefs.type;
           var hay = [l.title, l.artist, l.slug].concat(l.tags || []).join(" ").toLowerCase();
-          return okStatus && (!query || hay.indexOf(query) >= 0);
+          return okStatus && okType && (!query || hay.indexOf(query) >= 0);
         });
+        return items.slice().sort(SORTS[prefs.sort].fn);
+      }
+      function actions(l, url) {
+        return [
+          h("button", { class: "icon-btn", type: "button", title: "Link kopieren", "aria-label": "Link kopieren", text: "⧉", onclick: function () { copy(url); } }),
+          h("a", { class: "icon-btn", href: url, target: "_blank", rel: "noopener", title: "Öffnen", "aria-label": "Öffnen", text: "↗" }),
+        ];
+      }
+      function rowEl(l) {
+        var url = publicUrl(ws.slug, l.slug);
+        return h("div", { class: "link-row" },
+          l.cover_url ? h("img", { class: "thumb", src: l.cover_url, alt: "", loading: "lazy" }) : h("div", { class: "thumb ph" }),
+          h("a", { class: "link-main", href: "#/l/" + l.id },
+            h("b", { text: l.title || l.slug }),
+            h("span", { class: "muted", text: [l.artist, "/" + ws.slug + "/" + l.slug].filter(Boolean).join(" · ") }),
+            (l.tags && l.tags.length) ? h("span", { class: "tags" }, l.tags.slice(0, 4).map(function (t) { return h("em", { text: "#" + t }); })) : null),
+          h("span", { class: "tag", text: TYPE_LABEL[l.type] || l.type }),
+          h("span", { class: "pill " + l.status, text: STATUS_LABEL[l.status] }),
+          h("div", { class: "kpis" },
+            h("span", null, h("b", { text: fmt(l.stats.visits) }), " Besuche"),
+            h("span", null, h("b", { text: fmt(l.stats.clicks) }), " Klicks"),
+            h("span", null, h("b", { text: rate(l.stats.clicks, l.stats.visits) }), " Quote")),
+          h("div", { class: "row-actions" }, actions(l, url),
+            h("a", { class: "btn small", href: "#/l/" + l.id, text: isEditor ? "Bearbeiten" : "Ansehen" })));
+      }
+      function cardEl(l) {
+        var url = publicUrl(ws.slug, l.slug);
+        return h("div", { class: "link-card" },
+          h("a", { class: "card-cover", href: "#/l/" + l.id, "aria-label": (l.title || l.slug) + (isEditor ? " bearbeiten" : " ansehen") },
+            l.cover_url ? h("img", { src: l.cover_url, alt: "", loading: "lazy" }) : h("span", { class: "card-ph", text: (l.title || l.slug || "?").charAt(0).toUpperCase() }),
+            h("span", { class: "pill " + l.status, text: STATUS_LABEL[l.status] })),
+          h("div", { class: "card-body" },
+            h("a", { class: "card-title", href: "#/l/" + l.id, text: l.title || l.slug }),
+            h("span", { class: "muted small card-artist", text: l.artist || "–" }),
+            h("div", { class: "card-meta" },
+              h("span", { class: "tag", text: TYPE_LABEL[l.type] || l.type }),
+              h("span", { class: "muted small", text: fmt(l.stats.clicks) + " Klicks" }),
+              h("div", { class: "row-actions" }, actions(l, url)))));
+      }
+      function draw() {
+        listEl.innerHTML = "";
+        listEl.className = prefs.view === "grid" ? "link-grid" : "link-list";
+        var items = visible();
+        countEl.textContent = items.length + (items.length === 1 ? " Link" : " Links");
         if (!items.length) {
+          listEl.className = "link-list";
           listEl.appendChild(h("div", { class: "empty-state" },
             h("div", { class: "empty-art" }),
             h("h3", { text: ws.links.length ? "Keine Links in dieser Ansicht" : "Noch keine Links" }),
-            h("p", { class: "muted", text: "Füge einen Spotify-Link oder eine UPC ein – den Rest erledigt der Scanner." }),
-            isEditor ? h("a", { class: "btn primary", href: "#/w/" + ws.slug + "/new", text: "+ Ersten Link anlegen" }) : null));
+            h("p", { class: "muted", text: ws.links.length ? "Filter oder Suche zurücksetzen, um alle Links zu sehen." : "Füge einen Spotify-Link oder eine UPC ein – den Rest erledigt der Scanner." }),
+            isEditor && !ws.links.length ? h("a", { class: "btn primary", href: "#/w/" + ws.slug + "/new", text: "+ Ersten Link anlegen" }) : null));
           return;
         }
+        var lastGroup = null;
         items.forEach(function (l) {
-          var url = publicUrl(ws.slug, l.slug);
-          listEl.appendChild(h("div", { class: "link-row" },
-            l.cover_url ? h("img", { class: "thumb", src: l.cover_url, alt: "", loading: "lazy" }) : h("div", { class: "thumb ph" }),
-            h("a", { class: "link-main", href: "#/l/" + l.id },
-              h("b", { text: l.title || l.slug }),
-              h("span", { class: "muted", text: [l.artist, "/" + ws.slug + "/" + l.slug].filter(Boolean).join(" · ") }),
-              (l.tags && l.tags.length) ? h("span", { class: "tags" }, l.tags.slice(0, 4).map(function (t) { return h("em", { text: "#" + t }); })) : null),
-            h("span", { class: "tag", text: TYPE_LABEL[l.type] || l.type }),
-            h("span", { class: "pill " + l.status, text: STATUS_LABEL[l.status] }),
-            h("div", { class: "kpis" },
-              h("span", null, h("b", { text: fmt(l.stats.visits) }), " Besuche"),
-              h("span", null, h("b", { text: fmt(l.stats.clicks) }), " Klicks"),
-              h("span", null, h("b", { text: rate(l.stats.clicks, l.stats.visits) }), " Quote")),
-            h("div", { class: "row-actions" },
-              h("button", { class: "icon-btn", type: "button", title: "Link kopieren", text: "⧉", onclick: function () { copy(url); } }),
-              h("a", { class: "icon-btn", href: url, target: "_blank", rel: "noopener", title: "Öffnen", text: "↗" }),
-              h("a", { class: "btn small", href: "#/l/" + l.id, text: isEditor ? "Bearbeiten" : "Ansehen" }))));
+          // Bei „Artist A–Z“ erscheinen Überschriften je Artist
+          if (prefs.sort === "artist") {
+            var g = l.artist || "Ohne Artist";
+            if (g !== lastGroup) {
+              lastGroup = g;
+              var n = items.filter(function (x) { return (x.artist || "Ohne Artist") === g; }).length;
+              listEl.appendChild(h("div", { class: "group-head" }, h("b", { text: g }), h("span", { class: "muted small", text: String(n) })));
+            }
+          }
+          listEl.appendChild(prefs.view === "grid" ? cardEl(l) : rowEl(l));
         });
       }
+
       var tabs = h("div", { class: "tabs" }, [["all", "Alle"], ["published", "Live"], ["draft", "Entwürfe"], ["archived", "Archiv"]].map(function (t) {
         return h("button", { type: "button", class: "tab" + (t[0] === filter ? " active" : ""), text: t[1], onclick: function (e) {
           filter = t[0];
@@ -332,26 +465,43 @@
           e.currentTarget.classList.add("active"); draw();
         } });
       }));
+      var sortSel = h("select", { class: "chip-select", "aria-label": "Sortieren", onchange: function (e) { prefs.sort = e.target.value; saveListPrefs(prefs); draw(); } },
+        Object.keys(SORTS).map(function (k) { return h("option", { value: k, text: SORTS[k].label, selected: k === prefs.sort }); }));
+      // Nur Typen anbieten, die es im Workspace gibt
+      var usedTypes = TYPES.filter(function (t) { return ws.links.some(function (l) { return l.type === t[0]; }); });
+      if (prefs.type !== "all" && !usedTypes.some(function (t) { return t[0] === prefs.type; })) prefs.type = "all";
+      var typeSel = usedTypes.length > 1 ? h("select", { class: "chip-select", "aria-label": "Nach Art filtern", onchange: function (e) { prefs.type = e.target.value; saveListPrefs(prefs); draw(); } },
+        [h("option", { value: "all", text: "Alle Arten", selected: prefs.type === "all" })].concat(
+          usedTypes.map(function (t) { return h("option", { value: t[0], text: t[1], selected: t[0] === prefs.type }); }))) : null;
+      var viewBtns = {};
+      var viewToggle = h("div", { class: "view-toggle", role: "group", "aria-label": "Ansicht" }, [["list", "Liste", "list"], ["grid", "Große Symbole", "grid"]].map(function (v) {
+        viewBtns[v[0]] = h("button", { type: "button", class: "view-btn" + (prefs.view === v[0] ? " on" : ""), title: v[1], "aria-label": v[1], "aria-pressed": prefs.view === v[0] ? "true" : "false", onclick: function () {
+          prefs.view = v[0]; saveListPrefs(prefs);
+          Object.keys(viewBtns).forEach(function (k) { viewBtns[k].classList.toggle("on", k === prefs.view); viewBtns[k].setAttribute("aria-pressed", k === prefs.view ? "true" : "false"); });
+          draw();
+        } }, navIcon(v[2], 17));
+        return viewBtns[v[0]];
+      }));
       var totals = ws.links.reduce(function (a, l) { a.v += l.stats.visits; a.c += l.stats.clicks; a.s += l.stats.spotify_clicks; return a; }, { v: 0, c: 0, s: 0 });
       draw();
       return shell(ws.slug, [
         h("header", { class: "page-head" },
           h("div", null, h("h1", { text: ws.name }), h("p", { class: "muted", text: ME.baseUrl.replace(/^https?:\/\//, "") + "/" + ws.slug + "/…" })),
           h("div", { class: "head-actions" },
-            isAdmin ? h("button", { class: "btn", type: "button", text: "Team", onclick: function () { openTeam(ws); } }) : null,
-            isAdmin ? h("button", { class: "btn", type: "button", text: "Einstellungen", onclick: function () { openSettings(ws); } }) : null,
-            isEditor ? h("button", { class: "btn", type: "button", text: "Export", onclick: function () { openExport(ws); } }) : null,
-            isAdmin ? h("button", { class: "btn", type: "button", text: "Kanäle (" + (ws.channels || []).length + ")", onclick: function () { openChannels(ws); } }) : null,
-            isEditor ? h("button", { class: "btn", type: "button", text: "Sammel-Import", onclick: function () { openImport(ws); } }) : null,
             isEditor ? h("a", { class: "btn primary", href: "#/w/" + ws.slug + "/new", text: "+ Neuer Link" }) : h("span", { class: "tag", text: "Nur Ansicht" }))),
         isAdmin && !ws.imprint_url && !(ws.imprint && ws.imprint.name) ? h("div", { class: "hint soft" }, "Deine Links zeigen im Seitenfuß noch das Impressum von " + ME.brand + ". ",
           h("button", { class: "linklike", type: "button", text: "Eigenes Impressum hinterlegen", onclick: function () { openSettings(ws); } })) : null,
         h("div", { class: "stat-tiles" },
           tile("Links", fmt(ws.links.length)), tile("Besuche (30 T.)", fmt(totals.v)),
           tile("Klicks (30 T.)", fmt(totals.c)), tile("Klickquote", rate(totals.c, totals.v)), tile("Spotify-Klicks", fmt(totals.s))),
-        h("div", { class: "list-tools" }, tabs, h("input", { class: "search", type: "search", placeholder: "Suchen: Titel, Artist, Tag …", oninput: function (e) { query = e.target.value.trim().toLowerCase(); draw(); } })),
+        h("div", { class: "list-tools" },
+          tabs,
+          h("div", { class: "list-controls" },
+            h("input", { class: "search", type: "search", placeholder: "Suchen: Titel, Artist, Tag …", oninput: function (e) { query = e.target.value.trim().toLowerCase(); draw(); } }),
+            typeSel, sortSel, viewToggle)),
+        h("div", { class: "result-line" }, countEl),
         listEl,
-      ]);
+      ], { slug: ws.slug, name: ws.name, role: ws.my_role, section: "links" });
     });
   }
   var ROLE_RANK = { viewer: 1, editor: 2, admin: 3, owner: 4 };
@@ -597,7 +747,7 @@
     var load = id
       ? api("links/" + id)
       : api("workspaces/" + encodeURIComponent(wsSlug)).then(function (ws) {
-          return { workspaces: ws, type: "release", status: "draft", theme: {}, link_destinations: [], stats: null, _new: true };
+          return { workspaces: ws, type: "release", status: "draft", theme: {}, link_destinations: [], stats: null, _new: true, my_role: ws.my_role };
         });
     return load.then(function (data) { return editor(data); });
   }
@@ -1091,7 +1241,7 @@
           h("div", { class: "phone-frame" }, frame),
           sharePanel,
           stats))
-    ]);
+    ], { slug: ws.slug, name: ws.name, role: data.my_role, section: isNew ? "new" : "edit" });
   }
 
   // Vorschau mit denselben Styles wie die echte Landingpage

@@ -384,7 +384,7 @@ async function getWorkspace(env, slug, myRole) {
   const links = await select(
     env,
     "links",
-    `select=id,slug,type,title,artist,cover_url,status,release_date,tags,updated_at&workspace_id=eq.${ws.id}&order=updated_at.desc`
+    `select=id,slug,type,title,artist,cover_url,status,release_date,tags,created_at,updated_at&workspace_id=eq.${ws.id}&order=updated_at.desc`
   );
   const ids = links.map((l) => l.id);
   const totals = ids.length ? await select(env, "link_totals_30d", `select=*&link_id=in.(${ids.join(",")})`) : [];
