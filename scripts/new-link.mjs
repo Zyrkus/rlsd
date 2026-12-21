@@ -104,7 +104,7 @@ async function main() {
     upc: a.upc || null,
     isrc: a.isrc || null,
     status: a.publish ? "published" : "draft",
-    theme: a.accent ? { accent: a.accent } : {},
+    theme: { style: "minimal", scheme: "glass", bg_src: "cover", bg_blur: 1, bg_fade: 1, bg_dim: 1, ...(a.accent ? { accent: a.accent } : {}) },
   };
 
   const [saved] = await rest("links?on_conflict=workspace_id,slug", {

@@ -859,7 +859,7 @@
               return api("links", { method: "POST", body: {
                 workspace_id: ws.id, slug: slug, type: type, status: live.checked ? "published" : "draft",
                 title: r.title, artist: r.artist || artist.value || ws.name, cover_url: r.cover, upc: r.upc, isrc: r.isrc, release_date: r.releaseDate || "",
-                theme: { style: "cards", scheme: "light" }, tags: ["import"], destinations: r.destinations,
+                theme: { style: "minimal", scheme: "glass", bg_src: "cover", bg_blur: 1, bg_fade: 1, bg_dim: 1 }, tags: ["import"], destinations: r.destinations,
               } }).catch(function (err) { if (/vergeben/.test(err.message) && n < 9) return attempt(base + "-" + (n + 1), n + 1); throw err; });
             }
             return attempt(base, 1).then(function (saved) {
@@ -905,7 +905,7 @@
       type: data.type || "release", status: data.status || "draft", title: data.title || "", artist: data.artist || "",
       cover_url: data.cover_url || "", release_date: data.release_date || "", upc: data.upc || "", isrc: data.isrc || "",
       slug: data.slug || "", accent: (data.theme && data.theme.accent) || "#5B5BF7",
-      style: (data.theme && data.theme.style) || "cards", scheme: (data.theme && data.theme.scheme) || "light",
+      style: (data.theme && data.theme.style) || "minimal", scheme: (data.theme && data.theme.scheme) || "glass",
       bg_image: (data.theme && data.theme.bg_image) || "", bg_src: (data.theme && data.theme.bg_src) || (data.theme && data.theme.bg_image ? "image" : data._new ? "cover" : "default"), bg_blur: data.theme && typeof data.theme.bg_blur === "number" ? data.theme.bg_blur : (data._new ? 1 : 0), bg_fade: data.theme && data.theme.bg_fade !== undefined ? (data.theme.bg_fade ? 1 : 0) : (data._new ? 1 : 0), bg_dim: data.theme && typeof data.theme.bg_dim === "number" ? data.theme.bg_dim : 1,
       tags: (data.tags || []).join(", "), fallback_url: data.fallback_url || "",
       og_title: data.og_title || "", og_description: data.og_description || "", og_image: data.og_image || "",

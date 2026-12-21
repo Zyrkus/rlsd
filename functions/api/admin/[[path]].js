@@ -518,8 +518,8 @@ function validateLink(body) {
     errors.push(["release_date", "Für einen Pre-Release bitte das Release-Datum angeben."]);
   if (body.cover_url && !/^https:\/\//.test(body.cover_url)) errors.push(["cover_url", "Cover-URL muss mit https:// beginnen."]);
   const accent = /^#[0-9a-fA-F]{6}$/.test(body.theme?.accent || "") ? body.theme.accent : null;
-  const style = ["cards", "brand", "minimal", "outline"].includes(body.theme?.style) ? body.theme.style : "cards";
-  const scheme = ["dark", "glass"].includes(body.theme?.scheme) ? body.theme.scheme : "light";
+  const style = ["cards", "brand", "minimal", "outline"].includes(body.theme?.style) ? body.theme.style : "minimal";
+  const scheme = ["light", "dark", "glass"].includes(body.theme?.scheme) ? body.theme.scheme : "glass";
   const bgImage = /^https:\/\/\S+$/.test(body.theme?.bg_image || "") ? clean(body.theme.bg_image, 500) : null;
   const bgDim = [0, 1, 2].includes(Number(body.theme?.bg_dim)) ? Number(body.theme.bg_dim) : 1;
   const bgSrc = ["cover", "image"].includes(body.theme?.bg_src) ? body.theme.bg_src : "default";
