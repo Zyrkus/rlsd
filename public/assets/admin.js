@@ -1358,7 +1358,9 @@
 
     // Vorschau
     var frame = h("iframe", { class: "preview-frame", title: "Vorschau", sandbox: "allow-same-origin" });
-    var refresh = debounce(function () { frame.srcdoc = previewHtml(state); drawCardPreview(); }, 120);
+    var urlLine = h("span", { class: "url-line" });
+    function drawUrlLine() { urlLine.textContent = state.slug ? ME.baseUrl.replace(/^https?:\/\//, "").replace(/\/$/, "") + "/" + ws.slug + "/" + state.slug : "Adresse entsteht aus Artist und Titel"; }
+    var refresh = debounce(function () { frame.srcdoc = previewHtml(state); drawCardPreview(); drawUrlLine(); }, 120);
     // Vorschau der Social Card (so erscheint der Link beim Teilen in WhatsApp, Instagram, iMessage …)
     var cardImg = h("div", { class: "sc-img" }), cardHost = h("span", { class: "sc-host" }), cardTitle = h("b", { class: "sc-title" }), cardDesc = h("span", { class: "sc-desc" });
     var cardPreview = h("div", { class: "sc-card" }, cardImg, h("div", { class: "sc-body" }, cardHost, cardTitle, cardDesc));
@@ -1370,7 +1372,7 @@
       cardTitle.textContent = state.og_title || [state.artist, state.title].filter(Boolean).join(" – ") || "Titel";
       cardDesc.textContent = state.og_description || state.description || "Jetzt hören auf Spotify, Apple Music, YouTube Music und mehr";
     }
-    drawCardPreview();
+    drawCardPreview(); drawUrlLine();
 
     // Aktionen
     var statusSeg = h("div", { class: "segmented status" }, [["draft", "Entwurf"], ["published", "Live"], ["archived", "Archiv"]].map(function (s) {
@@ -1468,7 +1470,7 @@
             h("details", { class: "more" }, h("summary", { text: "Nichts gefunden? Artist angeben" }), artistHint)),
           h("section", { class: "panel panel-fold" },
             h("details", { class: "adv-fold", open: !!(state.tags || state.fallback_url || state.redirect_returning) || !isNew },
-              h("summary", null, h("h2", null, h("span", { class: "step", text: "2" }), "Erweitert"), h("span", { class: "muted small", text: "Link-Adresse, Tags, Fallback" })),
+              h("summary", null, h("h2", null, h("span", { class: "step", text: "2" }), "Erweitert"), h("span", { class: "muted small", text: "Link-Adresse, Tags, Fallback" }), urlLine),
               h("div", { class: "fold-body" },
             h("div", { class: "field" }, h("label", { text: "Link-Adresse" }),
               h("div", { class: "slug-row" }, h("span", { class: "prefix", text: ME.baseUrl.replace(/^https?:\/\//, "") + "/" + ws.slug + "/" }), slugIn, slugState),
