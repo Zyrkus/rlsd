@@ -837,7 +837,7 @@
       cover_url: data.cover_url || "", release_date: data.release_date || "", upc: data.upc || "", isrc: data.isrc || "",
       slug: data.slug || "", accent: (data.theme && data.theme.accent) || "#5B5BF7",
       style: (data.theme && data.theme.style) || "cards", scheme: (data.theme && data.theme.scheme) || "light",
-      bg_image: (data.theme && data.theme.bg_image) || "", bg_dim: data.theme && typeof data.theme.bg_dim === "number" ? data.theme.bg_dim : 1,
+      bg_image: (data.theme && data.theme.bg_image) || "", bg_src: (data.theme && data.theme.bg_src) || (data.theme && data.theme.bg_image ? "image" : "default"), bg_blur: (data.theme && data.theme.bg_blur) || 0, bg_fade: (data.theme && data.theme.bg_fade) ? 1 : 0, bg_dim: data.theme && typeof data.theme.bg_dim === "number" ? data.theme.bg_dim : 1,
       tags: (data.tags || []).join(", "), fallback_url: data.fallback_url || "",
       og_title: data.og_title || "", og_description: data.og_description || "", og_image: data.og_image || "",
       redirect_returning: !!(data.settings && data.settings.redirect_returning),
@@ -1082,7 +1082,7 @@
     coverThumb.addEventListener("dragleave", function () { coverThumb.classList.remove("drop"); });
     coverThumb.addEventListener("drop", function (e) { e.preventDefault(); coverThumb.classList.remove("drop"); uploadCoverFile(e.dataTransfer.files[0]); });
     var coverRemoveBtn = h("button", { class: "linklike", type: "button", text: "Entfernen", onclick: function () { state.cover_url = ""; coverIn.value = ""; setThumb(); dirty = true; refresh(); } });
-    function setThumb() { coverRemoveBtn.style.display = state.cover_url ? "" : "none"; coverThumb.style.backgroundImage = /^https:\/\//.test(state.cover_url) ? "url(\"" + state.cover_url.replace(/["\\]/g, "") + "\")" : ""; }
+    function setThumb() { if (typeof bgShow === "function" && bgSrcSeg) bgShow(); coverRemoveBtn.style.display = state.cover_url ? "" : "none"; coverThumb.style.backgroundImage = /^https:\/\//.test(state.cover_url) ? "url(\"" + state.cover_url.replace(/["\\]/g, "") + "\")" : ""; }
     setThumb();
     var dateIn = bind(h("input", { type: "date" }), "release_date");
     var upcIn = bind(h("input", { placeholder: "UPC" }), "upc");
@@ -1243,28 +1243,44 @@
       } });
     }));
 
-    // Hintergrundbild: eigenes Foto statt unscharfem Cover; Überlagerung hält die Buttons lesbar
+    // Hintergrund: Standard (unscharfes Cover), Cover als Vollbild oder eigenes Foto – plus Effekte
+    function seg(opts, get, set) {
+      var el = h("div", { class: "segmented" }, opts.map(function (o) {
+        return h("button", { type: "button", "data-v": String(o[0]), text: o[1], onclick: function () { set(o[0]); dirty = true; bgShow(); refresh(); } });
+      }));
+      el._sync = function () { el.querySelectorAll("button").forEach(function (b) { b.classList.toggle("on", b.getAttribute("data-v") === String(get())); }); };
+      return el;
+    }
     var bgFile = h("input", { type: "file", accept: "image/jpeg,image/png,image/webp", class: "sr", tabindex: "-1" });
-    var bgUpBtn = h("button", { class: "btn small", type: "button", text: "Hintergrundbild hochladen" });
+    var bgUpBtn = h("button", { class: "btn small", type: "button", text: "Foto hochladen" });
     var bgThumb = h("div", { class: "bg-thumb" });
     var bgRemoveBtn = h("button", { class: "linklike", type: "button", text: "Entfernen", onclick: function () { state.bg_image = ""; bgShow(); dirty = true; refresh(); } });
-    var bgDimSeg = h("div", { class: "segmented" }, [[0, "Keine"], [1, "Leicht"], [2, "Stark"]].map(function (o) {
-      return h("button", { type: "button", "data-dim": o[0], class: o[0] === state.bg_dim ? "on" : "", text: o[1], onclick: function () { state.bg_dim = o[0]; dirty = true; bgShow(); refresh(); } });
-    }));
-    var bgDimField = h("div", { class: "field" }, h("label", { text: "Überlagerung" }), bgDimSeg, h("p", { class: "hint-text", text: "Hell bzw. dunkel je nach Farbschema – macht Text und Buttons besser lesbar." }));
+    var bgSrcSeg = seg([["default", "Standard"], ["cover", "Cover"], ["image", "Eigenes Foto"]], function () { return state.bg_src; }, function (v) { state.bg_src = v; });
+    var bgFadeSeg = seg([[0, "Aus"], [1, "Nach unten"]], function () { return state.bg_fade; }, function (v) { state.bg_fade = v; });
+    var bgBlurSeg = seg([[0, "Keine"], [1, "Leicht"], [2, "Stark"]], function () { return state.bg_blur; }, function (v) { state.bg_blur = v; });
+    var bgDimSeg = seg([[0, "Keine"], [1, "Leicht"], [2, "Stark"]], function () { return state.bg_dim; }, function (v) { state.bg_dim = v; });
+    var bgUploadRow = h("div", { class: "cover-actions" }, bgThumb, bgUpBtn, bgRemoveBtn, bgFile);
+    var bgFx = h("div", { class: "bg-fx" },
+      h("div", { class: "grid2" }, field("Fade", bgFadeSeg), field("Unschärfe", bgBlurSeg)),
+      field("Überlagerung", bgDimSeg, "Hell bzw. dunkel je nach Farbschema – macht Text und Buttons besser lesbar."));
+    var bgHint = h("p", { class: "hint-text" });
     function bgShow() {
+      var src = state.bg_src;
+      bgUploadRow.style.display = src === "image" ? "" : "none";
       bgRemoveBtn.style.display = state.bg_image ? "" : "none";
-      bgDimField.style.display = state.bg_image ? "" : "none";
       bgThumb.style.display = state.bg_image ? "" : "none";
       bgThumb.style.backgroundImage = /^https:\/\//.test(state.bg_image) ? "url(\"" + state.bg_image.replace(/["\\]/g, "") + "\")" : "";
-      bgDimSeg.querySelectorAll("button").forEach(function (b) { b.classList.toggle("on", Number(b.getAttribute("data-dim")) === state.bg_dim); });
+      var active = src === "image" ? !!state.bg_image : src === "cover" ? !!state.cover_url : false;
+      bgFx.style.display = active ? "" : "none";
+      bgHint.textContent = src === "default" ? "Das Cover erscheint weich und unscharf oben im Hintergrund." :
+        src === "cover" ? (state.cover_url ? "Das Cover füllt den Hintergrund – mit Fade und Unschärfe anpassbar." : "Noch kein Cover vorhanden – zuerst scannen oder eines hochladen.") :
+        (state.bg_image ? "" : "Foto hochladen (am besten Hochformat, mind. 1080 × 1920).");
+      [bgSrcSeg, bgFadeSeg, bgBlurSeg, bgDimSeg].forEach(function (g) { g._sync(); });
     }
     bgShow();
     bgUpBtn.addEventListener("click", function () { bgFile.click(); });
-    bgFile.addEventListener("change", function () { uploadImage(bgFile.files[0], bgUpBtn, "Hintergrundbild hochladen", false, function (url) { state.bg_image = url; bgShow(); bgFile.value = ""; }, 1600); });
-    var bgField = h("div", { class: "field" }, h("label", { text: "Hintergrundbild" }),
-      h("p", { class: "hint-text", text: "Optional. Ohne Bild wird das Cover unscharf als Hintergrund genutzt." }),
-      h("div", { class: "cover-actions" }, bgThumb, bgUpBtn, bgRemoveBtn, bgFile));
+    bgFile.addEventListener("change", function () { uploadImage(bgFile.files[0], bgUpBtn, "Foto hochladen", false, function (url) { state.bg_image = url; bgShow(); bgFile.value = ""; }, 1600); });
+    var bgField = h("div", { class: "field" }, h("label", { text: "Hintergrund" }), bgSrcSeg, bgHint, bgUploadRow, bgFx);
 
     var anyLink = h("input", { class: "big-input sm", placeholder: "+ Link hinzufügen (Instagram, Tickets, Bandcamp, Shop …)" });
     anyLink.addEventListener("input", function () {
@@ -1369,7 +1385,7 @@
       var body = {
         workspace_id: ws.id, slug: state.slug, type: state.type, status: state.status, title: state.title, artist: state.artist,
         cover_url: state.cover_url, release_date: state.release_date, upc: state.upc, isrc: state.isrc,
-        theme: { accent: state.accent, style: state.style, scheme: state.scheme, bg_image: state.bg_image, bg_dim: state.bg_dim },
+        theme: { accent: state.accent, style: state.style, scheme: state.scheme, bg_image: state.bg_image, bg_src: state.bg_src, bg_blur: state.bg_blur, bg_fade: state.bg_fade, bg_dim: state.bg_dim },
         tags: state.tags, fallback_url: state.fallback_url, og_title: state.og_title, og_description: state.og_description,
         og_image: state.og_image,
         settings: { redirect_returning: state.redirect_returning, show_releases: state.show_releases, description: state.description },
@@ -1481,7 +1497,7 @@
             h("h2", null, h("span", { class: "step", text: "5" }), "Design"),
             field("Button-Design", styleGrid),
             h("div", { class: "grid2" }, field("Farbschema", schemeSeg), field("Akzentfarbe", swatches)),
-            bgField, bgDimField),
+            bgField),
           h("section", { class: "panel panel-fold" },
             h("details", { open: !!(state.og_title || state.og_description || state.og_image) },
               h("summary", null, h("h2", null, h("span", { class: "step", text: "6" }), "Social Card"), h("span", { class: "muted small", text: "Vorschau beim Teilen in WhatsApp, Instagram …" })),
@@ -1539,11 +1555,12 @@
       head = '<div class="cover-wrap">' + cover + (chip ? '<span class="chip">' + chip + "</span>" : "") + "</div>" +
         "<h1>" + esc(s.title || "Titel") + "</h1>" + (s.artist ? '<p class="artist">' + esc(s.artist) + "</p>" : "");
     }
+    var bgUrl = s.bg_src === "image" ? s.bg_image : s.bg_src === "cover" ? s.cover_url : "";
     var releasesHint = isBio && s.show_releases ? '<p class="choose">Neueste Releases</p><p class="sub">Erscheinen hier automatisch</p>' : "";
     return '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
       '<link rel="stylesheet" href="/assets/styles.css"><style>:root{--accent:' + esc(s.accent) + '}body{padding:18px 12px}.card{animation:none}</style></head>' +
       '<body class="style-' + esc(s.style) + ' scheme-' + esc(s.scheme) + ' type-' + esc(s.type) + '">' +
-      '<div class="backdrop' + (s.bg_image ? ' has-photo dim-' + s.bg_dim : '') + '">' + (s.bg_image ? '<div class="backdrop-photo" style="background-image:url(\'' + esc(s.bg_image) + '\')"></div>' : '') + (s.cover_url && !s.bg_image ? '<div class="backdrop-img" style="background-image:url(\'' + esc(s.cover_url) + '\')"></div>' : "") + "</div>" +
+      '<div class="backdrop' + (bgUrl ? ' has-photo dim-' + s.bg_dim + ' blur-' + s.bg_blur + ' fade-' + s.bg_fade : '') + '">' + (bgUrl ? '<div class="backdrop-photo" style="background-image:url(\'' + esc(bgUrl) + '\')"></div>' : '') + (s.cover_url && !bgUrl ? '<div class="backdrop-img" style="background-image:url(\'' + esc(s.cover_url) + '\')"></div>' : "") + "</div>" +
       '<main class="card">' + head +
       (showHtml ? '<p class="choose">Tourdaten</p><div class="shows">' + showHtml + "</div>" : "") +
       (rows ? (isBio ? "" : '<p class="choose">' + (s.type === "prerelease" ? "Folge vorab auf" : s.type === "tour" ? "Weitere Links" : "Wähle deinen Dienst") + "</p>") +

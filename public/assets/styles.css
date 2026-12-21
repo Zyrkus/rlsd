@@ -148,10 +148,11 @@ footer .owner{font-weight:600}
 .cover-fallback,.rel-ph{background:#e4e4e4}
 .rel img{height:auto}
 
-/* Eigenes Hintergrundbild */
+/* Hintergrundbild (eigenes Foto oder Cover) mit Effekten */
 .backdrop-photo{position:absolute;inset:0;background-size:cover;background-position:center}
-.backdrop.has-photo::after{content:"";position:absolute;inset:0;background:transparent}
-.scheme-dark .backdrop.has-photo.dim-1::after{background:rgba(8,8,14,.35)}
-.scheme-dark .backdrop.has-photo.dim-2::after{background:rgba(8,8,14,.65)}
-.scheme-light .backdrop.has-photo.dim-1::after{background:rgba(255,255,255,.3)}
-.scheme-light .backdrop.has-photo.dim-2::after{background:rgba(255,255,255,.6)}
+.backdrop-photo::after{content:"";position:absolute;inset:0;background:var(--dim,transparent)}
+.scheme-dark .backdrop.dim-1{--dim:rgba(8,8,14,.35)}.scheme-dark .backdrop.dim-2{--dim:rgba(8,8,14,.65)}
+.scheme-light .backdrop.dim-1{--dim:rgba(255,255,255,.3)}.scheme-light .backdrop.dim-2{--dim:rgba(255,255,255,.6)}
+.backdrop.blur-1 .backdrop-photo{filter:blur(14px);transform:scale(1.08)}
+.backdrop.blur-2 .backdrop-photo{filter:blur(40px) saturate(1.2);transform:scale(1.2)}
+.backdrop.fade-1 .backdrop-photo{bottom:auto;height:78vh;-webkit-mask-image:linear-gradient(#000 30%,transparent 100%);mask-image:linear-gradient(#000 30%,transparent 100%)}

@@ -446,3 +446,4 @@ a.tab{text-decoration:none}
 .panel-fold summary .muted{margin-left:auto}
 .fold-body{display:flex;flex-direction:column;gap:12px;margin-top:14px}
 .bg-thumb{width:64px;height:40px;border-radius:8px;border:1px solid var(--line);background:#ececec center/cover no-repeat}
+.bg-fx{display:flex;flex-direction:column;gap:12px;margin-top:12px}.bg-fx .field{margin:0}
