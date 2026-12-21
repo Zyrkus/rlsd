@@ -1097,12 +1097,14 @@
       state.slug = slugify((state.artist ? state.artist + "-" : "") + state.title);
       slugIn.value = state.slug; checkSlug();
     }
+    function openAdvanced() { var d = document.querySelector(".adv-fold"); if (d) d.open = true; }
     var checkSlug = debounce(function () {
       if (!state.slug) { slugState.textContent = ""; return; }
       api("check-slug?workspace_id=" + ws.id + "&slug=" + encodeURIComponent(state.slug) + (data.id ? "&exclude=" + data.id : ""))
         .then(function (r) {
           slugState.textContent = r.available ? "✓ frei" : "✕ vergeben";
           slugState.className = "slug-state " + (r.available ? "ok" : "bad");
+          if (!r.available) openAdvanced();
         }).catch(function () {});
     }, 350);
     function syncInputs() {
@@ -1398,7 +1400,7 @@
           toast(state.status === "published" ? "Gespeichert – der Link ist live" : "Gespeichert");
           if (isNew) location.hash = "#/l/" + saved.id; else route();
         })
-        .catch(onError)
+        .catch(function (err) { if (err.field === "slug") openAdvanced(); onError(err); })
         .then(function () { saveBtn.disabled = false; });
     }
 
@@ -1465,9 +1467,17 @@
             srcBox, srcHint, scanResult, scanNotes,
             h("details", { class: "more" }, h("summary", { text: "Nichts gefunden? Artist angeben" }), artistHint)),
           h("section", { class: "panel panel-fold" },
-            h("details", { open: !!(state.tags || state.fallback_url || state.redirect_returning) },
-              h("summary", null, h("h2", null, h("span", { class: "step", text: "2" }), "Erweitert"), h("span", { class: "muted small", text: "Tags, Fallback, Weiterleitung" })),
+            h("details", { class: "adv-fold", open: !!(state.tags || state.fallback_url || state.redirect_returning) || !isNew },
+              h("summary", null, h("h2", null, h("span", { class: "step", text: "2" }), "Erweitert"), h("span", { class: "muted small", text: "Link-Adresse, Tags, Fallback" })),
               h("div", { class: "fold-body" },
+            h("div", { class: "field" }, h("label", { text: "Link-Adresse" }),
+              h("div", { class: "slug-row" }, h("span", { class: "prefix", text: ME.baseUrl.replace(/^https?:\/\//, "") + "/" + ws.slug + "/" }), slugIn, slugState),
+              h("div", { class: "soon-grid" },
+                h("div", { class: "soon-field" }, h("label", null, "Kurz-URL ", h("em", { class: "soon-tag", text: "Bald" })),
+                  h("input", { disabled: true, placeholder: "z. B. rlsd.link/abc12", "aria-label": "Kurz-URL (noch nicht verfügbar)" })),
+                h("div", { class: "soon-field" }, h("label", null, "Eigene Domain ", h("em", { class: "soon-tag", text: "Bald" })),
+                  h("input", { disabled: true, placeholder: "z. B. links.deinlabel.de", "aria-label": "Eigene Domain (noch nicht verfügbar)" }))),
+              h("p", { class: "hint-text", text: "Kurz-URL und eigene Domain folgen. Die Link-Adresse bleibt dann gültig." })),
                 field("Tags", tagsIn, "Mit Komma trennen – zum Filtern in der Linkliste."),
                 field("Fallback-URL", fallbackIn, "Ziel, wenn im Land des Besuchers kein Dienst eingetragen ist."),
                 h("label", { class: "check" }, returning, h("span", { text: "Wiederkehrende Besucher direkt zu ihrem zuletzt gewählten Dienst weiterleiten" }))))),
@@ -1478,14 +1488,6 @@
             h("div", { class: "cover-field" }, coverThumb, h("div", { class: "cover-edit" }, h("label", { text: "Cover" }), h("p", { class: "hint-text", text: "Kommt beim Scannen automatisch – oder eigenes Bild hochladen (JPEG, PNG, WebP; wird quadratisch zugeschnitten)." }),
                 h("div", { class: "cover-actions" }, coverUpBtn, coverRemoveBtn), coverFile)),
             dateWrap,
-            h("div", { class: "field" }, h("label", { text: "Link-Adresse" }),
-              h("div", { class: "slug-row" }, h("span", { class: "prefix", text: ME.baseUrl.replace(/^https?:\/\//, "") + "/" + ws.slug + "/" }), slugIn, slugState),
-              h("div", { class: "soon-grid" },
-                h("div", { class: "soon-field" }, h("label", null, "Kurz-URL ", h("em", { class: "soon-tag", text: "Bald" })),
-                  h("input", { disabled: true, placeholder: "z. B. rlsd.link/abc12", "aria-label": "Kurz-URL (noch nicht verfügbar)" })),
-                h("div", { class: "soon-field" }, h("label", null, "Eigene Domain ", h("em", { class: "soon-tag", text: "Bald" })),
-                  h("input", { disabled: true, placeholder: "z. B. links.deinlabel.de", "aria-label": "Eigene Domain (noch nicht verfügbar)" }))),
-              h("p", { class: "hint-text", text: "Kurz-URL und eigene Domain folgen. Die Link-Adresse oben bleibt dann gültig." })),
             h("details", { class: "more" }, h("summary", { text: "Codes (UPC / ISRC)" }), h("div", { class: "grid2" }, field("UPC", upcIn), field("ISRC", isrcIn)))),
           h("section", { class: "panel" },
             h("h2", null, h("span", { class: "step", text: "4" }), "Dienste & Buttons"),
