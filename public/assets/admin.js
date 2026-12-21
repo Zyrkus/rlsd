@@ -1691,7 +1691,7 @@
                 h("label", { class: "check" }, returning, h("span", { text: "Wiederkehrende Besucher direkt zu ihrem zuletzt gewählten Dienst weiterleiten" }))))),
           h("section", { class: "panel" },
             h("h2", null, h("span", { class: "step", text: "3" }), "Details"),
-            field("Art des Links", typeSeg),
+            isNew ? h("p", { class: "muted small type-note" }, "Art: ", h("b", { text: TYPE_LABEL[state.type] || state.type }), " – ", h("button", { class: "linklike", type: "button", text: "ändern", onclick: function (e) { e.currentTarget.parentNode.replaceWith(field("Art des Links", typeSeg)); } })) : field("Art des Links", typeSeg, "Z. B. von Pre-Release auf Release umstellen, sobald der Song erschienen ist."),
             h("div", { class: "grid2" }, field("Titel", titleIn), field("Artist", artistIn)),
             h("div", { class: "cover-field" }, coverThumb, h("div", { class: "cover-edit" }, h("label", { text: "Cover" }), h("p", { class: "hint-text", text: "Kommt beim Scannen automatisch – oder eigenes Bild hochladen (JPEG, PNG, WebP; wird quadratisch zugeschnitten)." }),
                 h("div", { class: "cover-actions" }, coverUpBtn, coverRemoveBtn), coverFile)),
