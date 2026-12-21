@@ -1307,7 +1307,7 @@
     var ogUpBtn = h("button", { class: "btn small", type: "button", text: "Bild hochladen" });
     var ogRemoveBtn = h("button", { class: "linklike", type: "button", text: "Entfernen", onclick: function () { state.og_image = ""; ogImgIn.value = ""; ogShow(); dirty = true; refresh(); } });
     var ogThumb = h("div", { class: "cover-thumb og-thumb" });
-    function ogShow() { ogRemoveBtn.style.display = state.og_image ? "" : "none"; ogThumb.style.backgroundImage = /^https:\/\//.test(state.og_image) ? "url(\"" + state.og_image.replace(/["\\]/g, "") + "\")" : ""; }
+    function ogShow() { ogRemoveBtn.style.display = state.og_image ? "" : "none"; if (cardImg) drawCardPreview(); ogThumb.style.backgroundImage = /^https:\/\//.test(state.og_image) ? "url(\"" + state.og_image.replace(/["\\]/g, "") + "\")" : ""; }
     ogShow();
     ogUpBtn.addEventListener("click", function () { ogFile.click(); });
     ogFile.addEventListener("change", function () { uploadImage(ogFile.files[0], ogUpBtn, "Bild hochladen", false, function (url) { state.og_image = url; ogImgIn.value = url; ogShow(); ogFile.value = ""; }); });
@@ -1316,7 +1316,19 @@
 
     // Vorschau
     var frame = h("iframe", { class: "preview-frame", title: "Vorschau", sandbox: "allow-same-origin" });
-    var refresh = debounce(function () { frame.srcdoc = previewHtml(state); }, 120);
+    var refresh = debounce(function () { frame.srcdoc = previewHtml(state); drawCardPreview(); }, 120);
+    // Vorschau der Social Card (so erscheint der Link beim Teilen in WhatsApp, Instagram, iMessage …)
+    var cardImg = h("div", { class: "sc-img" }), cardHost = h("span", { class: "sc-host" }), cardTitle = h("b", { class: "sc-title" }), cardDesc = h("span", { class: "sc-desc" });
+    var cardPreview = h("div", { class: "sc-card" }, cardImg, h("div", { class: "sc-body" }, cardHost, cardTitle, cardDesc));
+    function drawCardPreview() {
+      var img = state.og_image || state.cover_url;
+      cardImg.style.backgroundImage = /^https:\/\//.test(img) ? "url(\"" + img.replace(/["\\]/g, "") + "\")" : "";
+      cardImg.classList.toggle("empty", !/^https:\/\//.test(img));
+      cardHost.textContent = ME.baseUrl.replace(/^https?:\/\//, "").replace(/\/$/, "");
+      cardTitle.textContent = state.og_title || [state.artist, state.title].filter(Boolean).join(" – ") || "Titel";
+      cardDesc.textContent = state.og_description || state.description || "Jetzt hören auf Spotify, Apple Music, YouTube Music und mehr";
+    }
+    drawCardPreview();
 
     // Aktionen
     var statusSeg = h("div", { class: "segmented status" }, [["draft", "Entwurf"], ["published", "Live"], ["archived", "Archiv"]].map(function (s) {
@@ -1439,13 +1451,19 @@
             field("Button-Design", styleGrid),
             h("div", { class: "grid2" }, field("Farbschema", schemeSeg), field("Akzentfarbe", swatches))),
           h("section", { class: "panel" },
-            h("h2", null, h("span", { class: "step", text: "5" }), "Erweitert"),
+            h("h2", null, h("span", { class: "step", text: "5" }), "Social Card"),
+            h("p", { class: "muted small", text: "So sieht dein Link aus, wenn er in WhatsApp, Instagram, iMessage oder Facebook geteilt wird. Leere Felder nutzen Cover und Titel." }),
+            h("div", { class: "sc-edit" },
+              h("div", { class: "sc-fields" },
+                field("Titel", ogTitleIn), field("Beschreibung", ogDescIn),
+                h("div", { class: "field" }, h("label", { text: "Bild" }), h("p", { class: "hint-text", text: "Leer = Cover. Am besten Querformat, z. B. 1200 × 630." }),
+                  h("div", { class: "cover-actions" }, ogUpBtn, ogRemoveBtn, ogFile))),
+              cardPreview)),
+          h("section", { class: "panel" },
+            h("h2", null, h("span", { class: "step", text: "6" }), "Erweitert"),
             field("Tags", tagsIn, "Mit Komma trennen – zum Filtern in der Linkliste."),
             field("Fallback-URL", fallbackIn, "Ziel, wenn im Land des Besuchers kein Dienst eingetragen ist."),
-            h("label", { class: "check" }, returning, h("span", { text: "Wiederkehrende Besucher direkt zu ihrem zuletzt gewählten Dienst weiterleiten" })),
-            h("details", { class: "more" }, h("summary", { text: "Social Card (Vorschau in WhatsApp, Instagram, Facebook …)" }),
-              field("Titel", ogTitleIn), field("Beschreibung", ogDescIn), h("div", { class: "field" }, h("label", { text: "Social-Bild" }), h("p", { class: "hint-text", text: "Leer = das Cover wird verwendet. Am besten Querformat (z. B. 1200 × 630)." }),
-                h("div", { class: "cover-field" }, ogThumb, h("div", { class: "cover-actions" }, ogUpBtn, ogRemoveBtn, ogFile))))),
+            h("label", { class: "check" }, returning, h("span", { text: "Wiederkehrende Besucher direkt zu ihrem zuletzt gewählten Dienst weiterleiten" }))),
           h("div", { class: "actionbar" }, h("div", null, h("span", { class: "muted small", text: "Status" }), statusSeg), h("div", { class: "actionbar-right" }, del, saveBtn))),
         h("aside", { class: "editor-side" },
           h("div", { class: "phone-frame" }, frame),
