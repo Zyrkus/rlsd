@@ -1,4 +1,7 @@
 // Liefert die Admin-Oberfläche aus. Die Daten lädt sie über /api/admin (mit Login-Prüfung).
+// Version der Oberfläche: ändert sich mit jeder Änderung an admin.js/admin.css, damit Browser nie eine alte Datei zeigen
+const V = "20261221b";
+
 export async function onRequestGet({ env, request }) {
   if (new URL(request.url).pathname === "/admin/manifest.webmanifest") return manifest(env);
   const brand = (env.BRAND_NAME || "Links").replace(/[<>&"]/g, "");
@@ -18,13 +21,13 @@ export async function onRequestGet({ env, request }) {
 <link rel="icon" type="image/png" sizes="192x192" href="/assets/app-icon-192.png">
 <meta name="robots" content="noindex,nofollow">
 <title>Admin – ${brand}</title>
-<link rel="stylesheet" href="/assets/admin.css">
+<link rel="stylesheet" href="/assets/admin.css?v=${V}">
 </head>
 <body>
 <div id="app" data-brand="${brand}"><div class="boot">Lädt …</div></div>
 <div id="toasts" aria-live="polite"></div>
 <script src="/assets/qrcode.js" defer></script>
-<script src="/assets/admin.js" defer></script>
+<script src="/assets/admin.js?v=${V}" defer></script>
 </body>
 </html>`,
     {
