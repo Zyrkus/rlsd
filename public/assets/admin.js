@@ -1351,6 +1351,24 @@
       upcIn.value = state.upc; isrcIn.value = state.isrc; slugIn.value = state.slug; checkSlug();
     }
 
+    // Je nach Link-Art nur die passenden Felder zeigen (Bio: Name + Profilbild, kein Datum, keine Codes, kein Scanner)
+    function applyTypeUI() {
+      var t = state.type, root = document.querySelector(".editor-form");
+      if (!root) return;
+      var rel = t === "release" || t === "prerelease";
+      var scannable = rel || t === "playlist" || t === "podcast";
+      var q = function (sel) { return root.querySelector(sel); };
+      if (q(".scan-panel")) q(".scan-panel").hidden = !scannable;
+      if (q(".codes-more")) q(".codes-more").hidden = !rel;
+      dateWrap.hidden = !rel;
+      var tl = titleIn.closest(".field") && titleIn.closest(".field").querySelector("label");
+      if (tl) tl.textContent = t === "bio" ? "Name" : "Titel";
+      titleIn.placeholder = t === "bio" ? "Name des Artists oder Labels" : t === "tour" ? "Titel der Tour" : "Songtitel, Playlist-Name …";
+      var al = artistIn.closest(".field");
+      if (al) al.hidden = t === "bio" || t === "tour";
+      var cl = q(".cover-label"); if (cl) cl.textContent = t === "bio" ? "Profilbild" : "Cover";
+      var ch = q(".cover-hint"); if (ch) ch.textContent = t === "bio" ? "Eigenes Bild hochladen (JPEG, PNG, WebP; wird quadratisch zugeschnitten). Erscheint rund oben auf der Seite." : "Kommt beim Scannen automatisch – oder eigenes Bild hochladen (JPEG, PNG, WebP; wird quadratisch zugeschnitten).";
+    }
     var rescanBtn = h("button", { class: "btn small", type: "button", text: "↻ Jetzt nachscannen", onclick: function () {
       rescanBtn.disabled = true; rescanBtn.textContent = "Scanne …";
       api("workspaces/" + ws.slug + "/rescan", { method: "POST", body: { ids: [data.id] } })
@@ -1370,18 +1388,18 @@
         state.type = t[0]; dirty = true;
         typeSeg.querySelectorAll("button").forEach(function (b) { b.classList.remove("on"); });
         e.currentTarget.classList.add("on");
-        dateWrap.hidden = !(state.type === "prerelease" || state.type === "release");
         showsPanel.hidden = state.type !== "tour";
         bioPanel.hidden = state.type !== "bio";
+        applyTypeUI();
         refresh();
       } });
     }));
     function syncType() {
       typeSeg.querySelectorAll("button").forEach(function (b, i) { b.classList.toggle("on", TYPES[i][0] === state.type); });
       dateIn.value = state.release_date || "";
-      dateWrap.hidden = !(state.type === "prerelease" || state.type === "release");
       showsPanel.hidden = state.type !== "tour";
       bioPanel.hidden = state.type !== "bio";
+      applyTypeUI();
     }
     var dateWrap = field("Release-Datum", dateIn, "Bei Pre-Releases läuft bis zu diesem Tag ein Countdown.");
     dateWrap.hidden = !(state.type === "prerelease" || state.type === "release");
@@ -1755,7 +1773,7 @@
         share),
       h("div", { class: "editor" },
         tabbed(h("div", { class: "editor-form" },
-          h("section", { class: "panel" },
+          h("section", { class: "panel scan-panel" },
             h("h2", null, h("span", { class: "step", text: "1" }), "Link einfügen"),
             h("p", { class: "muted small", text: "Einfach einfügen – Titel, Cover, Artist und alle auffindbaren Dienste kommen automatisch." }),
             srcBox, srcHint, scanResult, scanNotes,
@@ -1774,10 +1792,10 @@
             h("h2", null, h("span", { class: "step", text: "3" }), "Details"),
             isNew ? h("p", { class: "muted small type-note" }, "Art: ", h("b", { text: TYPE_LABEL[state.type] || state.type }), " – ", h("button", { class: "linklike", type: "button", text: "ändern", onclick: function (e) { e.currentTarget.parentNode.replaceWith(field("Art des Links", typeSeg)); } })) : field("Art des Links", typeSeg, "Z. B. von Pre-Release auf Release umstellen, sobald der Song erschienen ist."),
             h("div", { class: "grid2" }, field("Titel", titleIn), field("Artist", artistIn)),
-            h("div", { class: "cover-field" }, coverThumb, h("div", { class: "cover-edit" }, h("label", { text: "Cover" }), h("p", { class: "hint-text", text: "Kommt beim Scannen automatisch – oder eigenes Bild hochladen (JPEG, PNG, WebP; wird quadratisch zugeschnitten)." }),
+            h("div", { class: "cover-field" }, coverThumb, h("div", { class: "cover-edit" }, h("label", { class: "cover-label", text: "Cover" }), h("p", { class: "hint-text cover-hint", text: "Kommt beim Scannen automatisch – oder eigenes Bild hochladen (JPEG, PNG, WebP; wird quadratisch zugeschnitten)." }),
                 h("div", { class: "cover-actions" }, coverUpBtn, coverRemoveBtn), coverFile)),
             dateWrap,
-            h("details", { class: "more" }, h("summary", { text: "Codes (UPC / ISRC)" }), h("div", { class: "grid2" }, field("UPC", upcIn), field("ISRC", isrcIn)))),
+            h("details", { class: "more codes-more" }, h("summary", { text: "Codes (UPC / ISRC)" }), h("div", { class: "grid2" }, field("UPC", upcIn), field("ISRC", isrcIn)))),
           h("section", { class: "panel" },
             h("h2", null, h("span", { class: "step", text: "4" }), "Dienste & Buttons"),
             h("div", { class: "any-link" }, anyLink, h("span", { class: "muted small", text: "Beliebigen Link einfügen – der Dienst wird automatisch erkannt." })),
@@ -1805,7 +1823,7 @@
           h("div", { class: "phone-frame" }, frame),
           sharePanel,
           stats))
-    ], { slug: ws.slug, name: ws.name, role: data.my_role, section: isNew ? "new" : "edit" });
+    ], { slug: ws.slug, name: ws.name, role: data.my_role, section: isNew ? "new" : "edit" }).then(function (r) { applyTypeUI(); return r; });
   }
 
   // Editor in Reiter aufteilen: Inhalt, Dienste, Design, Erweitert (Aktionsleiste bleibt immer sichtbar)
