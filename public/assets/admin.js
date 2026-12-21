@@ -1481,25 +1481,37 @@
       h("button", { class: "btn small", type: "button", text: "Kopieren", onclick: function () { copy(url); } }),
       h("a", { class: "btn small", href: url, target: "_blank", rel: "noopener", text: "Öffnen ↗" })) : null;
 
-    // Kurz-URL: kürzerer Link für QR-Codes und Social Media; der Code lässt sich ändern, alte Codes bleiben gültig
-    function shortBox() {
-      if (!data.short_code) return null;
+    // Kurz-URL und eigene Domain: Felder unter „Link-Adresse“ (Erweitert). Alte Kurzcodes bleiben gültig.
+    function shortField() {
       var isEd = data.my_role === "editor" || data.my_role === "admin" || data.my_role === "owner";
-      var su = shortUrl(ws.slug, data.short_code);
-      var codeEl = h("code", { text: su.replace(/^https?:\/\//, "") });
-      var row = h("div", { class: "ch-row short-row" },
-        h("span", { class: "ch-code", text: "↯" }),
-        h("div", { class: "ch-main" }, h("b", { text: "Kurz-URL" }), codeEl),
-        h("button", { type: "button", class: "icon-btn", title: "Kopieren", text: "⧉", onclick: function () { copy(shortUrl(ws.slug, data.short_code)); } }),
-        h("button", { type: "button", class: "icon-btn", title: "QR-Code", text: "▦", onclick: function () { openQr(shortUrl(ws.slug, data.short_code), (data.title || data.slug) + " – Kurz-URL"); } }),
-        isEd ? h("button", { type: "button", class: "icon-btn", title: "Kurzcode ändern", text: "✎", onclick: function () {
-          var next = window.prompt("Neuer Kurzcode (Kleinbuchstaben, Ziffern, Bindestriche). Der alte Code bleibt gültig.", data.short_code);
-          if (!next || next === data.short_code) return;
-          api("links/" + data.id + "/short", { method: "PUT", body: { short_code: next } })
-            .then(function (r) { data.short_code = r.short_code; codeEl.textContent = shortUrl(ws.slug, r.short_code).replace(/^https?:\/\//, ""); toast("Kurzcode geändert"); })
-            .catch(onError);
-        } }) : null);
-      return row;
+      var prefix = function () { return shortUrl(ws.slug, "").replace(/^https?:\/\//, ""); };
+      var inp = h("input", { value: data.short_code || "", maxlength: 40, placeholder: "wird beim Speichern vergeben", "aria-label": "Kurzcode" });
+      inp.disabled = !data.short_code || !isEd;
+      var pre = h("span", { class: "prefix", text: prefix() });
+      var saveBtn = h("button", { type: "button", class: "btn small", text: "Ändern" });
+      saveBtn.hidden = true;
+      inp.addEventListener("input", function () { saveBtn.hidden = inp.value.trim().toLowerCase() === data.short_code; });
+      saveBtn.addEventListener("click", function () {
+        api("links/" + data.id + "/short", { method: "PUT", body: { short_code: inp.value } })
+          .then(function (r) { data.short_code = r.short_code; inp.value = r.short_code; saveBtn.hidden = true; toast("Kurzcode geändert – der alte bleibt gültig"); })
+          .catch(onError);
+      });
+      var tools = data.short_code ? [
+        h("button", { type: "button", class: "icon-btn", title: "Kurz-URL kopieren", text: "⧉", onclick: function () { copy(shortUrl(ws.slug, data.short_code)); } }),
+        h("button", { type: "button", class: "icon-btn", title: "QR-Code der Kurz-URL", text: "▦", onclick: function () { openQr(shortUrl(ws.slug, data.short_code), (data.title || data.slug) + " – Kurz-URL"); } }),
+      ] : [];
+      return h("div", { class: "field" }, h("label", { text: "Kurz-URL" }),
+        h("div", { class: "slug-row" }, pre, inp, saveBtn, tools),
+        h("p", { class: "hint-text", text: "Kürzer als die Link-Adresse, gut für QR-Codes und Bio-Zeilen. Ein geänderter Code macht den alten nicht ungültig." }));
+    }
+    function domainField() {
+      var act = WS_BASE[ws.slug];
+      var inp = h("input", { value: act ? act.replace(/^https?:\/\//, "") : "", placeholder: "keine eigene Domain eingerichtet", "aria-label": "Eigene Domain" });
+      inp.disabled = true;
+      var canManage = data.my_role === "admin" || data.my_role === "owner" || ME.user.operator;
+      return h("div", { class: "field" }, h("label", { text: "Eigene Domain" }), inp,
+        h("p", { class: "hint-text" }, act ? "Dieser Link läuft über deine Domain – ohne Workspace-Präfix. " : "Mit eigener Domain, z. B. links.deinlabel.de, laufen alle Links des Workspace darüber. ",
+          canManage ? h("a", { href: "#/w/" + ws.slug + "/domains", text: "Domain verwalten" }) : "Einrichten kann ein Admin des Workspace."));
     }
 
     var channels = (ws.channels || []);
@@ -1507,7 +1519,6 @@
     var sharePanel = url ? h("section", { class: "panel share-panel" },
       h("h2", { text: "Teilen & QR-Codes" }),
       h("p", { class: "muted small", text: "Pro Kanal ein eigener Link – so siehst du, woher die Klicks kommen." }),
-      shortBox(),
       h("div", { class: "ch-list" },
         [{ code: "", name: "Standard-Link" }].concat(channels).map(function (c) {
           var u = url + (c.code ? "/" + c.code : "");
@@ -1565,9 +1576,7 @@
               h("div", { class: "fold-body" },
             h("div", { class: "field" }, h("label", { text: "Link-Adresse" }),
               h("div", { class: "slug-row" }, h("span", { class: "prefix", text: WS_BASE[ws.slug] ? WS_BASE[ws.slug].replace(/^https?:\/\//, "") + "/" : ME.baseUrl.replace(/^https?:\/\//, "") + "/" + ws.slug + "/" }), slugIn, slugState),
-              h("p", { class: "hint-text" },
-                data.short_code ? "Kurz-URL: " + shortUrl(ws.slug, data.short_code).replace(/^https?:\/\//, "") + " – ändern, kopieren und als QR-Code laden unter „Teilen & QR-Codes“. " : "Die Kurz-URL wird beim ersten Speichern automatisch vergeben. ",
-                WS_BASE[ws.slug] ? "Der Link läuft über deine eigene Domain " + WS_BASE[ws.slug].replace(/^https?:\/\//, "") + "." : h("span", null, "Eigene Domain: im Workspace unter ", h("a", { href: "#/w/" + ws.slug + "/domains", text: "Domain" }), "."))),
+              h("div", { class: "soon-grid" }, shortField(), domainField())),
                 field("Tags", tagsIn, "Mit Komma trennen – zum Filtern in der Linkliste."),
                 field("Fallback-URL", fallbackIn, "Ziel, wenn im Land des Besuchers kein Dienst eingetragen ist."),
                 h("label", { class: "check" }, returning, h("span", { text: "Wiederkehrende Besucher direkt zu ihrem zuletzt gewählten Dienst weiterleiten" }))))),
