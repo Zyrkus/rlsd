@@ -175,7 +175,7 @@ const SEARCH = {
 };
 // Dienste, die der Scanner mit den gesetzten Schlüsseln selbst finden kann (für "fertig gescannt")
 export const autoServices = (env = {}) => [
-  "deezer", "apple_music",
+  "deezer", "apple_music", "itunes",
   ...(env.TIDAL_CLIENT_ID && env.TIDAL_CLIENT_SECRET ? ["tidal"] : []),
   ...(env.SPOTIFY_CLIENT_ID && env.SPOTIFY_CLIENT_SECRET ? ["spotify"] : []),
   ...(env.YOUTUBE_API_KEY ? ["youtube_music"] : []),
@@ -478,6 +478,22 @@ export async function scan(input, { env = {}, country = "de", artistHint = null,
         (apple.trackViewUrl ? "?i=" + apple.trackId : "");
       add("apple_music", url);
       out.cover ||= apple.artworkUrl100?.replace("100x100", "1000x1000") || null;
+    }
+  }
+
+  // 3b) iTunes Store (Kaufen-Button): kein eigener Abruf nötig – derselbe Katalog-Eintrag wie bei Apple Music,
+  //     nur mit iTunes-Adresse. Wird aus dem Apple-Music-Link abgeleitet (auch bei von Hand eingetragenen Links).
+  if (!has("itunes")) {
+    const am = out.destinations.find((d) => d.service === "apple_music");
+    if (am) {
+      try {
+        const u = new URL(am.url);
+        if (/(^|\.)(music|itunes)\.apple\.com$/.test(u.hostname) && /\/(album|song)\//.test(u.pathname)) {
+          u.hostname = "itunes.apple.com";
+          u.searchParams.set("app", "itunes");
+          add("itunes", u.toString(), am.note === "cache" ? "cache" : undefined, !!am.fuzzy);
+        }
+      } catch {}
     }
   }
 

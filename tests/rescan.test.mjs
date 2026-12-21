@@ -38,11 +38,11 @@ const env = { SUPABASE_URL: "https://x.supabase.co", SUPABASE_SERVICE_KEY: "k", 
 const rep = await runRescan(env, { now: iso("2026-12-25T09:00:00Z") });
 const ins = calls.find((c) => c.insert)?.insert || [];
 const patch = calls.find((c) => c.patch)?.patch;
-ok(ins.map((d) => d.service).sort().join(",") === "apple_music,deezer", "Trägt nur fehlende, sichere Dienste ein: " + ins.map((d) => d.service));
+ok(ins.map((d) => d.service).sort().join(",") === "apple_music,deezer,itunes", "Trägt nur fehlende, sichere Dienste ein: " + ins.map((d) => d.service));
 ok(!ins.some((d) => d.service === "spotify" || d.service === "tidal"), "Vorhandene Einträge bleiben unberührt");
 ok(!ins.some((d) => d.service === "youtube_music"), "Namens-Treffer (YouTube) wird nicht automatisch eingetragen");
 ok(patch.scan_found.some((f) => f.service === "youtube_music" && f.fuzzy), "…sondern als Vorschlag in scan_found gemerkt");
 ok(patch.scan_attempts === 1 && patch.last_scan_at === "2026-12-25T09:00:00.000Z", "Scan-Status wird gespeichert");
 ok(diffH(patch.rescan_at, "2026-12-25T09:00:00Z") === 1, "Nächster Lauf am Release-Tag in einer Stunde (YouTube Music fehlt noch)");
 ok(patch.scan_missing.join(",") === "youtube_music", "Offen: " + patch.scan_missing);
-ok(rep[0].found.length === 2, "Bericht: 2 neu gefunden");
+ok(rep[0].found.length === 3, "Bericht: 3 neu gefunden");
