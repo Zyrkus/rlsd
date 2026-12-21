@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "wrangler pages dev public",
     "link": "node --env-file=.env scripts/new-link.mjs",
-    "test": "node tests/scan.test.mjs && node tests/users.test.mjs"
+    "test": "node tests/scan.test.mjs && node tests/rescan.test.mjs && node tests/users.test.mjs"
   },
   "devDependencies": {
     "wrangler": "^4"

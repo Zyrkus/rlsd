@@ -1,4 +1,4 @@
--- 003: Datenmodell für den Linkfire-Funktionsumfang.
+-- 003: Datenmodell für den erweiterten Funktionsumfang.
 -- Sofort genutzt: Tags, Fallback-URL, Social Cards, Einstellungen, Designs (theme).
 -- Vorbereitet (Tabellen stehen, Oberfläche folgt): Shows, Kanäle, Dienst-Standards pro Workspace,
 -- bedingte Weiterleitungen, Pixel/Integrationen, Bio-Blöcke, Fans (E-Mail), Pre-Saves, Nutzer & Rollen.

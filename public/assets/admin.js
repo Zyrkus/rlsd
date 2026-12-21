@@ -649,7 +649,7 @@
       if (!v) { sourceIn.focus(); return; }
       lastScanned = v;
       scanBtn.disabled = true; scanBtn.classList.add("loading"); scanBtn.textContent = "Suche …";
-      scanResult.innerHTML = ""; scanResult.appendChild(h("p", { class: "muted small scanning", text: "Suche auf Spotify, Deezer, Apple Music" + (ME.scanner && ME.scanner.tidal ? ", TIDAL" : "") + (ME.scanner && ME.scanner.musicfetch ? " und 30+ weiteren Diensten" : "") + " …" }));
+      scanResult.innerHTML = ""; scanResult.appendChild(h("p", { class: "muted small scanning", text: "Suche auf Spotify, Deezer, Apple Music" + (ME.scanner && ME.scanner.tidal ? ", TIDAL" : "") + (ME.scanner && ME.scanner.spotify ? ", Spotify-Suche" : "") + (ME.scanner && ME.scanner.youtube ? ", YouTube Music" : "") + " …" }));
       api("scan", { method: "POST", body: { source: v, artist: artistHint.value || state.artist } })
         .then(function (r) {
           if (r.title && !state.title) state.title = r.title;

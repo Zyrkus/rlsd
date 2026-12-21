@@ -21,9 +21,13 @@ globalThis.fetch = async (url, opts = {}) => {
   if (url.includes("itunes.apple.com")) return J({ resultCount: 0, results: [] });
   if (url.startsWith("https://auth.tidal.com")) return J({ access_token: "t", expires_in: 3600 });
   if (url.includes("openapi.tidal.com/v2/albums?filter[barcodeId]=882557257768")) return J({ data: [{ id: "479123456", type: "albums" }] });
-  if (url.startsWith("https://api.musicfetch.io/upc")) return J({ result: { name: "Courtyard", services: {
-    amazonMusic: { link: "https://music.amazon.de/albums/B0X" }, youtubeMusic: { link: "https://music.youtube.com/playlist?list=OLAK5uy_x" },
-    tidal: { link: "https://tidal.com/album/1" }, soundcloud: { link: "https://soundcloud.com/treegarten/sets/courtyard" } } } });
+  if (url.startsWith("https://accounts.spotify.com/api/token")) return J({ access_token: "s", expires_in: 3600 });
+  if (url.includes("api.spotify.com/v1/search?q=upc%3A882557257768")) return J({ albums: { items: [{ name: "Courtyard", external_urls: { spotify: "https://open.spotify.com/album/2s5tnB1CTIEu5xAuzwTUK7?si=x" } }] } });
+  if (url.includes("api.spotify.com/v1/search")) return J({ albums: { items: [] }, tracks: { items: [] } });
+  if (url.includes("googleapis.com/youtube/v3/search") && url.includes("type=playlist")) return J({ items: [
+    { id: { playlistId: "PLxxx" }, snippet: { title: "Courtyard", channelTitle: "Treegarten - Topic" } },
+    { id: { playlistId: "OLAK5uy_abc" }, snippet: { title: "Courtyard", channelTitle: "Treegarten - Topic" } }] });
+  if (url.includes("googleapis.com/youtube/v3/search")) return J({ items: [] });
   return new Response("not found", { status: 404 });
 };
 const ok = (c, m) => { console.log((c ? "✓ " : "✗ ") + m); if (!c) process.exitCode = 1; };
@@ -70,8 +74,26 @@ ok(svcs(r) === "apple_music,deezer" && r.artist === "Treegarten", "Deezer-Link �
 r = await scan(detectInput("Treegarten - Courtyard"));
 ok(svcs(r).includes("deezer") && svcs(r).includes("apple_music"), "„Treegarten - Courtyard“ → " + svcs(r));
 
-// Mit TIDAL- und Musicfetch-Schlüssel
-r = await scan(detectInput("https://open.spotify.com/album/2s5tnB1CTIEu5xAuzwTUK7"), { env: { TIDAL_CLIENT_ID: "a", TIDAL_CLIENT_SECRET: "b", MUSICFETCH_TOKEN: "m" } });
-ok(svcs(r) === "spotify,apple_music,youtube_music,deezer,amazon_music,tidal,soundcloud", "mit Schlüsseln alle 7 Hauptdienste: " + svcs(r));
-ok(r.destinations.find((d) => d.service === "tidal").url === "https://tidal.com/album/479123456", "TIDAL über eigenen Schlüssel hat Vorrang");
-ok(r.missing.length === 0 && r.sources.join(",") === "Spotify,Deezer,Apple Music,TIDAL,Musicfetch", "Quellen: " + r.sources);
+// Mit kostenlosen Schlüsseln (TIDAL, Spotify, YouTube)
+const KEYS = { TIDAL_CLIENT_ID: "a", TIDAL_CLIENT_SECRET: "b", SPOTIFY_CLIENT_ID: "c", SPOTIFY_CLIENT_SECRET: "d", YOUTUBE_API_KEY: "k" };
+r = await scan(detectInput("882557257768"), { env: KEYS });
+ok(svcs(r) === "spotify,apple_music,youtube_music,deezer,tidal", "UPC mit Schlüsseln: " + svcs(r));
+ok(r.destinations.find((d) => d.service === "spotify").url === "https://open.spotify.com/album/2s5tnB1CTIEu5xAuzwTUK7", "Spotify per UPC, ohne ?si");
+ok(r.destinations.find((d) => d.service === "spotify").fuzzy === undefined, "Spotify per UPC ist sicher (nicht fuzzy)");
+ok(r.destinations.find((d) => d.service === "youtube_music").url === "https://music.youtube.com/playlist?list=OLAK5uy_abc", "YouTube Music: nur OLAK5uy-Album-Playlist");
+ok(r.destinations.find((d) => d.service === "youtube_music").fuzzy === true && r.notes.some((n) => /prüfen: youtube_music/.test(n)), "YouTube Music als fuzzy markiert + Hinweis");
+ok(r.destinations.find((d) => d.service === "tidal").url === "https://tidal.com/album/479123456", "TIDAL über eigenen Schlüssel");
+ok(r.missing.map((m) => m.service).join(",") === "amazon_music,soundcloud", "Nur Amazon + SoundCloud mit Such-Link: " + r.missing.map((m) => m.service));
+
+// Ohne Spotify-Schlüssel und Startlink ≠ Spotify: Hinweis
+r = await scan(detectInput("882557257768"));
+ok(!svcs(r).includes("spotify") && r.notes.some((n) => /Spotify-Schlüssel fehlt/.test(n)), "Hinweis, wenn Spotify nicht gefunden werden kann");
+
+// Cache: sichere Treffer werden gemerkt, fuzzy nicht; beim nächsten Scan kommen sie ohne Anfrage
+const store = {};
+const cache = { get: async (u) => store[u] || null, set: async (u, v) => { store[u] = { ...(store[u] || {}), ...v }; } };
+await scan(detectInput("882557257768"), { env: KEYS, cache });
+ok(store["882557257768"]?.spotify && store["882557257768"]?.deezer && !store["882557257768"]?.youtube_music, "Cache: sichere Treffer ja, YouTube (fuzzy) nein: " + Object.keys(store["882557257768"] || {}));
+calls = [];
+r = await scan(detectInput("882557257768"), { env: KEYS, cache });
+ok(r.sources.includes("Cache") && !calls.some((c) => c.includes("api.spotify.com/v1/search") || c.includes("itunes.apple.com/lookup")), "Zweiter Scan: Spotify/Apple kommen aus dem Cache, keine Anfrage");

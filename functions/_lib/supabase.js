@@ -32,6 +32,8 @@ export const select = (env, table, query) => call(env, "GET", `${table}?${query}
 export const insert = (env, table, rows) => call(env, "POST", table, { body: rows, prefer: "return=minimal" });
 export const insertReturning = (env, table, rows) =>
   call(env, "POST", table, { body: rows, prefer: "return=representation" });
+export const upsert = (env, table, rows, onConflict) =>
+  call(env, "POST", `${table}?on_conflict=${onConflict}`, { body: rows, prefer: "resolution=merge-duplicates,return=minimal" });
 export const update = (env, table, filter, patch) =>
   call(env, "PATCH", `${table}?${filter}`, { body: patch, prefer: "return=representation" });
 export const remove = (env, table, filter) => call(env, "DELETE", `${table}?${filter}`, { prefer: "return=minimal" });

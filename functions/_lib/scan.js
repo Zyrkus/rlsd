@@ -2,11 +2,15 @@
 //
 // Eingabe: beliebiger Dienst-Link (Spotify, Apple Music, Deezer, TIDAL, YouTube …), UPC, ISRC oder "Artist - Titel".
 //
+// Alles läuft ohne laufende Kosten. Leitschlüssel ist der UPC (Release) – ISRC nur für einzelne Songs.
+//
 // Quellen
 //   ohne Schlüssel (immer aktiv):  Spotify-Seite/oEmbed, Deezer-API, iTunes-Lookup (Apple Music)
 //   mit kostenlosem Schlüssel:     TIDAL (TIDAL_CLIENT_ID / TIDAL_CLIENT_SECRET)
-//   mit bezahltem Schlüssel:       Musicfetch (MUSICFETCH_TOKEN) – füllt Amazon Music, YouTube Music, SoundCloud,
-//                                  Beatport, Pandora, Audiomack, Bandcamp u. v. m. auf
+//                                  Spotify-Suche per UPC/ISRC (SPOTIFY_CLIENT_ID / SPOTIFY_CLIENT_SECRET)
+//                                  YouTube Music über die YouTube Data API (YOUTUBE_API_KEY, ca. 100 Suchen pro Tag)
+// Treffer aus reiner Namenssuche sind mit fuzzy: true markiert und sollten im Editor kurz geprüft werden.
+// Optionaler Cache (opts.cache) merkt sich gefundene Links je UPC und spart Anfragen bei erneuten Scans.
 // Was nicht gefunden wird, kommt mit einem fertigen Such-Link zurück (ein Klick, Link kopieren, einfügen).
 
 const TIMEOUT = 7000;
@@ -156,6 +160,13 @@ const SEARCH = {
   beatport: (q) => `https://www.beatport.com/search?q=${encodeURIComponent(q)}`,
   bandcamp: (q) => `https://bandcamp.com/search?q=${encodeURIComponent(q)}`,
 };
+// Dienste, die der Scanner mit den gesetzten Schlüsseln selbst finden kann (für "fertig gescannt")
+export const autoServices = (env = {}) => [
+  "deezer", "apple_music",
+  ...(env.TIDAL_CLIENT_ID && env.TIDAL_CLIENT_SECRET ? ["tidal"] : []),
+  ...(env.SPOTIFY_CLIENT_ID && env.SPOTIFY_CLIENT_SECRET ? ["spotify"] : []),
+  ...(env.YOUTUBE_API_KEY ? ["youtube_music"] : []),
+];
 export const CORE_SERVICES = ["spotify", "apple_music", "youtube_music", "deezer", "amazon_music", "tidal", "soundcloud"];
 
 // ---------- Optionale Quellen ----------
@@ -180,31 +191,87 @@ async function tidal(env, path) {
   });
 }
 
-// Musicfetch-Dienstnamen → unsere Schlüssel
-const MF_MAP = {
-  spotify: "spotify", appleMusic: "apple_music", youtubeMusic: "youtube_music", youtube: "youtube", deezer: "deezer",
-  amazonMusic: "amazon_music", tidal: "tidal", soundcloud: "soundcloud", beatport: "beatport", traxsource: "traxsource",
-  bandcamp: "bandcamp", pandora: "pandora", audiomack: "audiomack", napster: "napster", shazam: "shazam",
-};
-async function musicfetch(env, { upc, isrc, url }) {
-  if (!env?.MUSICFETCH_TOKEN) return null;
-  const services = Object.keys(MF_MAP).join(",");
-  const q = upc ? `upc?upc=${upc}` : isrc ? `isrc?isrc=${isrc}` : url ? `url?url=${encodeURIComponent(url)}` : null;
-  if (!q) return null;
-  const r = await getJson(`https://api.musicfetch.io/${q}&services=${services}&country=DE`, { headers: { "x-token": env.MUSICFETCH_TOKEN } });
-  return r?.result || null;
+// Spotify: Suche per UPC/ISRC (Client-Credentials, kein Nutzerlogin nötig)
+let spotifyToken = null;
+async function spotifyApi(env, path) {
+  if (!env?.SPOTIFY_CLIENT_ID || !env?.SPOTIFY_CLIENT_SECRET) return null;
+  if (!spotifyToken || spotifyToken.exp < Date.now() + 60000) {
+    const res = await request("https://accounts.spotify.com/api/token", {
+      method: "POST",
+      headers: {
+        Authorization: "Basic " + btoa(`${env.SPOTIFY_CLIENT_ID}:${env.SPOTIFY_CLIENT_SECRET}`),
+        "Content-Type": "application/x-www-form-urlencoded",
+      },
+      body: "grant_type=client_credentials",
+    });
+    const t = await res?.json().catch(() => null);
+    if (!t?.access_token) return null;
+    spotifyToken = { value: t.access_token, exp: Date.now() + (t.expires_in || 3600) * 1000 };
+  }
+  return getJson(`https://api.spotify.com/v1/${path}`, { headers: { Authorization: `Bearer ${spotifyToken.value}` } });
+}
+const cleanSpotifyUrl = (u) => String(u || "").split("?")[0];
+
+// Gibt { url, fuzzy } zurück. Codes zuerst (sicher), dann Namensabgleich (fuzzy).
+async function findSpotify(env, { upc, isrc, artist, title, isRelease }) {
+  if (upc) {
+    const r = await spotifyApi(env, `search?q=${encodeURIComponent("upc:" + upc)}&type=album&limit=1`);
+    const url = r?.albums?.items?.[0]?.external_urls?.spotify;
+    if (url) return { url: cleanSpotifyUrl(url), fuzzy: false };
+  }
+  if (isrc && !isRelease) {
+    const r = await spotifyApi(env, `search?q=${encodeURIComponent("isrc:" + isrc)}&type=track&limit=1`);
+    const url = r?.tracks?.items?.[0]?.external_urls?.spotify;
+    if (url) return { url: cleanSpotifyUrl(url), fuzzy: false };
+  }
+  if (artist && title) {
+    const type = isRelease ? "album" : "track";
+    const r = await spotifyApi(env, `search?q=${encodeURIComponent(`${firstArtist(artist)} ${title}`)}&type=${type}&limit=10`);
+    const hit = r?.[type + "s"]?.items?.find(
+      (x) => norm(x?.name) === norm(title) && (x.artists || []).some((a) => norm(a.name) === norm(firstArtist(artist)))
+    );
+    if (hit?.external_urls?.spotify) return { url: cleanSpotifyUrl(hit.external_urls.spotify), fuzzy: true };
+  }
+  return null;
+}
+
+// YouTube Music: es gibt keine eigene API. Alben liegen als "OLAK5uy_…"-Playlists vom Kanal "Artist - Topic",
+// Songs als Videos desselben Kanals. Ein Treffer ist immer ein Namensabgleich (fuzzy).
+// Kosten: 100 Kontingent-Einheiten je Suche, kostenlos sind ca. 10.000 pro Tag.
+async function findYoutubeMusic(env, { artist, title, isRelease }) {
+  if (!env?.YOUTUBE_API_KEY || !artist || !title) return null;
+  const q = encodeURIComponent(`${firstArtist(artist)} ${title}`);
+  const base = `https://www.googleapis.com/youtube/v3/search?part=snippet&maxResults=10&q=${q}&key=${encodeURIComponent(env.YOUTUBE_API_KEY)}`;
+  const wantArtist = norm(firstArtist(artist));
+  const artistOk = (ch) => norm(String(ch || "").replace(/ - Topic$/i, "")).includes(wantArtist);
+  if (isRelease) {
+    const r = await getJson(`${base}&type=playlist`);
+    const hit = r?.items?.find(
+      (x) => /^OLAK5uy_/.test(x.id?.playlistId || "") && norm(x.snippet?.title) === norm(title) && artistOk(x.snippet?.channelTitle)
+    );
+    if (hit) return { url: `https://music.youtube.com/playlist?list=${hit.id.playlistId}`, fuzzy: true };
+  } else {
+    const r = await getJson(`${base}&type=video&videoCategoryId=10`);
+    const hit = r?.items?.find(
+      (x) => / - Topic$/i.test(x.snippet?.channelTitle || "") && norm(x.snippet?.title) === norm(title) && artistOk(x.snippet?.channelTitle)
+    );
+    if (hit) return { url: `https://music.youtube.com/watch?v=${hit.id.videoId}`, fuzzy: true };
+  }
+  return null;
 }
 
 // ---------- Hauptfunktion ----------
-export async function scan(input, { env = {}, country = "de", artistHint = null } = {}) {
+export async function scan(input, { env = {}, country = "de", artistHint = null, cache = null } = {}) {
   for (const k of Object.keys(lastError)) delete lastError[k];
   const out = {
     title: null, artist: artistHint || null, cover: null, upc: null, isrc: null, kind: null, releaseDate: null, label: null,
     destinations: [], missing: [], notes: [], sources: [],
   };
-  const add = (service, url, note) => {
-    if (url && !out.destinations.some((d) => d.service === service)) out.destinations.push({ service, url, source: "scan", note });
+  const add = (service, url, note, fuzzy = false) => {
+    if (url && !out.destinations.some((d) => d.service === service))
+      out.destinations.push({ service, url, source: "scan", note, ...(fuzzy ? { fuzzy: true } : {}) });
   };
+  const has = (service) => out.destinations.some((d) => d.service === service);
   const used = (s) => !out.sources.includes(s) && out.sources.push(s);
 
   // 1) Ausgangspunkt auswerten
@@ -312,8 +379,17 @@ export async function scan(input, { env = {}, country = "de", artistHint = null 
     }
   }
 
+  // 2b) Cache: bereits gefundene Links zu diesem UPC (spart Anfragen, auch bei wiederholten Scans)
+  if (cache && out.upc) {
+    const cached = await cache.get(out.upc).catch(() => null);
+    if (cached) {
+      used("Cache");
+      for (const [svc, url] of Object.entries(cached)) add(svc, url, "cache");
+    }
+  }
+
   // 3) Apple Music: UPC-Lookup, sonst Suche
-  if (!out.destinations.some((d) => d.service === "apple_music")) {
+  if (!has("apple_music")) {
     let apple = null;
     if (out.upc) {
       for (const c of [...new Set([country, "us"])]) {
@@ -342,7 +418,7 @@ export async function scan(input, { env = {}, country = "de", artistHint = null 
   }
 
   // 4) TIDAL (mit kostenlosem Schlüssel)
-  if (!out.destinations.some((d) => d.service === "tidal") && (out.upc || out.isrc)) {
+  if (!has("tidal") && (out.upc || out.isrc)) {
     const t = out.upc
       ? await tidal(env, `albums?filter[barcodeId]=${out.upc}&countryCode=${country.toUpperCase()}`)
       : await tidal(env, `tracks?filter[isrc]=${out.isrc}&countryCode=${country.toUpperCase()}`);
@@ -353,15 +429,38 @@ export async function scan(input, { env = {}, country = "de", artistHint = null 
     }
   }
 
-  // 5) Musicfetch (bezahlt): füllt alle übrigen Dienste auf
-  const mf = await musicfetch(env, { upc: out.upc, isrc: out.upc ? null : out.isrc, url: out.upc || out.isrc ? null : input.value });
-  if (mf?.services) {
-    used("Musicfetch");
-    for (const [k, v] of Object.entries(mf.services)) if (MF_MAP[k] && v?.link) add(MF_MAP[k], v.link);
-    out.title ||= mf.name || null;
+  // 5) Spotify (kostenloser Schlüssel): UPC/ISRC, sonst Namensabgleich
+  if (!has("spotify")) {
+    const sp = await findSpotify(env, { upc: out.upc, isrc: out.isrc, artist: out.artist, title: out.title, isRelease });
+    if (sp) {
+      used("Spotify");
+      add("spotify", sp.url, undefined, sp.fuzzy);
+    } else if (!env?.SPOTIFY_CLIENT_ID && input.kind !== "spotify") {
+      out.notes.push("Spotify wird nur gefunden, wenn der Startlink von Spotify kommt (Spotify-Schlüssel fehlt).");
+    }
   }
 
-  // 6) Was fehlt: fertige Such-Links
+  // 6) YouTube Music (kostenloser Schlüssel, nur wenn noch nichts da ist – spart Tageskontingent)
+  if (!has("youtube_music")) {
+    const yt = await findYoutubeMusic(env, { artist: out.artist, title: out.title, isRelease });
+    if (yt) {
+      used("YouTube Music");
+      add("youtube_music", yt.url, undefined, yt.fuzzy);
+    } else if (lastError["www.googleapis.com"]) {
+      out.notes.push(`YouTube Music: Suche nicht erreichbar (${lastError["www.googleapis.com"]})`);
+    }
+  }
+
+  const guessed = out.destinations.filter((d) => d.fuzzy).map((d) => d.service);
+  if (guessed.length) out.notes.push("Über den Namen gefunden, bitte kurz prüfen: " + guessed.join(", ") + ".");
+
+  // Fund merken: nur sichere Treffer (per Code) wandern in den Cache
+  if (cache && out.upc) {
+    const safe = Object.fromEntries(out.destinations.filter((d) => !d.fuzzy && d.note !== "cache").map((d) => [d.service, d.url]));
+    if (Object.keys(safe).length) await cache.set(out.upc, safe).catch(() => null);
+  }
+
+  // 7) Was fehlt: fertige Such-Links
   const q = [firstArtist(out.artist), out.title].filter(Boolean).join(" ");
   if (q) {
     for (const svc of CORE_SERVICES) {
