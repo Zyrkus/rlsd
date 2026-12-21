@@ -147,3 +147,11 @@ footer .owner{font-weight:600}
 .backdrop-img{opacity:.18;filter:blur(90px) saturate(1)}
 .cover-fallback,.rel-ph{background:#e4e4e4}
 .rel img{height:auto}
+
+/* Eigenes Hintergrundbild */
+.backdrop-photo{position:absolute;inset:0;background-size:cover;background-position:center}
+.backdrop.has-photo::after{content:"";position:absolute;inset:0;background:transparent}
+.scheme-dark .backdrop.has-photo.dim-1::after{background:rgba(8,8,14,.35)}
+.scheme-dark .backdrop.has-photo.dim-2::after{background:rgba(8,8,14,.65)}
+.scheme-light .backdrop.has-photo.dim-1::after{background:rgba(255,255,255,.3)}
+.scheme-light .backdrop.has-photo.dim-2::after{background:rgba(255,255,255,.6)}

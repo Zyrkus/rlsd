@@ -119,6 +119,7 @@ export async function onRequestGet(context) {
   // Cover nur über die eigene Domain laden (keine IP-Übertragung an Musikdienste beim Seitenaufruf)
   link.cover_original = link.cover_url;
   link.cover_url = await proxied(env, link.cover_url);
+  if (link.theme?.bg_image) link.theme = { ...link.theme, bg_image: await proxied(env, link.theme.bg_image) };
   releases = await Promise.all(releases.map(async (r) => ({ ...r, cover_url: await proxied(env, r.cover_url) })));
   const html = renderLanding({
     link,

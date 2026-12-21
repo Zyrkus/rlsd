@@ -837,6 +837,7 @@
       cover_url: data.cover_url || "", release_date: data.release_date || "", upc: data.upc || "", isrc: data.isrc || "",
       slug: data.slug || "", accent: (data.theme && data.theme.accent) || "#5B5BF7",
       style: (data.theme && data.theme.style) || "cards", scheme: (data.theme && data.theme.scheme) || "light",
+      bg_image: (data.theme && data.theme.bg_image) || "", bg_dim: data.theme && typeof data.theme.bg_dim === "number" ? data.theme.bg_dim : 1,
       tags: (data.tags || []).join(", "), fallback_url: data.fallback_url || "",
       og_title: data.og_title || "", og_description: data.og_description || "", og_image: data.og_image || "",
       redirect_returning: !!(data.settings && data.settings.redirect_returning),
@@ -1049,7 +1050,7 @@
     var coverFile = h("input", { type: "file", accept: "image/jpeg,image/png,image/webp", class: "sr", tabindex: "-1" });
     var coverUpBtn = h("button", { class: "btn small", type: "button", text: "Bild hochladen" });
     // Gemeinsamer Upload: square = Quadrat zuschneiden (Cover), sonst Seitenverhältnis behalten (Social Card)
-    function uploadImage(file, btn, idle, square, done) {
+    function uploadImage(file, btn, idle, square, done, maxSide) {
       if (!file) return;
       if (!/^image\/(jpeg|png|webp)$/.test(file.type)) { toast("Bitte JPEG, PNG oder WebP wählen", "err"); return; }
       function reset() { btn.disabled = false; btn.textContent = idle; }
@@ -1059,7 +1060,7 @@
         URL.revokeObjectURL(objUrl);
         var sw = img.width, sh = img.height, sx = 0, sy = 0;
         if (square) { var side = Math.min(sw, sh); sx = (sw - side) / 2; sy = (sh - side) / 2; sw = sh = side; }
-        var k = Math.min(1, 1200 / Math.max(sw, sh));
+        var k = Math.min(1, (maxSide || 1200) / Math.max(sw, sh));
         var cv = document.createElement("canvas"); cv.width = Math.round(sw * k); cv.height = Math.round(sh * k);
         cv.getContext("2d").drawImage(img, sx, sy, sw, sh, 0, 0, cv.width, cv.height);
         cv.toBlob(function (blob) {
@@ -1242,6 +1243,29 @@
       } });
     }));
 
+    // Hintergrundbild: eigenes Foto statt unscharfem Cover; Überlagerung hält die Buttons lesbar
+    var bgFile = h("input", { type: "file", accept: "image/jpeg,image/png,image/webp", class: "sr", tabindex: "-1" });
+    var bgUpBtn = h("button", { class: "btn small", type: "button", text: "Hintergrundbild hochladen" });
+    var bgThumb = h("div", { class: "bg-thumb" });
+    var bgRemoveBtn = h("button", { class: "linklike", type: "button", text: "Entfernen", onclick: function () { state.bg_image = ""; bgShow(); dirty = true; refresh(); } });
+    var bgDimSeg = h("div", { class: "segmented" }, [[0, "Keine"], [1, "Leicht"], [2, "Stark"]].map(function (o) {
+      return h("button", { type: "button", "data-dim": o[0], class: o[0] === state.bg_dim ? "on" : "", text: o[1], onclick: function () { state.bg_dim = o[0]; dirty = true; bgShow(); refresh(); } });
+    }));
+    var bgDimField = h("div", { class: "field" }, h("label", { text: "Überlagerung" }), bgDimSeg, h("p", { class: "hint-text", text: "Hell bzw. dunkel je nach Farbschema – macht Text und Buttons besser lesbar." }));
+    function bgShow() {
+      bgRemoveBtn.style.display = state.bg_image ? "" : "none";
+      bgDimField.style.display = state.bg_image ? "" : "none";
+      bgThumb.style.display = state.bg_image ? "" : "none";
+      bgThumb.style.backgroundImage = /^https:\/\//.test(state.bg_image) ? "url(\"" + state.bg_image.replace(/["\\]/g, "") + "\")" : "";
+      bgDimSeg.querySelectorAll("button").forEach(function (b) { b.classList.toggle("on", Number(b.getAttribute("data-dim")) === state.bg_dim); });
+    }
+    bgShow();
+    bgUpBtn.addEventListener("click", function () { bgFile.click(); });
+    bgFile.addEventListener("change", function () { uploadImage(bgFile.files[0], bgUpBtn, "Hintergrundbild hochladen", false, function (url) { state.bg_image = url; bgShow(); bgFile.value = ""; }, 1600); });
+    var bgField = h("div", { class: "field" }, h("label", { text: "Hintergrundbild" }),
+      h("p", { class: "hint-text", text: "Optional. Ohne Bild wird das Cover unscharf als Hintergrund genutzt." }),
+      h("div", { class: "cover-actions" }, bgThumb, bgUpBtn, bgRemoveBtn, bgFile));
+
     var anyLink = h("input", { class: "big-input sm", placeholder: "+ Link hinzufügen (Instagram, Tickets, Bandcamp, Shop …)" });
     anyLink.addEventListener("input", function () {
       var u = anyLink.value.trim();
@@ -1345,7 +1369,7 @@
       var body = {
         workspace_id: ws.id, slug: state.slug, type: state.type, status: state.status, title: state.title, artist: state.artist,
         cover_url: state.cover_url, release_date: state.release_date, upc: state.upc, isrc: state.isrc,
-        theme: { accent: state.accent, style: state.style, scheme: state.scheme },
+        theme: { accent: state.accent, style: state.style, scheme: state.scheme, bg_image: state.bg_image, bg_dim: state.bg_dim },
         tags: state.tags, fallback_url: state.fallback_url, og_title: state.og_title, og_description: state.og_description,
         og_image: state.og_image,
         settings: { redirect_returning: state.redirect_returning, show_releases: state.show_releases, description: state.description },
@@ -1456,7 +1480,8 @@
           h("section", { class: "panel" },
             h("h2", null, h("span", { class: "step", text: "5" }), "Design"),
             field("Button-Design", styleGrid),
-            h("div", { class: "grid2" }, field("Farbschema", schemeSeg), field("Akzentfarbe", swatches))),
+            h("div", { class: "grid2" }, field("Farbschema", schemeSeg), field("Akzentfarbe", swatches)),
+            bgField, bgDimField),
           h("section", { class: "panel panel-fold" },
             h("details", { open: !!(state.og_title || state.og_description || state.og_image) },
               h("summary", null, h("h2", null, h("span", { class: "step", text: "6" }), "Social Card"), h("span", { class: "muted small", text: "Vorschau beim Teilen in WhatsApp, Instagram …" })),
@@ -1518,7 +1543,7 @@
     return '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
       '<link rel="stylesheet" href="/assets/styles.css"><style>:root{--accent:' + esc(s.accent) + '}body{padding:18px 12px}.card{animation:none}</style></head>' +
       '<body class="style-' + esc(s.style) + ' scheme-' + esc(s.scheme) + ' type-' + esc(s.type) + '">' +
-      '<div class="backdrop">' + (s.cover_url ? '<div class="backdrop-img" style="background-image:url(\'' + esc(s.cover_url) + '\')"></div>' : "") + "</div>" +
+      '<div class="backdrop' + (s.bg_image ? ' has-photo dim-' + s.bg_dim : '') + '">' + (s.bg_image ? '<div class="backdrop-photo" style="background-image:url(\'' + esc(s.bg_image) + '\')"></div>' : '') + (s.cover_url && !s.bg_image ? '<div class="backdrop-img" style="background-image:url(\'' + esc(s.cover_url) + '\')"></div>' : "") + "</div>" +
       '<main class="card">' + head +
       (showHtml ? '<p class="choose">Tourdaten</p><div class="shows">' + showHtml + "</div>" : "") +
       (rows ? (isBio ? "" : '<p class="choose">' + (s.type === "prerelease" ? "Folge vorab auf" : s.type === "tour" ? "Weitere Links" : "Wähle deinen Dienst") + "</p>") +

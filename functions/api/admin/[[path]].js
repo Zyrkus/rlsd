@@ -505,6 +505,8 @@ function validateLink(body) {
   const accent = /^#[0-9a-fA-F]{6}$/.test(body.theme?.accent || "") ? body.theme.accent : null;
   const style = ["cards", "brand", "minimal", "outline"].includes(body.theme?.style) ? body.theme.style : "cards";
   const scheme = body.theme?.scheme === "dark" ? "dark" : "light";
+  const bgImage = /^https:\/\/\S+$/.test(body.theme?.bg_image || "") ? clean(body.theme.bg_image, 500) : null;
+  const bgDim = [0, 1, 2].includes(Number(body.theme?.bg_dim)) ? Number(body.theme.bg_dim) : 1;
   if (body.fallback_url && !/^https:\/\/\S+$/.test(body.fallback_url)) errors.push(["fallback_url", "Fallback-URL muss mit https:// beginnen."]);
   if (body.og_image && !/^https:\/\/\S+$/.test(body.og_image)) errors.push(["og_image", "Social-Bild muss mit https:// beginnen."]);
   const tags = [...new Set((Array.isArray(body.tags) ? body.tags : String(body.tags || "").split(","))
@@ -562,7 +564,7 @@ function validateLink(body) {
     release_date: /^\d{4}-\d{2}-\d{2}$/.test(body.release_date || "") ? body.release_date : null,
     upc: clean(body.upc, 20),
     isrc: clean(body.isrc, 20),
-    theme: { ...(accent ? { accent } : {}), style, scheme },
+    theme: { ...(accent ? { accent } : {}), style, scheme, ...(bgImage ? { bg_image: bgImage, bg_dim: bgDim } : {}) },
     tags,
     fallback_url: clean(body.fallback_url, 500),
     og_title: clean(body.og_title, 120),

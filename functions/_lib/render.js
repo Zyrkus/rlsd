@@ -30,6 +30,8 @@ export function renderLanding({ link, country, brand, pixelId, query, channel = 
   const style = STYLES.includes(link.theme?.style) ? link.theme.style : "cards";
   const scheme = link.theme?.scheme === "dark" ? "dark" : "light";
   const isBio = link.type === "bio";
+  const bgImage = /^(\/img\/|https:\/\/)/.test(link.theme?.bg_image || "") ? esc(link.theme.bg_image) : "";
+  const bgDim = [0, 1, 2].includes(link.theme?.bg_dim) ? link.theme.bg_dim : 1;
 
   const isPrerelease =
     link.type === "prerelease" && link.release_date && new Date(link.release_date + "T00:00:00") > new Date();
@@ -150,7 +152,7 @@ ${link.og_image || link.cover_original ? `<meta property="og:image" content="${e
 <style>:root{--accent:${accent}}</style>
 </head>
 <body class="style-${style} scheme-${scheme} type-${esc(link.type)}" data-pixel="${esc(pixelId || "")}" data-link="${esc(link.id)}">
-<div class="backdrop" aria-hidden="true">${cover ? `<div class="backdrop-img" style="background-image:url('${cover}')"></div>` : ""}</div>
+<div class="backdrop${bgImage ? " has-photo dim-" + bgDim : ""}" aria-hidden="true">${bgImage ? `<div class="backdrop-photo" style="background-image:url('${bgImage}')"></div>` : ""}${cover && !bgImage ? `<div class="backdrop-img" style="background-image:url('${cover}')"></div>` : ""}</div>
 <main class="card">
   ${head}
   ${shows.length ? `<p class="choose">Tourdaten</p><div class="shows">${showRows}</div>` : link.type === "tour" ? `<p class="sub">Neue Termine folgen bald.</p>` : ""}
