@@ -1048,28 +1048,33 @@
     // Manueller Upload: Quadrat zuschneiden, auf max. 1200 px verkleinern, als JPEG speichern
     var coverFile = h("input", { type: "file", accept: "image/jpeg,image/png,image/webp", class: "sr", tabindex: "-1" });
     var coverUpBtn = h("button", { class: "btn small", type: "button", text: "Bild hochladen" });
-    function uploadCoverFile(file) {
+    // Gemeinsamer Upload: square = Quadrat zuschneiden (Cover), sonst Seitenverhältnis behalten (Social Card)
+    function uploadImage(file, btn, idle, square, done) {
       if (!file) return;
       if (!/^image\/(jpeg|png|webp)$/.test(file.type)) { toast("Bitte JPEG, PNG oder WebP wählen", "err"); return; }
-      coverUpBtn.disabled = true; coverUpBtn.textContent = "Lade hoch …";
+      function reset() { btn.disabled = false; btn.textContent = idle; }
+      btn.disabled = true; btn.textContent = "Lade hoch …";
       var img = new Image(), objUrl = URL.createObjectURL(file);
       img.onload = function () {
         URL.revokeObjectURL(objUrl);
-        var side = Math.min(img.width, img.height), out = Math.min(1200, side);
-        var cv = document.createElement("canvas"); cv.width = cv.height = out;
-        cv.getContext("2d").drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, out, out);
+        var sw = img.width, sh = img.height, sx = 0, sy = 0;
+        if (square) { var side = Math.min(sw, sh); sx = (sw - side) / 2; sy = (sh - side) / 2; sw = sh = side; }
+        var k = Math.min(1, 1200 / Math.max(sw, sh));
+        var cv = document.createElement("canvas"); cv.width = Math.round(sw * k); cv.height = Math.round(sh * k);
+        cv.getContext("2d").drawImage(img, sx, sy, sw, sh, 0, 0, cv.width, cv.height);
         cv.toBlob(function (blob) {
-          if (!blob) { coverUpBtn.disabled = false; coverUpBtn.textContent = "Bild hochladen"; toast("Bild konnte nicht gelesen werden", "err"); return; }
+          if (!blob) { reset(); toast("Bild konnte nicht gelesen werden", "err"); return; }
           fetch("/api/admin/cover", { method: "POST", headers: { "Content-Type": "image/jpeg" }, body: blob, credentials: "same-origin" })
             .then(function (res) { return res.json().catch(function () { return {}; }).then(function (d) { if (!res.ok) throw new Error(d.error || "Upload fehlgeschlagen"); return d; }); })
-            .then(function (d) { state.cover_url = d.url; coverIn.value = d.url; setThumb(); dirty = true; refresh(); toast("Cover hochgeladen"); })
+            .then(function (d) { done(d.url); dirty = true; refresh(); toast("Bild hochgeladen"); })
             .catch(onError)
-            .then(function () { coverUpBtn.disabled = false; coverUpBtn.textContent = "Bild hochladen"; coverFile.value = ""; });
+            .then(reset);
         }, "image/jpeg", 0.9);
       };
-      img.onerror = function () { URL.revokeObjectURL(objUrl); coverUpBtn.disabled = false; coverUpBtn.textContent = "Bild hochladen"; toast("Bild konnte nicht gelesen werden", "err"); };
+      img.onerror = function () { URL.revokeObjectURL(objUrl); reset(); toast("Bild konnte nicht gelesen werden", "err"); };
       img.src = objUrl;
     }
+    function uploadCoverFile(file) { uploadImage(file, coverUpBtn, "Bild hochladen", true, function (url) { state.cover_url = url; coverIn.value = url; setThumb(); }); }
     coverUpBtn.addEventListener("click", function () { coverFile.click(); });
     coverFile.addEventListener("change", function () { uploadCoverFile(coverFile.files[0]); });
     coverThumb.addEventListener("dragover", function (e) { e.preventDefault(); coverThumb.classList.add("drop"); });
@@ -1298,6 +1303,14 @@
     var ogTitleIn = bind(h("input", { maxlength: 120, placeholder: "Standard: Artist – Titel" }), "og_title");
     var ogDescIn = bind(h("input", { maxlength: 300, placeholder: "Standard: Jetzt hören auf Spotify, Apple Music …" }), "og_description");
     var ogImgIn = bind(h("input", { placeholder: "https://… (Standard: Cover)" }), "og_image");
+    var ogFile = h("input", { type: "file", accept: "image/jpeg,image/png,image/webp", class: "sr", tabindex: "-1" });
+    var ogUpBtn = h("button", { class: "btn small", type: "button", text: "Bild hochladen" });
+    var ogRemoveBtn = h("button", { class: "linklike", type: "button", text: "Entfernen", onclick: function () { state.og_image = ""; ogImgIn.value = ""; ogShow(); dirty = true; refresh(); } });
+    var ogThumb = h("div", { class: "cover-thumb og-thumb" });
+    function ogShow() { ogRemoveBtn.style.display = state.og_image ? "" : "none"; ogThumb.style.backgroundImage = /^https:\/\//.test(state.og_image) ? "url(\"" + state.og_image.replace(/["\\]/g, "") + "\")" : ""; }
+    ogShow();
+    ogUpBtn.addEventListener("click", function () { ogFile.click(); });
+    ogFile.addEventListener("change", function () { uploadImage(ogFile.files[0], ogUpBtn, "Bild hochladen", false, function (url) { state.og_image = url; ogImgIn.value = url; ogShow(); ogFile.value = ""; }); });
     var returning = h("input", { type: "checkbox", checked: state.redirect_returning });
     returning.addEventListener("change", function () { state.redirect_returning = returning.checked; dirty = true; });
 
@@ -1431,7 +1444,8 @@
             field("Fallback-URL", fallbackIn, "Ziel, wenn im Land des Besuchers kein Dienst eingetragen ist."),
             h("label", { class: "check" }, returning, h("span", { text: "Wiederkehrende Besucher direkt zu ihrem zuletzt gewählten Dienst weiterleiten" })),
             h("details", { class: "more" }, h("summary", { text: "Social Card (Vorschau in WhatsApp, Instagram, Facebook …)" }),
-              field("Titel", ogTitleIn), field("Beschreibung", ogDescIn), field("Bild-URL", ogImgIn))),
+              field("Titel", ogTitleIn), field("Beschreibung", ogDescIn), h("div", { class: "field" }, h("label", { text: "Social-Bild" }), h("p", { class: "hint-text", text: "Leer = das Cover wird verwendet. Am besten Querformat (z. B. 1200 × 630)." }),
+                h("div", { class: "cover-field" }, ogThumb, h("div", { class: "cover-actions" }, ogUpBtn, ogRemoveBtn, ogFile))))),
           h("div", { class: "actionbar" }, h("div", null, h("span", { class: "muted small", text: "Status" }), statusSeg), h("div", { class: "actionbar-right" }, del, saveBtn))),
         h("aside", { class: "editor-side" },
           h("div", { class: "phone-frame" }, frame),

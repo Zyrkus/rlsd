@@ -423,3 +423,4 @@ a.tab{text-decoration:none}
 .ws-row .count{font-size:.8rem;font-weight:700;color:var(--muted);background:#f4f4f4;padding:4px 10px;border-radius:99px}
 .code-box{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:14px;padding:10px 12px;background:#f6f6f6;border-radius:12px}
 .code-show{font-size:1.4rem;letter-spacing:.2em;user-select:all}
+.og-thumb{width:120px;height:63px}.cover-field:has(.og-thumb){grid-template-columns:120px 1fr;align-items:center}
