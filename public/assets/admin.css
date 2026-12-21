@@ -448,3 +448,22 @@ a.tab{text-decoration:none}
 .bg-thumb{width:64px;height:40px;border-radius:8px;border:1px solid var(--line);background:#ececec center/cover no-repeat}
 .bg-fx{display:flex;flex-direction:column;gap:12px;margin-top:12px}.bg-fx .field{margin:0}
 .panel-fold summary{flex-wrap:wrap}.url-line{flex:1 1 100%;order:5;margin-left:34px;font-size:.78rem;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* Neuer Link: Link-Art wählen */
+.type-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 12px; }
+.type-card { display: flex; flex-direction: column; gap: 6px; padding: 16px; border: 1px solid var(--line, rgba(127,127,127,.25)); border-radius: 14px; text-decoration: none; color: inherit; }
+.type-card:hover { border-color: currentColor; }
+.sel-wrap{position:relative}
+.sel-check{position:absolute;top:-6px;left:-6px;width:20px;height:20px;padding:0;margin:0;accent-color:var(--a1);cursor:pointer;z-index:2}
+.card-check{position:absolute;top:8px;left:8px;z-index:2}
+.card-check .sel-check{position:static;width:22px;height:22px}
+.link-card{position:relative}
+.bulk-bar{position:sticky;top:8px;z-index:20;display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 12px;margin-bottom:10px;background:#fff;border:1px solid var(--a1);border-radius:14px;box-shadow:0 10px 30px -18px rgba(0,0,0,.45)}
+.bulk-bar[hidden]{display:none}
+.bulk-bar .ghost{background:transparent}
+.open-note{color:var(--warn);font-size:.8rem}
+.bulk-bar .bulk-tag{width:120px;padding:6px 10px}
+.editor-tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
+.editor-form.tabbed .step{display:none}
+.editor-form .tab-off{display:none!important}
+.rescan-row{display:flex;gap:10px;align-items:center;margin-bottom:12px}

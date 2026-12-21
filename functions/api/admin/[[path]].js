@@ -8,7 +8,7 @@ import {
 } from "../../_lib/users.js";
 import { scan, detectInput, serviceFromUrl } from "../../_lib/scan.js";
 import { scanCache } from "../../_lib/scan-cache.js";
-import { nextRescan } from "../../_lib/rescan.js";
+import { nextRescan, runRescan } from "../../_lib/rescan.js";
 import { SERVICES, GROUPS } from "../../_lib/services.js";
 import { validateCustomHost, validateShortCode, checkDns, cnameTarget, pagesEnabled, pagesAddDomain, pagesGetDomain, pagesRemoveDomain, clearHostCache } from "../../_lib/domains.js";
 
@@ -107,6 +107,8 @@ export async function onRequest(context) {
         if (parts.length === 2 && method === "PUT") return deny("admin") || (await updateWorkspace(env, parts[1], await request.json()));
         if (parts.length === 3 && parts[2] === "stats" && method === "GET") return await statsWorkspace(env, ws, url.searchParams);
         if (parts.length === 3 && parts[2] === "export" && method === "GET") return deny("editor") || (await exportWorkspace(env, parts[1], url.searchParams));
+        if (parts.length === 3 && parts[2] === "rescan" && method === "POST") return deny("editor") || (await rescanNow(env, ws, await request.json().catch(() => ({}))));
+        if (parts.length === 3 && parts[2] === "bulk" && method === "POST") return deny("editor") || (await bulkLinks(env, ws, await request.json().catch(() => ({}))));
         if (parts.length === 3 && parts[2] === "channels" && method === "POST") return deny("admin") || (await addChannel(env, parts[1], await request.json()));
         if (parts.length === 4 && parts[2] === "channels" && parts[3] === "defaults" && method === "POST") return deny("admin") || (await addDefaultChannels(env, parts[1]));
         if (parts[2] === "domains") return deny("admin") || (await domainsRoute(env, access, ws, parts.slice(3), method, request));
@@ -302,6 +304,18 @@ async function updateWorkspace(env, slug, body) {
   const imp = url(body.imprint_url, "imprint_url");
   const pri = url(body.privacy_url, "privacy_url");
   if (!imp.ok || !pri.ok) return fail(400, "Bitte eine vollständige Adresse mit https:// eingeben.", !imp.ok ? imp.field : pri.field);
+  // Workspace-URL (Kurzname) ändern: alte URL bleibt als Weiterleitung gültig
+  let newSlug = ws.slug;
+  if (typeof body.slug === "string" && body.slug.trim()) {
+    newSlug = slugify(body.slug);
+    if (!SLUG.test(newSlug)) return fail(400, "URL: nur Kleinbuchstaben, Zahlen und Bindestriche.", "slug");
+    if (RESERVED.has(newSlug)) return fail(400, `„${newSlug}“ ist reserviert.`, "slug");
+    if (newSlug !== ws.slug) {
+      const [taken] = await select(env, "workspaces", `select=id&slug=eq.${newSlug}&limit=1`);
+      const [alias] = await select(env, "workspace_slug_aliases", `select=workspace_id&slug=eq.${newSlug}&limit=1`);
+      if (taken || (alias && alias.workspace_id !== ws.id)) return fail(409, `Die URL „${newSlug}“ ist schon vergeben.`, "slug");
+    }
+  }
   // Impressum hier anlegen (für Kunden ohne eigene Website)
   let imprint = null;
   if (body.imprint && typeof body.imprint === "object") {
@@ -314,11 +328,53 @@ async function updateWorkspace(env, slug, body) {
     if (!imprint.address) return fail(400, "Für das Impressum fehlt die Anschrift.", "imprint_address");
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(imprint.email || "")) return fail(400, "Für das Impressum fehlt eine gültige E-Mail-Adresse.", "imprint_email");
   }
+  if (newSlug !== ws.slug) {
+    await remove(env, "workspace_slug_aliases", `slug=eq.${newSlug}&workspace_id=eq.${ws.id}`);
+    await insert(env, "workspace_slug_aliases", [{ slug: ws.slug, workspace_id: ws.id }]);
+  }
   await update(env, "workspaces", `id=eq.${ws.id}`, {
-    name, legal_name: clean(body.legal_name, 120),
+    name, slug: newSlug, legal_name: clean(body.legal_name, 120),
     imprint_url: imprint ? null : imp.v, privacy_url: imprint ? null : pri.v, imprint,
   });
-  return json({ ok: true });
+  if (newSlug !== ws.slug) clearHostCache();
+  return json({ ok: true, slug: newSlug });
+}
+
+// Nachscannen auf Knopfdruck (max. 3 Links je Aufruf, damit die Anfrage nicht zu lang wird; das Backend ruft mehrfach auf)
+async function rescanNow(env, ws, body) {
+  const ids = (Array.isArray(body.ids) ? body.ids : []).filter((x) => UUID.test(x)).slice(0, 3);
+  if (!ids.length) return fail(400, "Keine Links ausgewählt.");
+  const mine = await select(env, "links", `select=id&workspace_id=eq.${ws.id}&id=in.(${ids.join(",")})`);
+  const ok = mine.map((l) => l.id);
+  if (!ok.length) return fail(404, "Link nicht gefunden.");
+  const report = await runRescan(env, { ids: ok });
+  const rows = await select(env, "links", `select=id,scan_missing,scan_found&id=in.(${ok.join(",")})`);
+  return json({ ok: true, report, links: rows });
+}
+
+// Mehrfachauswahl: Status setzen oder Tags ergänzen/entfernen
+const BULK_STATUS = { publish: "published", draft: "draft", archive: "archived" };
+async function bulkLinks(env, ws, body) {
+  const ids = (Array.isArray(body.ids) ? body.ids : []).filter((x) => UUID.test(x)).slice(0, 200);
+  if (!ids.length) return fail(400, "Keine Links ausgewählt.");
+  const rows = await select(env, "links", `select=id,tags&workspace_id=eq.${ws.id}&id=in.(${ids.join(",")})`);
+  if (!rows.length) return fail(404, "Link nicht gefunden.");
+  const mine = rows.map((r) => r.id).join(",");
+  if (BULK_STATUS[body.action]) {
+    await update(env, "links", `id=in.(${mine})`, { status: BULK_STATUS[body.action] });
+    return json({ ok: true, changed: rows.length });
+  }
+  if (body.action === "tag_add" || body.action === "tag_remove") {
+    const tag = clean(body.tag, 40)?.toLowerCase();
+    if (!tag) return fail(400, "Bitte einen Tag eingeben.", "tag");
+    for (const r of rows) {
+      const cur = Array.isArray(r.tags) ? r.tags : [];
+      const next = body.action === "tag_add" ? [...new Set([...cur, tag])].slice(0, 20) : cur.filter((t) => t !== tag);
+      await update(env, "links", `id=eq.${r.id}`, { tags: next });
+    }
+    return json({ ok: true, changed: rows.length });
+  }
+  return fail(400, "Unbekannte Aktion.");
 }
 
 // Daten-Export als CSV (Excel-tauglich). Nur in den großen Tarifen.
@@ -456,13 +512,16 @@ export async function statsWorkspace(env, ws, params) {
   }
   const topLinks = [...perLink.values()].filter((l) => l.clicks || l.visits).sort((a, b) => b.clicks - a.clicks || b.visits - a.visits).slice(0, 10);
 
-  const svc = await selectAll(env, "link_clicks_by_service_30d", `select=service,clicks&link_id=in.(${ids})`).catch(() => []);
+  const [svc, ch, chRows] = await Promise.all([
+    selectAll(env, "link_clicks_by_service_30d", `select=service,clicks&link_id=in.(${ids})`).catch(() => []),
+    selectAll(env, "link_channels_30d", `select=channel_code,visits,clicks&link_id=in.(${ids})`).catch(() => []),
+    select(env, "channels", `select=code,name&workspace_id=eq.${ws.id}`).catch(() => []),
+  ]);
   const svcSum = {};
   for (const r of svc) svcSum[r.service] = (svcSum[r.service] || 0) + (Number(r.clicks) || 0);
   const services = Object.entries(svcSum).map(([service, clicks]) => ({ service, clicks })).sort((a, b) => b.clicks - a.clicks);
 
-  const ch = await selectAll(env, "link_channels_30d", `select=channel_code,visits,clicks&link_id=in.(${ids})`).catch(() => []);
-  const chNames = Object.fromEntries((await select(env, "channels", `select=code,name&workspace_id=eq.${ws.id}`).catch(() => [])).map((c) => [c.code, c.name]));
+  const chNames = Object.fromEntries(chRows.map((c) => [c.code, c.name]));
   const chSum = {};
   for (const r of ch) {
     const k = r.channel_code || "";
@@ -481,7 +540,7 @@ async function getWorkspace(env, slug, myRole) {
   const links = await select(
     env,
     "links",
-    `select=id,slug,short_code,type,title,artist,cover_url,status,release_date,tags,created_at,updated_at&workspace_id=eq.${ws.id}&order=updated_at.desc`
+    `select=id,slug,short_code,type,title,artist,cover_url,status,release_date,tags,scan_missing,scan_found,last_scan_at,created_at,updated_at,link_destinations(service,country)&workspace_id=eq.${ws.id}&order=updated_at.desc`
   );
   const ids = links.map((l) => l.id);
   const totals = ids.length ? await select(env, "link_totals_30d", `select=*&link_id=in.(${ids.join(",")})`) : [];

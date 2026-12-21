@@ -30,11 +30,14 @@ export function nextRescan(link, attempts, now = new Date()) {
 
 const inputFor = (l) => detectInput(l.upc || l.isrc || (l.artist && l.title ? `${l.artist} - ${l.title}` : ""));
 
-export async function runRescan(env, { limit = Number(env.RESCAN_LIMIT) || 2, now = new Date() } = {}) {
+// ids: bestimmte Links sofort scannen (Knopf im Backend), sonst die fälligen (Cron)
+export async function runRescan(env, { limit = Number(env.RESCAN_LIMIT) || 2, now = new Date(), ids = null } = {}) {
+  const cols = `select=id,workspace_id,type,title,artist,upc,isrc,release_date,created_at,scan_attempts,scan_found,link_destinations(id,service,country,position)`;
   const due = await select(
     env, "links",
-    `select=id,workspace_id,type,title,artist,upc,isrc,release_date,created_at,scan_attempts,scan_found,link_destinations(id,service,country,position)` +
-      `&rescan_at=lte.${encodeURIComponent(now.toISOString())}&status=neq.archived&type=in.(release,prerelease)&order=rescan_at.asc&limit=${limit}`
+    ids
+      ? `${cols}&id=in.(${ids.join(",")})&type=in.(release,prerelease)&limit=${ids.length}`
+      : `${cols}&rescan_at=lte.${encodeURIComponent(now.toISOString())}&status=neq.archived&type=in.(release,prerelease)&order=rescan_at.asc&limit=${limit}`
   );
   const cache = scanCache(env);
   const report = [];

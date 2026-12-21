@@ -478,10 +478,71 @@
       var isAdmin = ROLE_RANK[ws.my_role] >= ROLE_RANK.admin, isEditor = ROLE_RANK[ws.my_role] >= ROLE_RANK.editor;
       var listEl = h("div", { class: "link-list" });
       var countEl = h("span", { class: "muted small result-count" });
+      var selected = {};
+      var bulkBar = h("div", { class: "bulk-bar", hidden: true });
+
+      // „Offen“: Scanner-Vorschläge warten oder ein wichtiger Dienst fehlt noch
+      var KEY_SERVICES = ["spotify", "apple_music"];
+      function openReasons(l) {
+        if (l.status === "archived") return [];
+        var out = [];
+        var sug = (l.scan_found || []).filter(function (f) { return f && f.fuzzy; });
+        if (sug.length) out.push(sug.length + (sug.length === 1 ? " Vorschlag wartet" : " Vorschläge warten"));
+        if (l.type === "release" || l.type === "prerelease") {
+          var have = (l.link_destinations || []).filter(function (d) { return !d.country; }).map(function (d) { return d.service; });
+          var miss = KEY_SERVICES.filter(function (k) { return have.indexOf(k) < 0; });
+          if (miss.length) out.push("fehlt: " + miss.map(function (k) { return (SVC[k] || { label: k }).label; }).join(", "));
+        }
+        return out;
+      }
+      var openCount = ws.links.filter(function (l) { return openReasons(l).length; }).length;
+
+      // Nachscannen: höchstens 3 Links je Aufruf, damit nichts in ein Zeitlimit läuft
+      function rescan(ids) {
+        var done = 0, found = 0;
+        function step() {
+          var part = ids.slice(done, done + 3);
+          if (!part.length) { toast(found ? found + " neue Treffer / Vorschläge" : "Nachgescannt – nichts Neues"); workspacesCache = null; route(); return Promise.resolve(); }
+          toast("Scanne " + Math.min(done + part.length, ids.length) + " von " + ids.length + " …");
+          return api("workspaces/" + ws.slug + "/rescan", { method: "POST", body: { ids: part } }).then(function (r) {
+            (r.report || []).forEach(function (x) { found += (x.found || []).length + (x.suggestions || []).length; });
+            done += part.length; return step();
+          });
+        }
+        return step().catch(onError);
+      }
+      function bulk(action, tag) {
+        var ids = Object.keys(selected);
+        return api("workspaces/" + ws.slug + "/bulk", { method: "POST", body: { ids: ids, action: action, tag: tag } })
+          .then(function (r) { toast(r.changed + " Links geändert"); workspacesCache = null; route(); }).catch(onError);
+      }
+      function drawBulk() {
+        var ids = Object.keys(selected);
+        bulkBar.hidden = !ids.length;
+        bulkBar.innerHTML = "";
+        if (!ids.length) return;
+        var b = function (label, fn, cls) { return h("button", { type: "button", class: "btn small" + (cls ? " " + cls : ""), text: label, onclick: fn }); };
+        bulkBar.appendChild(h("b", { text: ids.length + " ausgewählt" }));
+        bulkBar.appendChild(b("Live schalten", function () { bulk("publish"); }));
+        bulkBar.appendChild(b("Entwurf", function () { bulk("draft"); }));
+        bulkBar.appendChild(b("Archivieren", function () { bulk("archive"); }));
+        var tagIn = h("input", { class: "bulk-tag", type: "text", placeholder: "Tag …", maxlength: 40, "aria-label": "Tag" });
+        bulkBar.appendChild(tagIn);
+        bulkBar.appendChild(b("+ Tag", function () { if (tagIn.value.trim()) bulk("tag_add", tagIn.value.trim()); else tagIn.focus(); }));
+        bulkBar.appendChild(b("− Tag", function () { if (tagIn.value.trim()) bulk("tag_remove", tagIn.value.trim()); else tagIn.focus(); }));
+        bulkBar.appendChild(b("Nachscannen", function () { rescan(ids); }));
+        bulkBar.appendChild(b("Alle sichtbaren", function () { visible().forEach(function (l) { selected[l.id] = true; }); draw(); }, "ghost"));
+        bulkBar.appendChild(b("Auswahl aufheben", function () { selected = {}; draw(); }, "ghost"));
+      }
+      function checkEl(l) {
+        if (!isEditor) return null;
+        return h("input", { type: "checkbox", class: "sel-check", checked: !!selected[l.id], "aria-label": "Auswählen: " + (l.title || l.slug),
+          onclick: function (e) { e.stopPropagation(); }, onchange: function (e) { if (e.target.checked) selected[l.id] = true; else delete selected[l.id]; drawBulk(); } });
+      }
 
       function visible() {
         var items = ws.links.filter(function (l) {
-          var okStatus = filter === "all" ? l.status !== "archived" : l.status === filter;
+          var okStatus = filter === "all" ? l.status !== "archived" : filter === "open" ? openReasons(l).length > 0 : l.status === filter;
           var okType = prefs.type === "all" || l.type === prefs.type;
           var hay = [l.title, l.artist, l.slug].concat(l.tags || []).join(" ").toLowerCase();
           return okStatus && okType && (!query || hay.indexOf(query) >= 0);
@@ -492,15 +553,18 @@
         return [
           h("button", { class: "icon-btn", type: "button", title: "Link kopieren", "aria-label": "Link kopieren", text: "⧉", onclick: function () { copy(url); } }),
           h("a", { class: "icon-btn", href: url, target: "_blank", rel: "noopener", title: "Öffnen", "aria-label": "Öffnen", text: "↗" }),
-        ];
+        ].concat(isEditor && (l.type === "release" || l.type === "prerelease") ? [
+          h("button", { class: "icon-btn", type: "button", title: "Jetzt nachscannen", "aria-label": "Jetzt nachscannen", text: "↻", onclick: function () { rescan([l.id]); } }),
+        ] : []);
       }
       function rowEl(l) {
         var url = publicUrl(ws.slug, l.slug);
         return h("div", { class: "link-row" },
-          l.cover_url ? h("img", { class: "thumb", src: l.cover_url, alt: "", loading: "lazy" }) : h("div", { class: "thumb ph" }),
+          h("div", { class: "sel-wrap" }, l.cover_url ? h("img", { class: "thumb", src: l.cover_url, alt: "", loading: "lazy" }) : h("div", { class: "thumb ph" }), checkEl(l)),
           h("a", { class: "link-main", href: "#/l/" + l.id },
             h("b", { text: l.title || l.slug }),
             h("span", { class: "muted", text: [l.artist, "/" + ws.slug + "/" + l.slug].filter(Boolean).join(" · ") }),
+            openReasons(l).length ? h("span", { class: "open-note", text: "Offen: " + openReasons(l).join(" · ") }) : null,
             (l.tags && l.tags.length) ? h("span", { class: "tags" }, l.tags.slice(0, 4).map(function (t) { return h("em", { text: "#" + t }); })) : null),
           h("span", { class: "tag", text: TYPE_LABEL[l.type] || l.type }),
           h("span", { class: "pill " + l.status, text: STATUS_LABEL[l.status] }),
@@ -517,6 +581,7 @@
           h("a", { class: "card-cover", href: "#/l/" + l.id, "aria-label": (l.title || l.slug) + (isEditor ? " bearbeiten" : " ansehen") },
             l.cover_url ? h("img", { src: l.cover_url, alt: "", loading: "lazy" }) : h("span", { class: "card-ph", text: (l.title || l.slug || "?").charAt(0).toUpperCase() }),
             h("span", { class: "pill " + l.status, text: STATUS_LABEL[l.status] })),
+          h("div", { class: "card-check" }, checkEl(l)),
           h("div", { class: "card-body" },
             h("a", { class: "card-title", href: "#/l/" + l.id, text: l.title || l.slug }),
             h("span", { class: "muted small card-artist", text: l.artist || "–" }),
@@ -554,7 +619,7 @@
         });
       }
 
-      var tabs = h("div", { class: "tabs" }, [["all", "Alle"], ["published", "Live"], ["draft", "Entwürfe"], ["archived", "Archiv"]].map(function (t) {
+      var tabs = h("div", { class: "tabs" }, [["all", "Alle"], ["published", "Live"], ["draft", "Entwürfe"]].concat(openCount && isEditor ? [["open", "Offen (" + openCount + ")"]] : []).concat([["archived", "Archiv"]]).map(function (t) {
         return h("button", { type: "button", class: "tab" + (t[0] === filter ? " active" : ""), text: t[1], onclick: function (e) {
           filter = t[0];
           tabs.querySelectorAll(".tab").forEach(function (b) { b.classList.remove("active"); });
@@ -596,6 +661,7 @@
             h("input", { class: "search", type: "search", placeholder: "Suchen: Titel, Artist, Tag …", oninput: function (e) { query = e.target.value.trim().toLowerCase(); draw(); } }),
             typeSel, sortSel, viewToggle)),
         h("div", { class: "result-line" }, countEl),
+        bulkBar,
         listEl,
       ], { slug: ws.slug, name: ws.name, role: ws.my_role, section: "links" });
     });
@@ -668,6 +734,7 @@
     var I = ws.imprint || {};
     var mode = I.name ? "hosted" : ws.imprint_url ? "link" : "std";
     var name = h("input", { value: ws.name || "", maxlength: 80 });
+    var slugIn = h("input", { value: ws.slug || "", maxlength: 80, autocapitalize: "off", spellcheck: "false" });
     var legal = h("input", { value: ws.legal_name || "", maxlength: 120, placeholder: "leer = " + (ws.name || "Name des Workspace") });
     var imp = h("input", { value: ws.imprint_url || "", type: "url", placeholder: "https://deine-seite.de/impressum" });
     var pri = h("input", { value: ws.privacy_url || "", type: "url", placeholder: "https://deine-seite.de/datenschutz" });
@@ -698,6 +765,7 @@
     var save = h("button", { class: "btn primary", type: "button", text: "Speichern" });
     var m = modalBox("Einstellungen – " + ws.name, h("div", { class: "settings" },
       row("Name", name),
+      row("Workspace-URL", slugIn, "Adresse deiner Links: " + ME.baseUrl.replace(/^https?:\/\//, "") + "/" + ws.slug + "/… Die alte Adresse leitet automatisch auf die neue weiter, bestehende Links und QR-Codes funktionieren weiter."),
       row("Im Seitenfuß angezeigt als", legal, "„Eine Seite von …“"),
       h("h3", { class: "sub-head", text: "Impressum & Datenschutz deiner Links" }),
       h("div", { class: "choices" },
@@ -709,11 +777,15 @@
     sync();
     save.addEventListener("click", function () {
       err.textContent = ""; save.disabled = true;
-      var body = { name: name.value, legal_name: legal.value, imprint_url: "", privacy_url: "", imprint: null };
+      var body = { name: name.value, slug: slugIn.value, legal_name: legal.value, imprint_url: "", privacy_url: "", imprint: null };
       if (mode === "link") { body.imprint_url = imp.value; body.privacy_url = pri.value; }
       if (mode === "hosted") { body.imprint = {}; Object.keys(f).forEach(function (k) { body.imprint[k] = f[k].value; }); }
       api("workspaces/" + ws.slug, { method: "PUT", body: body })
-        .then(function () { m.close(); toast("Gespeichert"); workspacesCache = null; route(); })
+        .then(function (res) {
+          m.close(); toast("Gespeichert"); workspacesCache = null;
+          var ns = res && res.slug;
+          if (ns && ns !== ws.slug) location.hash = "#/w/" + ns + "/settings"; else route();
+        })
         .catch(function (e) { err.textContent = (e && e.message) || "Speichern fehlgeschlagen."; })
         .then(function () { save.disabled = false; });
     });
@@ -889,11 +961,30 @@
   function tile(label, value) { return h("div", { class: "tile" }, h("span", { text: label }), h("b", { text: value })); }
 
   // ---------- Link-Editor ----------
-  function viewEditor(id, wsSlug) {
+  // Neuer Link, Schritt 1: Link-Art wählen, danach geht es im Editor weiter
+  var TYPE_HINT = {
+    release: "Song, EP oder Album, das schon erschienen ist", prerelease: "Kommt bald: mit Countdown und Pre-Save-Button",
+    playlist: "Playlist oder Sammlung auf den Streamingdiensten", bio: "Link-in-Bio: Profil mit Social-Icons und Release-Liste",
+    podcast: "Podcast oder einzelne Folge", tour: "Tourdaten mit Ticket-Klicks pro Show", content: "Eigene Buttons: Tickets, Merch, Videos …",
+  };
+  function viewNewType(wsSlug) {
+    return api("workspaces/" + encodeURIComponent(wsSlug)).then(function (ws) {
+      if ((ROLE_RANK[ws.my_role] || 0) < ROLE_RANK.editor) { location.hash = "#/w/" + encodeURIComponent(wsSlug); return; }
+      var host = h("div", { class: "page-host" },
+        h("header", { class: "page-head" }, h("h1", { text: "Neuer Link" }), h("p", { class: "muted", text: "Was möchtest du anlegen?" })),
+        h("div", { class: "type-grid" }, TYPES.map(function (t) {
+          return h("a", { class: "type-card", href: "#/w/" + encodeURIComponent(ws.slug) + "/new/" + t[0] },
+            h("b", { text: t[1] }), h("small", { class: "muted", text: TYPE_HINT[t[0]] || "" }));
+        })));
+      return shell(wsSlug, host, { slug: ws.slug, name: ws.name, role: ws.my_role, section: "new" });
+    });
+  }
+
+  function viewEditor(id, wsSlug, type) {
     var load = id
       ? api("links/" + id)
       : api("workspaces/" + encodeURIComponent(wsSlug)).then(function (ws) {
-          return { workspaces: ws, type: "release", status: "draft", theme: {}, link_destinations: [], stats: null, _new: true, my_role: ws.my_role };
+          return { workspaces: ws, type: TYPE_LABEL[type] ? type : "release", status: "draft", theme: {}, link_destinations: [], stats: null, _new: true, my_role: ws.my_role };
         });
     return load.then(function (data) { return editor(data); });
   }
@@ -1181,6 +1272,20 @@
       upcIn.value = state.upc; isrcIn.value = state.isrc; slugIn.value = state.slug; checkSlug();
     }
 
+    var rescanBtn = h("button", { class: "btn small", type: "button", text: "↻ Jetzt nachscannen", onclick: function () {
+      rescanBtn.disabled = true; rescanBtn.textContent = "Scanne …";
+      api("workspaces/" + ws.slug + "/rescan", { method: "POST", body: { ids: [data.id] } })
+        .then(function (r) {
+          var x = (r.report || [])[0] || {};
+          var n = (x.found || []).length + (x.suggestions || []).length;
+          toast(x.error ? "Scan fehlgeschlagen: " + x.error : n ? n + " neue Treffer – Seite lädt neu" : "Nachgescannt – nichts Neues");
+          if (n) route();
+        })
+        .catch(onError)
+        .then(function () { rescanBtn.disabled = false; rescanBtn.textContent = "↻ Jetzt nachscannen"; });
+    } });
+    var rescanRow = !isNew && (data.type === "release" || data.type === "prerelease") && ROLE_RANK[data.my_role] >= ROLE_RANK.editor
+      ? h("div", { class: "rescan-row" }, rescanBtn, h("span", { class: "muted small", text: "Sucht jetzt nach Diensten, die noch fehlen. Der automatische Scan läuft zusätzlich weiter." })) : null;
     var typeSeg = h("div", { class: "segmented" }, TYPES.map(function (t) {
       return h("button", { type: "button", class: t[0] === state.type ? "on" : "", text: t[1], onclick: function (e) {
         state.type = t[0]; dirty = true;
@@ -1564,7 +1669,7 @@
           h("h1", { text: isNew ? "Neuer Link" : (data.title || data.slug) })),
         share),
       h("div", { class: "editor" },
-        h("div", { class: "editor-form" },
+        tabbed(h("div", { class: "editor-form" },
           h("section", { class: "panel" },
             h("h2", null, h("span", { class: "step", text: "1" }), "Link einfügen"),
             h("p", { class: "muted small", text: "Einfach einfügen – Titel, Cover, Artist und alle auffindbaren Dienste kommen automatisch." }),
@@ -1591,7 +1696,7 @@
           h("section", { class: "panel" },
             h("h2", null, h("span", { class: "step", text: "4" }), "Dienste & Buttons"),
             h("div", { class: "any-link" }, anyLink, h("span", { class: "muted small", text: "Beliebigen Link einfügen – der Dienst wird automatisch erkannt." })),
-            sugWrap, destWrap, quickWrap),
+            rescanRow, sugWrap, destWrap, quickWrap),
           showsPanel,
           bioPanel,
           h("section", { class: "panel" },
@@ -1610,12 +1715,36 @@
                     h("div", { class: "field" }, h("label", { text: "Bild" }), h("p", { class: "hint-text", text: "Leer = Cover. Am besten Querformat, z. B. 1200 × 630." }),
                       h("div", { class: "cover-actions" }, ogUpBtn, ogRemoveBtn, ogFile))),
                   cardPreview)))),
-          h("div", { class: "actionbar" }, h("div", null, h("span", { class: "muted small", text: "Status" }), statusSeg), h("div", { class: "actionbar-right" }, del, saveBtn))),
+          h("div", { class: "actionbar" }, h("div", null, h("span", { class: "muted small", text: "Status" }), statusSeg), h("div", { class: "actionbar-right" }, del, saveBtn)))),
         h("aside", { class: "editor-side" },
           h("div", { class: "phone-frame" }, frame),
           sharePanel,
           stats))
     ], { slug: ws.slug, name: ws.name, role: data.my_role, section: isNew ? "new" : "edit" });
+  }
+
+  // Editor in Reiter aufteilen: Inhalt, Dienste, Design, Erweitert (Aktionsleiste bleibt immer sichtbar)
+  var EDITOR_TABS = [["content", "Inhalt", [0, 2, 4, 5]], ["services", "Dienste", [3]], ["design", "Design & Teilen", [6, 7]], ["adv", "Erweitert", [1]]];
+  function tabbed(form) {
+    var kids = Array.prototype.slice.call(form.children);
+    var bar = h("div", { class: "tabs editor-tabs", role: "tablist" });
+    var btns = {};
+    function show(key) {
+      EDITOR_TABS.forEach(function (t) {
+        var on = t[0] === key;
+        btns[t[0]].classList.toggle("active", on);
+        btns[t[0]].setAttribute("aria-selected", on ? "true" : "false");
+        t[2].forEach(function (i) { if (kids[i]) kids[i].classList.toggle("tab-off", !on); });
+      });
+    }
+    EDITOR_TABS.forEach(function (t) {
+      btns[t[0]] = h("button", { type: "button", class: "tab", role: "tab", text: t[1], onclick: function () { show(t[0]); } });
+      bar.appendChild(btns[t[0]]);
+    });
+    form.classList.add("tabbed");
+    form.insertBefore(bar, form.firstChild);
+    show("content");
+    return form;
   }
 
   // Vorschau mit denselben Styles wie die echte Landingpage
@@ -1949,7 +2078,7 @@
     var hash = location.hash.replace(/^#\/?/, "");
     var p = hash.split("/").filter(Boolean);
     var job;
-    if (p[0] === "w" && p[1] && p[2] === "new") job = viewEditor(null, decodeURIComponent(p[1]));
+    if (p[0] === "w" && p[1] && p[2] === "new") job = (p[3] || pendingSource) ? viewEditor(null, decodeURIComponent(p[1]), p[3]) : viewNewType(decodeURIComponent(p[1]));
     else if (p[0] === "users") job = viewUsers();
     else if (p[0] === "w" && p[1] && p[2] === "stats") job = viewStats(decodeURIComponent(p[1]), parseInt(p[3], 10));
     else if (p[0] === "w" && p[1] && WS_PAGES[p[2]]) job = viewWsPage(decodeURIComponent(p[1]), p[2]);

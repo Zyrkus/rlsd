@@ -68,6 +68,10 @@ export async function onRequestGet(context) {
   // Impressum / Datenschutz, die ein Kunde direkt in RLSD angelegt hat: /{workspace}/impressum
   if (parts.length === 2 && (parts[1] === "impressum" || parts[1] === "datenschutz") && SLUG.test(parts[0])) {
     const ws = await loadWorkspaceLegal(env, parts[0]).catch(() => null);
+    if (!ws) {
+      const [al] = await select(env, "workspace_slug_aliases", `select=workspaces!inner(slug)&slug=eq.${parts[0]}&limit=1`).catch(() => []);
+      if (al) return Response.redirect(new URL("/" + al.workspaces.slug + "/" + parts[1], url).toString(), 301);
+    }
     if (ws?.imprint?.name) return new Response(renderWorkspaceLegal(parts[1], ws, env, brand), { headers: htmlHeaders(300) });
     return Response.redirect(new URL("/" + parts[1], url).toString(), 302);
   }
@@ -104,6 +108,27 @@ export async function onRequestGet(context) {
   } catch (err) {
     console.error(err);
     return new Response("Vorübergehender Fehler. Bitte gleich nochmal versuchen.", { status: 503 });
+  }
+  // Workspace-URL wurde geändert: alte Adressen leiten dauerhaft auf die neue weiter
+  if (!link && candidates.length) {
+    try {
+      const olds = [...new Set(candidates.map((c) => c[0]).filter((x) => SLUG.test(x || "")))];
+      const al = olds.length ? await select(env, "workspace_slug_aliases", `select=slug,workspaces!inner(slug)&slug=in.(${olds.join(",")})`) : [];
+      const map = Object.fromEntries(al.map((a) => [a.slug, a.workspaces.slug]));
+      for (const [ws, sl, code] of candidates) {
+        if (!map[ws] || !SLUG.test(sl || "")) continue;
+        link = await loadLink(env, map[ws], sl);
+        if (!link) continue;
+        if (parts[0] === ws && parts.length >= 2) {
+          const to = "/" + [map[ws], ...parts.slice(1)].join("/") + url.search;
+          return new Response(null, { status: 301, headers: { Location: to, "Cache-Control": "public, max-age=300" } });
+        }
+        channel = code;
+        break;
+      }
+    } catch (err) {
+      console.error(err);
+    }
   }
   if (!link) return notFound(brand);
 

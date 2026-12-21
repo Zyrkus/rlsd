@@ -14,6 +14,7 @@ const db = {
   links: [{ id: L1, workspace_id: W1, slug: "a", short_code: "aaaaaa" }, { id: L2, workspace_id: W1, slug: "b", short_code: "bbbbbb" }],
   link_short_aliases: [],
   workspace_domains: [],
+  workspace_slug_aliases: [],
   app_users: [{ id: U_ED, email: "ed@x.de", disabled: false }, { id: U_AD, email: "ad@x.de", disabled: false }],
   members: [{ workspace_id: W1, user_id: U_ED, role: "editor" }, { workspace_id: W1, user_id: U_AD, role: "admin" }, { workspace_id: W2, user_id: U_AD, role: "admin" }],
 };
@@ -23,6 +24,8 @@ function filterRows(rows, params) {
   let out = rows;
   for (const [k, v] of params) {
     if (["select", "order", "limit"].includes(k)) continue;
+    const inm = /^in\.\((.*)\)$/.exec(v);
+    if (inm) { const set = new Set(inm[1].split(",")); out = out.filter((r) => set.has(String(r[k]))); continue; }
     const m = /^(eq|neq)\.(.*)$/.exec(v);
     if (!m) continue;
     out = out.filter((r) => (m[1] === "eq") === (String(r[k]) === m[2]));
@@ -133,5 +136,37 @@ assert.equal(db.workspace_domains.length, 0);
 db.workspace_domains.push({ id: "99999999-9999-4999-8999-999999999999", workspace_id: W2, host: "alt.zwei.de", status: "pending", created_at: new Date(Date.now() - 2 * 86400e3).toISOString() });
 r = await call("workspaces/eins/domains", { method: "POST", cookie: ad, body: { host: "alt.zwei.de" } });
 assert.equal(r.status, 201, "veraltete, nie geprüfte Domain wird frei");
+
+// --- Workspace umbenennen und URL ändern
+assert.equal((await call("workspaces/eins", { method: "PUT", cookie: ed, body: { name: "X", slug: "x" } })).status, 403, "Editor darf nicht");
+assert.equal((await call("workspaces/eins", { method: "PUT", cookie: ad, body: { name: "Eins neu", slug: "zwei" } })).status, 409, "URL vergeben");
+assert.equal((await call("workspaces/eins", { method: "PUT", cookie: ad, body: { name: "Eins neu", slug: "admin" } })).status, 400, "reserviert");
+r = await call("workspaces/eins", { method: "PUT", cookie: ad, body: { name: "Eins neu", slug: "Neue URL" } });
+assert.equal(r.status, 200);
+assert.equal(r.data.slug, "neue-url");
+assert.equal(db.workspaces[0].slug, "neue-url");
+assert.equal(db.workspaces[0].name, "Eins neu");
+assert.deepEqual(db.workspace_slug_aliases.map((a) => a.slug), ["eins"], "alte URL als Alias");
+assert.equal((await call("workspaces/zwei", { method: "PUT", cookie: ad, body: { name: "Zwei", slug: "eins" } })).status, 409, "alte URL bleibt reserviert");
+r = await call("workspaces/neue-url", { method: "PUT", cookie: ad, body: { name: "Eins neu", slug: "eins" } });
+assert.equal(r.status, 200, "zurück zur früheren URL");
+assert.deepEqual(db.workspace_slug_aliases.map((a) => a.slug), ["neue-url"]);
+
+// --- Mehrfachauswahl und Nachscannen
+db.links.forEach((l) => { l.status = "published"; l.tags = []; });
+db.links.push({ id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc", workspace_id: W2, slug: "fremd", short_code: "cccccc", status: "published", tags: [] });
+assert.equal((await call("workspaces/eins/bulk", { method: "POST", cookie: ed, body: { ids: [L1], action: "archive" } })).status, 200, "Editor darf");
+assert.equal(db.links[0].status, "archived");
+assert.equal(db.links[1].status, "published", "nur ausgewählte Links");
+r = await call("workspaces/eins/bulk", { method: "POST", cookie: ed, body: { ids: [L1, L2, "cccccccc-cccc-4ccc-8ccc-cccccccccccc"], action: "tag_add", tag: " Sommer " } });
+assert.equal(r.data.changed, 2, "fremder Workspace bleibt unberührt");
+assert.deepEqual(db.links[0].tags, ["sommer"]);
+assert.deepEqual(db.links[2].tags, []);
+await call("workspaces/eins/bulk", { method: "POST", cookie: ed, body: { ids: [L1], action: "tag_remove", tag: "sommer" } });
+assert.deepEqual(db.links[0].tags, []);
+assert.equal((await call("workspaces/eins/bulk", { method: "POST", cookie: ed, body: { ids: [L1], action: "boom" } })).status, 400);
+assert.equal((await call("workspaces/eins/bulk", { method: "POST", cookie: ed, body: { ids: [], action: "archive" } })).status, 400);
+assert.equal((await call("workspaces/eins/rescan", { method: "POST", cookie: ed, body: { ids: [] } })).status, 400);
+assert.equal((await call("workspaces/eins/rescan", { method: "POST", cookie: ed, body: { ids: ["cccccccc-cccc-4ccc-8ccc-cccccccccccc"] } })).status, 404, "Link aus fremdem Workspace");
 
 console.log("domains-admin.test.mjs: alles ok");

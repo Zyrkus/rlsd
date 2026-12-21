@@ -52,6 +52,7 @@ dann `PUBLIC_BASE_URL` in `wrangler.toml` setzen. Bis dahin läuft alles unter `
 
 ### 4b. Kurz-URLs und eigene Domains der Workspaces
 - `supabase/009_kurzlinks_domains.sql` ausführen (Kurzcodes für alle Links, Tabelle `workspace_domains`).
+- `supabase/010_workspace_url.sql` ausführen (Workspace-URL änderbar, alte URLs leiten weiter).
 - **Kurz-URL:** Jeder Link hat einen 6-stelligen Kurzcode: `https://rlsd.pages.dev/s/abc234` (mit Kanal: `/s/abc234/01`). Der Code lässt sich im Link
   unter „Teilen & QR-Codes“ ändern, der alte bleibt als Alias gültig (gedruckte QR-Codes laufen nie ins Leere).
 - **Eigene Kurzdomain (optional):** Domain in Cloudflare Pages als Custom Domain eintragen und `SHORT_HOST = "kurz.domain"` in `wrangler.toml` setzen.
