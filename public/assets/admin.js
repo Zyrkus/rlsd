@@ -594,6 +594,10 @@
         listEl.innerHTML = "";
         listEl.className = prefs.view === "grid" ? "link-grid" : "link-list";
         var items = visible();
+        // Auswahl nur für sichtbare Links behalten, damit nichts Verstecktes mitgeändert wird
+        var vis = {}; items.forEach(function (l) { vis[l.id] = true; });
+        Object.keys(selected).forEach(function (id) { if (!vis[id]) delete selected[id]; });
+        drawBulk();
         countEl.textContent = items.length + (items.length === 1 ? " Link" : " Links");
         if (!items.length) {
           listEl.className = "link-list";
