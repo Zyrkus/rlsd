@@ -197,11 +197,17 @@ export async function onRequestGet(context) {
   releases = await Promise.all(releases.map(async (r) => ({ ...r, cover_url: await proxied(env, r.cover_url) })));
   // Bio-Baukasten: Release-Karten laden, Bilder über die eigene Domain ausliefern
   let blockReleases = {};
+  const autoReleases = {};
   if (blockMode) {
     const ids = [...new Set(link.link_blocks.filter((b) => b.visible !== false && b.kind === "release" && UUID.test(b.data?.link_id || "")).map((b) => b.data.link_id))];
     if (ids.length) {
       const rows = await select(env, "links", `select=id,slug,title,artist,cover_url&id=in.(${ids.join(",")})&workspace_id=eq.${link.workspace_id}&status=eq.published`).catch(() => []);
       for (const r of rows) blockReleases[r.id] = { ...r, cover_url: await proxied(env, r.cover_url) };
+    }
+    for (const b of link.link_blocks) {
+      if (b.visible === false || b.kind !== "release" || !b.data?.auto) continue;
+      const list = await loadReleases(env, link.workspace_id, link.id, Math.min(24, b.data.count || 6)).catch(() => []);
+      autoReleases[b.id] = await Promise.all(list.map(async (r) => ({ ...r, cover_url: await proxied(env, r.cover_url) })));
     }
     link.block_img = {};
     for (const b of link.link_blocks) if (b.kind === "image" && b.data?.url) link.block_img[b.data.url] = await proxied(env, b.data.url);
@@ -219,6 +225,7 @@ export async function onRequestGet(context) {
     releases,
     workspaceSlug: link.workspaces?.slug,
     blockReleases,
+    autoReleases,
   });
   return new Response(html, { headers: htmlHeaders(60) });
 }
@@ -326,7 +333,7 @@ async function handleClick(context, url, parts) {
 
 // Ziel eines Bio-Blocks (Link, Icon aus der Leiste, Bild mit Ziel oder Release-Karte) – nur bei veröffentlichten Seiten
 async function blockTarget(env, linkId, blockId, item) {
-  const [b] = await select(env, "link_blocks", `select=kind,data,visible,links!inner(settings,workspace_id,status)&id=eq.${blockId}&link_id=eq.${linkId}&links.status=eq.published&limit=1`).catch(() => []);
+  const [b] = await select(env, "link_blocks", `select=kind,data,visible,link_id,links!inner(settings,workspace_id,status)&id=eq.${blockId}&link_id=eq.${linkId}&links.status=eq.published&limit=1`).catch(() => []);
   if (!b || b.visible === false) return [];
   const d = b.data || {};
   let url = null;
@@ -334,7 +341,10 @@ async function blockTarget(env, linkId, blockId, item) {
   else if (b.kind === "image") url = d.href;
   else if (b.kind === "video") url = d.url;
   else if (b.kind === "socials") url = (d.items || [])[item ?? 0]?.url;
-  else if (b.kind === "release") {
+  else if (b.kind === "release" && d.auto) {
+    const [r] = await loadReleases(env, b.links.workspace_id, b.link_id, 1, Math.min(23, item ?? 0)).catch(() => []);
+    if (r?.short_code) url = `/s/${r.short_code}`;
+  } else if (b.kind === "release") {
     const [r] = await select(env, "links", `select=short_code&id=eq.${encodeURIComponent(d.link_id || "")}&workspace_id=eq.${b.links.workspace_id}&status=eq.published&limit=1`).catch(() => []);
     if (r?.short_code) url = `/s/${r.short_code}`;
   }

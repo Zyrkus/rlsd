@@ -23,6 +23,8 @@ assert.equal(ok.blocks[1].data.items.length, 1, "unsichere Adresse wird verworfe
 const bad = sanitizeBlocks([{ kind: "custom_link", data: { label: "x", url: "http://unsicher.example" } }, { kind: "evil", data: {} }, { kind: "release", data: { link_id: "nein" } }]);
 assert.equal(bad.errors.length, 3);
 
+assert.deepEqual(sanitizeBlocks([{ kind: "release", data: { auto: true, count: 99 } }]).blocks[0].data, { auto: true, count: 24 });
+
 // Embeds
 assert.equal(embedInfo("https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC?si=x").src, "https://open.spotify.com/embed/track/4uLU6hMCjMI75M1A2tKUQC");
 assert.ok(embedInfo("https://youtu.be/dQw4w9WgXcQ").src.startsWith("https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ"));
@@ -52,6 +54,8 @@ assert.ok(!html.includes("Versteckt"), "ausgeblendete Blöcke fehlen");
 assert.ok(html.includes("Tickets &lt;3"), "Text wird maskiert");
 assert.ok(!html.includes("open.spotify.com/x") && !html.includes('data-service="spotify"'), "alte Buttons entfallen im Baukasten");
 assert.ok(html.includes("Song"), "Release-Karte");
+const html2 = renderLanding({ link: { ...link, link_blocks: [{ id: B1, position: 0, kind: "release", data: { auto: true, count: 2 }, visible: true }] }, country: "DE", brand: "R", query: new URLSearchParams(), workspaceSlug: "tg", autoReleases: { [B1]: [{ slug: "a", title: "Eins" }, { slug: "b", title: "Zwei" }] } });
+assert.ok(html2.includes(`/block/${B1}/0`) && html2.includes(`/block/${B1}/1`) && html2.includes("Zwei"), "automatische Release-Liste");
 assert.ok(html.includes('data-embed="https://open.spotify.com/embed/track/') && html.includes('data-h="152"'), "Spotify-Embed");
 assert.ok(!html.includes("<iframe"), "kein Player vor dem Antippen");
 

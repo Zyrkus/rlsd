@@ -753,7 +753,7 @@ async function getLink(env, id, myRole) {
   for (const b of link.link_blocks) {
     const rows = (blockClicks || []).filter((r) => r.block_id === b.id);
     b.clicks = rows.reduce((n, r) => n + Number(r.clicks || 0), 0);
-    if (b.kind === "socials") b.item_clicks = (b.data.items || []).map((_, i) => Number(rows.find((r) => r.item === i)?.clicks || 0));
+    if (b.kind === "socials" || (b.kind === "release" && b.data?.auto)) b.item_clicks = (b.kind === "socials" ? b.data.items || [] : Array.from({ length: b.data.count || 6 })).map((_, i) => Number(rows.find((r) => r.item === i)?.clicks || 0));
   }
   if (link.workspaces?.channels) link.workspaces.channels.sort((a, b) => a.code.localeCompare(b.code));
   const [totals] = await select(env, "link_totals_30d", `select=*&link_id=eq.${id}`);

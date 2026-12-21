@@ -1650,6 +1650,11 @@
         })();
         return rows;
       }
+      if (b.kind === "release" && d.auto) {
+        var cnt = h("select", { "aria-label": "Anzahl" }, [3, 6, 9, 12, 24].map(function (n) { return h("option", { value: n, text: n + " neueste Releases", selected: n === (d.count || 6) }); }));
+        cnt.addEventListener("change", function () { d.count = parseInt(cnt.value, 10); blocksChanged(); });
+        return h("div", { class: "block-fields" }, cnt, h("p", { class: "muted tiny", text: "Automatisch: neue Releases erscheinen hier von selbst, nichts von Hand anlegen. Klicks werden je Platz gezählt." }));
+      }
       if (b.kind === "release") {
         var rsel = h("select", { "aria-label": "Release" }, h("option", { value: "", text: "Lade Releases …" }));
         wsLinks().then(function (list) {
@@ -1720,19 +1725,22 @@
         if (info.group === "social") { var soc = state.blocks.filter(function (b) { return b.kind === "socials"; })[0] || addBlock("socials", { items: [] }); soc.data.items.push({ service: x.service, url: x.url }); }
         else addBlock("custom_link", { label: x.label || info.label || "Link", url: x.url, service: x.service === "custom" ? "" : x.service });
       });
-      if (state.show_releases) wsLinks().then(function (list) { latestReleases(list, 3).forEach(function (l) { addBlock("release", { link_id: l.id }); }); drawBlocks(); blocksChanged(); });
+      if (state.show_releases) addBlock("release", { auto: true, count: 6 });
       drawBlocks(); blocksChanged();
     } });
     function latestReleases(list, n) { return list.filter(function (l) { return l.status === "published" && ["release", "prerelease"].indexOf(l.type) >= 0 && l.id !== data.id; }).slice(0, n); }
     var addBar = h("div", { class: "block-add" }, ["custom_link", "socials", "release", "video", "heading", "text", "image"].map(function (k) {
       return h("button", { type: "button", class: "chip-btn", text: "+ " + BLOCK_LABEL[k], onclick: function () { addBlock(k); drawBlocks(); blocksChanged(); } });
     }));
-    var latestBtn = h("button", { type: "button", class: "btn small", text: "Neueste 3 Releases einfügen", onclick: function () {
+    var latestBtn = h("button", { type: "button", class: "btn small", text: "Release-Liste automatisch", title: "Zeigt die neuesten Releases des Workspace, ohne sie einzeln anzulegen", onclick: function () {
+      addBlock("release", { auto: true, count: 6 }); drawBlocks(); blocksChanged();
+    } });
+    var allBtn = h("button", { type: "button", class: "btn small", text: "Alle Releases einzeln einfügen", onclick: function () {
       wsLinks().then(function (list) {
         var have = state.blocks.filter(function (b) { return b.kind === "release"; }).map(function (b) { return b.data.link_id; });
-        var add = latestReleases(list, 3).filter(function (l) { return have.indexOf(l.id) < 0; });
-        if (!add.length) { toast("Keine neuen veröffentlichten Releases gefunden"); return; }
-        add.forEach(function (l) { addBlock("release", { link_id: l.id }); }); drawBlocks(); blocksChanged();
+        var add = latestReleases(list, 40).filter(function (l) { return have.indexOf(l.id) < 0; });
+        if (!add.length) { toast("Keine weiteren veröffentlichten Releases gefunden"); return; }
+        add.forEach(function (l) { addBlock("release", { link_id: l.id }); }); drawBlocks(); blocksChanged(); toast(add.length + " Releases eingefügt");
       });
     } });
     state._rel = {};
@@ -1745,7 +1753,7 @@
       h("p", { class: "muted small", text: "Die Seite besteht aus Blöcken in dieser Reihenfolge. Jeder Klick wird je Block gezählt (auch je Social-Icon) und läuft durch dein Pixel-Tracking." }),
       blocksWrap, addBar,
       h("div", { class: "quick-add" }, h("label", { text: "Schnell-Anlage" }), quickIn,
-        h("div", { class: "quick-actions" }, h("button", { type: "button", class: "btn small primary", text: "Blöcke erzeugen", onclick: quickAdd }), latestBtn, state.destinations.some(function (x) { return x.url; }) ? fromDestBtn : null)),
+        h("div", { class: "quick-actions" }, h("button", { type: "button", class: "btn small primary", text: "Blöcke erzeugen", onclick: quickAdd }), latestBtn, allBtn, state.destinations.some(function (x) { return x.url; }) ? fromDestBtn : null)),
       h("label", { class: "check" }, relCheck, h("span", { text: "Ohne Blöcke: neueste Releases automatisch anzeigen" })),
       h("p", { class: "muted small", text: "Sobald Blöcke angelegt sind, ersetzen sie die bisherigen „Dienste & Buttons“ auf der Bio-Seite. Das Cover wird als rundes Profilbild genutzt." }));
     bioPanel.hidden = state.type !== "bio";
@@ -2046,6 +2054,10 @@
           var info2 = SVC[d.service] || SVC.custom || { color: "#64748b" };
           return '<nav class="services block-link"><a class="svc" style="--svc:' + info2.color + ';--svc-fg:' + (info2.fg || "#fff") + ';--svc-ink:' + (dark ? (lumDark(info2.color) ? "#F5F6FB" : info2.color) : (info2.ink || info2.color)) + '"><span class="svc-badge">' + icon(d.service || "custom", 22) +
             '</span><span class="svc-name">' + esc(d.label || "Link") + '</span><span class="svc-action">Öffnen</span></a></nav>';
+        }
+        if (b.kind === "release" && d.auto) {
+          var autoList = Object.keys(s._rel || {}).map(function (k) { return s._rel[k]; }).filter(function (l) { return l.status === "published" && ["release", "prerelease", "playlist"].indexOf(l.type) >= 0; }).slice(0, d.count || 6);
+          return '<div class="releases block-releases">' + autoList.map(function (r) { return '<a class="rel">' + (r.cover_url ? '<img src="' + esc(r.cover_url) + '" alt="">' : '<span class="rel-ph"></span>') + "<b>" + esc(r.title || r.slug) + "</b>" + (r.artist ? "<small>" + esc(r.artist) + "</small>" : "") + "</a>"; }).join("") + "</div>";
         }
         if (b.kind === "release") {
           var r = (s._rel || {})[d.link_id]; if (!r) return "";

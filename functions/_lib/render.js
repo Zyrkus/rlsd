@@ -19,7 +19,7 @@ const safeColor = (c, fallback) => (/^#[0-9a-fA-F]{6}$/.test(c || "") ? c : fall
 // ---------- Landingpage eines Links ----------
 export const STYLES = ["cards", "brand", "minimal", "outline"];
 
-export function renderLanding({ link, country, brand, pixelId, tiktokId = null, clickEvent = "lead", source = null, query, channel = null, releases = [], workspaceSlug = "", blockReleases = {} }) {
+export function renderLanding({ link, country, brand, pixelId, tiktokId = null, clickEvent = "lead", source = null, query, channel = null, releases = [], workspaceSlug = "", blockReleases = {}, autoReleases = {} }) {
   const destinations = pickDestinations(link.link_destinations || [], country);
   const passThrough = new URLSearchParams();
   for (const k of ["utm_source", "utm_medium", "utm_campaign", "utm_content", "fbclid", "ttclid"]) {
@@ -94,7 +94,7 @@ export function renderLanding({ link, country, brand, pixelId, tiktokId = null, 
     : "";
 
   const goBlock = (id, item) => `/go/${encodeURIComponent(link.id)}/block/${encodeURIComponent(id)}${item != null ? "/" + item : ""}${qs ? "?" + qs : ""}`;
-  const blocksHtml = blockMode ? renderBlocks(link.link_blocks, { goHref: goBlock, releases: blockReleases, scheme, img: (u) => link.block_img?.[u] || u }) : "";
+  const blocksHtml = blockMode ? renderBlocks(link.link_blocks, { goHref: goBlock, releases: blockReleases, autoReleases, scheme, img: (u) => link.block_img?.[u] || u }) : "";
   const releaseGrid = releases.length && !blockMode
     ? `<p class="choose">Neueste Releases</p><div class="releases">${releases
         .map(

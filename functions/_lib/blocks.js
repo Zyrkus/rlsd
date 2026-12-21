@@ -1,7 +1,7 @@
 // Bio-Baukasten: Blöcke einer Bio-Seite (Tabelle link_blocks).
 //   custom_link  Button mit Beschriftung und Ziel          { label, url, service? }
 //   socials      Icon-Leiste                               { items: [{ service, url }] }
-//   release      Karte zu einem Release des Workspace      { link_id }
+//   release      Karte zu einem Release des Workspace      { link_id } oder { auto: true, count } = die neuesten Releases automatisch
 //   heading      Zwischenüberschrift                       { text }
 //   text         Textabsatz                                { text }
 //   image        Bild, optional mit Ziel                   { url, alt?, href? }
@@ -80,6 +80,9 @@ export function sanitizeBlocks(input) {
         .filter((it) => it.service && HTTPS.test(it.url));
       if (!items.length) { errors.push([`block-${i}`, `${n}: Mindestens ein Social-Link mit https:// nötig.`]); return; }
       data = { items };
+    } else if (b.kind === "release" && d.auto) {
+      // Automatische Liste: die neuesten veröffentlichten Releases des Workspace
+      data = { auto: true, count: Math.min(24, Math.max(1, parseInt(d.count, 10) || 6)) };
     } else if (b.kind === "release") {
       if (!UUID.test(d.link_id || "")) { errors.push([`block-${i}`, `${n}: Bitte ein Release wählen.`]); return; }
       data = { link_id: d.link_id };
@@ -105,7 +108,7 @@ export function sanitizeBlocks(input) {
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
 // HTML der Blöcke. goHref(blockId, item) liefert die Tracking-Adresse, releases = { link_id: Release }, img = Bildadresse (ggf. über die eigene Domain)
-export function renderBlocks(blocks, { goHref, releases = {}, scheme = "dark", img = (u) => u }) {
+export function renderBlocks(blocks, { goHref, releases = {}, autoReleases = {}, scheme = "dark", img = (u) => u }) {
   const ink = (info) => (scheme === "dark" ? info.inkDark || info.color : info.ink || info.color);
   return (blocks || [])
     .filter((b) => b.visible !== false)
@@ -126,6 +129,13 @@ export function renderBlocks(blocks, { goHref, releases = {}, scheme = "dark", i
         const info = serviceInfo(svc);
         return `<nav class="services block-link"><a class="svc" href="${esc(goHref(b.id))}" data-service="custom" rel="nofollow" style="--svc:${info.color};--svc-fg:${info.fg};--svc-ink:${ink(info)}">
         <span class="svc-badge" aria-hidden="true">${iconSvg(svc, 22)}</span><span class="svc-name">${esc(d.label || "Link")}</span><span class="svc-action">Öffnen</span></a></nav>`;
+      }
+      if (b.kind === "release" && d.auto) {
+        const list = autoReleases[b.id] || [];
+        if (!list.length) return "";
+        return `<div class="releases block-releases">${list.map((r, n) => `<a class="rel" href="${esc(goHref(b.id, n))}">${
+          r.cover_url ? `<img src="${esc(r.cover_url)}" alt="" loading="lazy" width="200" height="200">` : `<span class="rel-ph"></span>`
+        }<b>${esc(r.title || r.slug)}</b>${r.artist ? `<small>${esc(r.artist)}</small>` : ""}</a>`).join("")}</div>`;
       }
       if (b.kind === "release") {
         const r = releases[d.link_id];
