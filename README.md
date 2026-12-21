@@ -28,7 +28,7 @@ Privates Repository `rlsd` mit diesem Ordner.
 
 ### 2. Supabase (10 Min.)
 1. supabase.com → **New project** `rlsd` → Region **Central EU (Frankfurt)**, sicheres DB-Passwort speichern.
-2. **SQL Editor** → nacheinander ausführen: `supabase/001_init.sql`, `supabase/003_linkfire_features.sql`, `supabase/005_rechtliches.sql`
+2. **SQL Editor** → nacheinander ausführen: `supabase/001_init.sql`, `supabase/003_features.sql`, `supabase/005_rechtliches.sql`
    (bei älteren Installationen vorher `002_admin.sql`).
 3. Optional zum Testen: `supabase/004_testdaten_treegarten.sql` – legt den Test-Workspace „Treegarten“ mit
    12 Kanälen und einer Bio-Seite an. Ohne diese Datei startet das Tool leer.
@@ -123,7 +123,7 @@ Standard-Dienste pro Workspace, bedingte Weiterleitungen, Pixel pro Workspace/La
 Bio-Blöcke, E-Mail-Fans (Double-Opt-in), Pre-Saves, Nutzer & Rollen.
 
 ## Nächste Ausbaustufen (laut Plan)
-Linkfire-Import (CSV), Pre-Save, Abo-Pläne, Dashboard mit Zeitverlauf.
+Import bestehender Links (CSV), Pre-Save, Abo-Pläne, Dashboard mit Zeitverlauf.
 
 ## Nutzerverwaltung
 

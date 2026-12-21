@@ -151,8 +151,8 @@ $$;
 -- Startdaten
 -- Keine Startdaten: Workspaces werden im Admin angelegt (Testdaten: 004_testdaten_treegarten.sql).
 
--- ===== 003_linkfire_features.sql =====
--- 003: Datenmodell für den Linkfire-Funktionsumfang.
+-- ===== 003_features.sql =====
+-- 003: Datenmodell für den erweiterten Funktionsumfang.
 -- Sofort genutzt: Tags, Fallback-URL, Social Cards, Einstellungen, Designs (theme).
 -- Vorbereitet (Tabellen stehen, Oberfläche folgt): Shows, Kanäle, Dienst-Standards pro Workspace,
 -- bedingte Weiterleitungen, Pixel/Integrationen, Bio-Blöcke, Fans (E-Mail), Pre-Saves, Nutzer & Rollen.
