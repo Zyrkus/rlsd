@@ -1498,7 +1498,7 @@
         listEl.innerHTML = "";
         var items = users.filter(function (u) {
           var hay = [u.email, u.name].concat(u.memberships.map(function (m) { return m.name; })).join(" ").toLowerCase();
-          var okF = up.filter === "all" || (up.filter === "off" ? u.disabled : up.filter === "none" ? !u.memberships.length : !u.disabled);
+          var okF = up.filter === "all" || (up.filter === "off" ? u.disabled : up.filter === "op" ? u.operator : up.filter === "none" ? !u.memberships.length : !u.disabled);
           return okF && (!query || hay.indexOf(query) >= 0);
         }).sort(USORTS[up.sort].fn);
         countEl.textContent = items.length + (items.length === 1 ? " Konto" : " Konten");
@@ -1513,6 +1513,7 @@
               ? u.memberships.slice(0, 4).map(function (m) { return h("span", { class: "tag", text: m.name + " · " + (ROLE_LABEL[m.role] || m.role) }); }).concat(u.memberships.length > 4 ? [h("span", { class: "muted small", text: "+" + (u.memberships.length - 4) })] : [])
               : h("span", { class: "muted small", text: "kein Workspace" })),
             h("span", { class: "muted small user-login", text: u.last_login_at ? "zuletzt " + new Date(u.last_login_at).toLocaleDateString("de-DE") : "noch nie angemeldet" }),
+            u.operator ? h("span", { class: "pill published", text: "Betreiber" }) : null,
             u.disabled ? h("span", { class: "pill archived", text: "Gesperrt" }) : null,
             h("button", { class: "btn small", type: "button", text: "Bearbeiten", onclick: function () { openUserEditor(u); } })));
         });
@@ -1522,9 +1523,9 @@
         h("header", { class: "page-head" },
           h("div", null, h("h1", { text: "Nutzer" }), h("p", { class: "muted", text: users.length + (users.length === 1 ? " Konto" : " Konten") + " in allen Workspaces" })),
           h("div", { class: "head-actions" }, h("button", { class: "btn primary", type: "button", text: "+ Nutzer anlegen", onclick: function () { openUserCreate(); } }))),
-        h("div", { class: "hint soft" }, "Betreiber (Superadmins) werden über das Secret OPERATOR_EMAILS festgelegt und erscheinen hier nur, wenn sie auch als Team-Mitglied angelegt sind."),
+        h("div", { class: "hint soft" }, "Betreiber (Superadmins) sehen und verwalten alle Workspaces und Nutzer. Die Rolle vergibst du pro Konto unter „Bearbeiten“. Adressen im Secret OPERATOR_EMAILS sind immer Betreiber (Notzugang)."),
         h("div", { class: "list-tools" },
-          selectOf("Filtern", [["all", "Alle Konten"], ["active", "Aktiv"], ["off", "Gesperrt"], ["none", "Ohne Workspace"]], up.filter, function (v) { up.filter = v; savePrefs(UKEY, up); draw(); }),
+          selectOf("Filtern", [["all", "Alle Konten"], ["active", "Aktiv"], ["off", "Gesperrt"], ["op", "Betreiber"], ["none", "Ohne Workspace"]], up.filter, function (v) { up.filter = v; savePrefs(UKEY, up); draw(); }),
           h("div", { class: "list-controls" },
             h("input", { class: "search", type: "search", placeholder: "Suchen: Name, E-Mail, Workspace …", oninput: function (e) { query = e.target.value.trim().toLowerCase(); draw(); } }),
             selectOf("Sortieren", Object.keys(USORTS).map(function (k) { return [k, USORTS[k].label]; }), up.sort, function (v) { up.sort = v; savePrefs(UKEY, up); draw(); }))),
@@ -1541,16 +1542,18 @@
     var ws = h("select", null, [h("option", { value: "", text: "Kein Workspace (später zuordnen)" })].concat(wss.map(function (w) { return h("option", { value: w.slug, text: w.name }); })));
     var role = h("select", null, Object.keys(ROLE_LABEL).map(function (r) { return h("option", { value: r, text: ROLE_LABEL[r], selected: r === "editor" }); }));
     var invite = h("input", { type: "checkbox", checked: true });
+    var isOp = h("input", { type: "checkbox" });
     var err = h("p", { class: "form-error" });
     var go = h("button", { class: "btn primary", type: "submit", text: "Konto anlegen" });
     var m = modalBox("Nutzer anlegen", h("form", { onsubmit: function (e) {
       e.preventDefault(); go.disabled = true; err.textContent = "";
-      api("users", { method: "POST", body: { email: email.value, name: name.value, workspace: ws.value, role: role.value, invite: invite.checked } })
+      api("users", { method: "POST", body: { email: email.value, name: name.value, workspace: ws.value, role: role.value, invite: invite.checked, is_operator: isOp.checked } })
         .then(function (r) { m.close(); toast(r.mailed ? "Konto angelegt – Anmelde-Code gesendet" : "Konto angelegt"); route(); })
         .catch(function (e2) { err.textContent = e2.message || "Fehler"; }).then(function () { go.disabled = false; });
     } },
       h("label", { text: "E-Mail" }), email, h("label", { text: "Anzeigename" }), name,
       h("label", { text: "Workspace und Rolle" }), h("div", { class: "team-add-row" }, ws, role),
+      h("label", { class: "check" }, isOp, h("span", { text: "Betreiber (Superadmin): sieht und verwaltet alles" })),
       h("label", { class: "check" }, invite, h("span", { text: "Anmelde-Code jetzt per Mail senden" })),
       err, h("div", { class: "modal-actions" }, h("button", { class: "btn", type: "button", text: "Abbrechen", onclick: function () { m.close(); } }), go)));
     email.focus();
@@ -1558,8 +1561,9 @@
 
   function openUserEditor(u) {
     var name = h("input", { value: u.name || "", maxlength: 120, placeholder: "Anzeigename" });
-    var email = h("input", { type: "email", value: u.email, autocomplete: "off", disabled: u.operator });
+    var email = h("input", { type: "email", value: u.email, autocomplete: "off", disabled: !!u.env_operator });
     var off = h("input", { type: "checkbox", checked: !!u.disabled });
+    var op = h("input", { type: "checkbox", checked: !!u.operator, disabled: !!u.env_operator });
     var err = h("p", { class: "form-error" });
     var memberBox = h("div", { class: "team-list" });
     var wss = workspacesCache || [];
@@ -1588,7 +1592,9 @@
     var m = modalBox("Konto bearbeiten", h("div", { class: "settings" },
       h("label", { text: "Anzeigename" }), name,
       h("label", { text: "E-Mail (Anmelde-Adresse)" }), email,
-      h("p", { class: "hint-text", text: u.operator ? "Betreiber-Adresse – wird in den Secrets verwaltet." : "Bei einer Änderung geht der Anmelde-Code künftig an die neue Adresse. Laufende Anmeldungen bleiben bestehen." }),
+      h("p", { class: "hint-text", text: u.env_operator ? "Betreiber-Adresse – wird in den Secrets verwaltet." : "Bei einer Änderung geht der Anmelde-Code künftig an die neue Adresse. Laufende Anmeldungen bleiben bestehen." }),
+      h("label", { class: "check" }, op, h("span", { text: "Betreiber (Superadmin): sieht und verwaltet alle Workspaces und Nutzer" })),
+      u.env_operator ? h("p", { class: "hint-text", text: "Diese Adresse steht im Secret OPERATOR_EMAILS und bleibt immer Betreiber." }) : null,
       h("label", { class: "check" }, off, h("span", { text: "Konto sperren (Zugriff endet sofort)" })),
       h("h3", { class: "sub-head", text: "Workspaces" }), memberBox,
       free.length ? h("div", { class: "team-add-row" }, addWs, addRole, h("button", { class: "btn", type: "button", text: "Hinzufügen", onclick: function () {
@@ -1605,7 +1611,8 @@
     save.addEventListener("click", function () {
       err.textContent = ""; save.disabled = true;
       var body = { name: name.value, disabled: off.checked };
-      if (!u.operator && email.value.trim().toLowerCase() !== u.email) body.email = email.value;
+      if (!u.env_operator && op.checked !== !!u.operator) body.is_operator = op.checked;
+      if (!u.env_operator && email.value.trim().toLowerCase() !== u.email) body.email = email.value;
       api("users/" + u.id, { method: "PUT", body: body })
         .then(function () { m.close(); toast("Gespeichert"); route(); })
         .catch(function (e) { err.textContent = e.message || "Speichern fehlgeschlagen."; })

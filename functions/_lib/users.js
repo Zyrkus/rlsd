@@ -74,9 +74,9 @@ export async function verifyLoginCode(env, emailRaw, codeRaw) {
 export async function loadAccess(env, session) {
   if (!session) return null;
   if (session.op) return { op: true, email: session.email || null, uid: null, roles: {} };
-  const operator = isOperatorEmail(env, session.email);
-  const [user] = await select(env, "app_users", `select=id,email,name,disabled&id=eq.${session.uid}&limit=1`);
+  const [user] = await select(env, "app_users", `select=id,email,name,disabled,is_operator&id=eq.${session.uid}&limit=1`);
   if (user?.disabled) return null;
+  const operator = isOperatorEmail(env, session.email) || !!user?.is_operator;
   if (!user && !operator) return null;
   if (operator) return { op: true, email: session.email, uid: session.uid, roles: {} };
   const rows = await select(env, "members", `select=workspace_id,role&user_id=eq.${session.uid}`);
@@ -151,14 +151,15 @@ export async function countOwners(env, wsId) {
 
 // ---------- Alle Nutzer (nur Betreiber) ----------
 export async function listAllUsers(env) {
-  const users = await select(env, "app_users", "select=id,email,name,disabled,created_at,last_login_at&order=email.asc&limit=1000");
+  const users = await select(env, "app_users", "select=id,email,name,disabled,is_operator,created_at,last_login_at&order=email.asc&limit=1000");
   if (!users.length) return [];
   const members = await select(env, "members", "select=workspace_id,user_id,role&limit=5000");
   const wss = await select(env, "workspaces", "select=id,slug,name&limit=1000");
   const wsById = Object.fromEntries(wss.map((w) => [w.id, w]));
   return users.map((u) => ({
     ...u,
-    operator: isOperatorEmail(env, u.email),
+    env_operator: isOperatorEmail(env, u.email),
+    operator: isOperatorEmail(env, u.email) || !!u.is_operator,
     memberships: members.filter((m) => m.user_id === u.id && wsById[m.workspace_id]).map((m) => ({ slug: wsById[m.workspace_id].slug, name: wsById[m.workspace_id].name, role: m.role })),
   }));
 }
@@ -181,8 +182,10 @@ export async function authDeleteUser(env, id) {
   if (!res.ok && res.status !== 404) console.error("Auth-Konto löschen fehlgeschlagen", res.status);
 }
 
-export async function createUser(env, emailRaw, name) {
-  return ensureUser(env, normEmail(emailRaw), name);
+export async function createUser(env, emailRaw, name, isOperator = false) {
+  const user = await ensureUser(env, normEmail(emailRaw), name);
+  if (isOperator) await update(env, "app_users", `id=eq.${user.id}`, { is_operator: true });
+  return user;
 }
 
 export async function deleteUserRows(env, id) {

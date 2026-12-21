@@ -185,4 +185,15 @@ assert.equal((await call(`users/${r.data.id}`, { method: "DELETE", cookie: boss 
 assert.ok(!db.app_users.some((u) => u.id === r.data.id) && !db.members.some((m) => m.user_id === r.data.id));
 assert.equal(authCalls.at(-1).method, "DELETE");
 
+// --- Betreiber als Rolle in der Datenbank
+assert.equal((await call("users", { cookie: vw })).status, 403, "ohne Rolle kein Zugriff");
+assert.equal((await call(`users/${U_VW}`, { method: "PUT", cookie: boss, body: { is_operator: true } })).status, 200);
+assert.equal((await call("users", { cookie: vw })).status, 200, "Rolle wirkt sofort");
+assert.equal((await call("workspaces", { cookie: vw })).data.length, 2, "Betreiber sieht alle Workspaces");
+assert.equal((await call(`users/${U_VW}`, { method: "PUT", cookie: vw, body: { is_operator: false } })).status, 400, "sich selbst nicht herabstufen");
+assert.equal((await call(`users/${U_VW}`, { method: "PUT", cookie: boss, body: { is_operator: false } })).status, 200);
+assert.equal((await call("users", { cookie: vw })).status, 403, "Entzug wirkt sofort");
+db.app_users.push({ id: "e0000000-0000-4000-8000-0000000000bb", email: "boss@zyrkus.com", disabled: false });
+assert.equal((await call("users/e0000000-0000-4000-8000-0000000000bb", { method: "PUT", cookie: boss, body: { is_operator: false } })).status, 400, "Secret-Betreiber bleibt Betreiber");
+
 console.log("users.test.mjs: alle Tests bestanden");

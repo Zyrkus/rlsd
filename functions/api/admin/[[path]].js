@@ -597,7 +597,7 @@ async function usersRoute(env, access, rest, method, request) {
     if (isOperatorEmail(env, email)) return fail(400, "Betreiber-Adressen werden in den Secrets verwaltet.", "email");
     const [dup] = await select(env, "app_users", `select=id&email=eq.${encodeURIComponent(email)}&limit=1`);
     if (dup) return fail(409, "Diese E-Mail-Adresse hat schon ein Konto.", "email");
-    const user = await createUser(env, email, clean(body.name, 120));
+    const user = await createUser(env, email, clean(body.name, 120), body.is_operator === true);
     if (body.workspace && ROLES.includes(body.role)) {
       const ws = await wsBySlug(env, String(body.workspace));
       if (!ws) return fail(404, "Workspace nicht gefunden.", "workspace");
@@ -610,7 +610,7 @@ async function usersRoute(env, access, rest, method, request) {
 
   if (rest.length === 1 && UUID.test(rest[0])) {
     const id = rest[0];
-    const [user] = await select(env, "app_users", `select=id,email,name,disabled&id=eq.${id}&limit=1`);
+    const [user] = await select(env, "app_users", `select=id,email,name,disabled,is_operator&id=eq.${id}&limit=1`);
     if (!user) return fail(404, "Konto nicht gefunden.");
     const self = !!access.uid && access.uid === id;
 
@@ -621,6 +621,11 @@ async function usersRoute(env, access, rest, method, request) {
       if (body.disabled !== undefined) {
         if (self && body.disabled) return fail(400, "Du kannst dein eigenes Konto nicht sperren.");
         patch.disabled = !!body.disabled;
+      }
+      if (body.is_operator !== undefined) {
+        if (isOperatorEmail(env, user.email)) return fail(400, "Diese Adresse ist über das Secret OPERATOR_EMAILS immer Betreiber.");
+        if (self && !body.is_operator) return fail(400, "Du kannst dir die Betreiber-Rolle nicht selbst entziehen.");
+        patch.is_operator = !!body.is_operator;
       }
       if (body.email !== undefined) {
         const email = normEmail(body.email);
