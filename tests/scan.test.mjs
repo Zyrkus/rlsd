@@ -51,7 +51,7 @@ ok(parseSpotifyMeta('<meta property="og:description" content="Treegarten · Cour
 // Spotify-Link ohne Schlüssel
 let r = await scan(detectInput("https://open.spotify.com/album/2s5tnB1CTIEu5xAuzwTUK7"));
 ok(r.title === "Courtyard" && r.artist === "Treegarten" && r.kind === "EP", "Spotify: Titel, Artist, Art");
-ok(svcs(r) === "spotify,apple_music,deezer", "Spotify → Apple Music + Deezer gefunden: " + svcs(r));
+ok(svcs(r) === "spotify,apple_music,deezer,itunes", "Spotify → Apple Music + Deezer gefunden: " + svcs(r));
 ok(r.upc === "882557257768" && r.label === "Treegarten" && r.releaseDate === "2026-09-18", "UPC, Label, Datum über Deezer");
 ok(r.destinations.find((d) => d.service === "apple_music").url === "https://music.apple.com/de/album/courtyard-ep/6784840284", "Apple-Link ohne ?uo=4");
 ok(r.missing.map((m) => m.service).join(",") === "youtube_music,amazon_music,tidal,soundcloud", "Fehlende Dienste mit Such-Link: " + r.missing.map((m) => m.service));
@@ -60,7 +60,8 @@ ok(calls.every((c) => !/artist%3A|artist:"/.test(c)), "keine Deezer-Spezialsuche
 
 // UPC allein
 r = await scan(detectInput("882557257768"));
-ok(svcs(r) === "apple_music,deezer" && r.title === "Courtyard", "UPC → Deezer + Apple, Titel: " + svcs(r));
+ok(svcs(r) === "apple_music,deezer,itunes" && r.title === "Courtyard", "UPC → Deezer + Apple + iTunes Store, Titel: " + svcs(r));
+ok(r.destinations.find((d) => d.service === "itunes")?.url === "https://itunes.apple.com/de/album/courtyard-ep/6784840284?app=itunes", "iTunes-Store-Link aus Apple-Link abgeleitet");
 
 // ISRC
 r = await scan(detectInput("QT6EC2660490"));
@@ -68,7 +69,7 @@ ok(r.destinations.some((d) => d.service === "deezer") && r.upc === "882557257768
 
 // Deezer-Link als Start
 r = await scan(detectInput("https://www.deezer.com/de/album/1014411231"));
-ok(svcs(r) === "apple_music,deezer" && r.artist === "Treegarten", "Deezer-Link → Apple Music");
+ok(svcs(r) === "apple_music,deezer,itunes" && r.artist === "Treegarten", "Deezer-Link → Apple Music + iTunes");
 
 // Text
 r = await scan(detectInput("Treegarten - Courtyard"));
@@ -77,7 +78,7 @@ ok(svcs(r).includes("deezer") && svcs(r).includes("apple_music"), "„Treegarten
 // Mit kostenlosen Schlüsseln (TIDAL, Spotify, YouTube)
 const KEYS = { TIDAL_CLIENT_ID: "a", TIDAL_CLIENT_SECRET: "b", SPOTIFY_CLIENT_ID: "c", SPOTIFY_CLIENT_SECRET: "d", YOUTUBE_API_KEY: "k" };
 r = await scan(detectInput("882557257768"), { env: KEYS });
-ok(svcs(r) === "spotify,apple_music,youtube_music,deezer,tidal", "UPC mit Schlüsseln: " + svcs(r));
+ok(svcs(r) === "spotify,apple_music,youtube_music,deezer,tidal,itunes", "UPC mit Schlüsseln: " + svcs(r));
 ok(r.destinations.find((d) => d.service === "spotify").url === "https://open.spotify.com/album/2s5tnB1CTIEu5xAuzwTUK7", "Spotify per UPC, ohne ?si");
 ok(r.destinations.find((d) => d.service === "spotify").fuzzy === undefined, "Spotify per UPC ist sicher (nicht fuzzy)");
 ok(r.destinations.find((d) => d.service === "youtube_music").url === "https://music.youtube.com/playlist?list=OLAK5uy_abc", "YouTube Music: nur OLAK5uy-Album-Playlist");
