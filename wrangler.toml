@@ -13,6 +13,8 @@ META_API_VERSION = "v21.0"
 # Öffentliche Adresse für kopierte Links. Leer = die Adresse, unter der das Tool läuft (zum Testen rlsd.pages.dev).
 # Später die eigene RLSD-Domain eintragen.
 PUBLIC_BASE_URL = ""
+# Eigene Kurzdomain: Kurz-URLs lauten dann https://rlsd.me/<code>
+SHORT_HOST = "rlsd.me"
 # Testbetrieb: "1" = Seiten erscheinen nicht in Suchmaschinen. Zum öffentlichen Start auf "" setzen.
 NOINDEX = "1"
 # Betreiber (für /impressum und /datenschutz). Mehrzeilige Adresse mit " | " trennen.
