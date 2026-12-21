@@ -1255,7 +1255,7 @@
     var bgUpBtn = h("button", { class: "btn small", type: "button", text: "Foto hochladen" });
     var bgThumb = h("div", { class: "bg-thumb" });
     var bgRemoveBtn = h("button", { class: "linklike", type: "button", text: "Entfernen", onclick: function () { state.bg_image = ""; bgShow(); dirty = true; refresh(); } });
-    var bgSrcSeg = seg([["default", "Standard"], ["cover", "Cover"], ["image", "Eigenes Foto"]], function () { return state.bg_src; }, function (v) { state.bg_src = v; });
+    var bgSrcSeg = seg([["default", "Standard"], ["cover", "Cover"], ["image", "Eigenes Foto"]], function () { return state.bg_src; }, function (v) { state.bg_src = v; if (v === "cover" && !state.bg_blur && !state.bg_fade) { state.bg_blur = 1; state.bg_fade = 1; } });
     var bgFadeSeg = seg([[0, "Aus"], [1, "Nach unten"]], function () { return state.bg_fade; }, function (v) { state.bg_fade = v; });
     var bgBlurSeg = seg([[0, "Keine"], [1, "Leicht"], [2, "Stark"]], function () { return state.bg_blur; }, function (v) { state.bg_blur = v; });
     var bgDimSeg = seg([[0, "Keine"], [1, "Leicht"], [2, "Stark"]], function () { return state.bg_dim; }, function (v) { state.bg_dim = v; });
