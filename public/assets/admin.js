@@ -395,7 +395,7 @@
       h("form", { class: "team-add", onsubmit: function (e) {
         e.preventDefault(); add.disabled = true;
         api("workspaces/" + ws.slug + "/members", { method: "POST", body: { email: email.value, role: role.value } })
-          .then(function () { toast("Eingeladen"); email.value = ""; return load(); })
+          .then(function (r) { toast(r && r.mailed ? "Eingeladen – Anmelde-Code per Mail gesendet" : "Eingeladen – Person kann sich jetzt mit E-Mail-Code anmelden"); email.value = ""; return load(); })
           .catch(onError).then(function () { add.disabled = false; });
       } },
         h("label", { for: "tm-mail", text: "Person einladen" }),

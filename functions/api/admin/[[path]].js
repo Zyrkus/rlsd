@@ -184,7 +184,10 @@ async function membersRoute(env, access, ws, rest, method, request) {
     if (body.role === "owner" && !isOwner) return fail(403, "Besitzer kann nur ein Besitzer ernennen.");
     const r = await addMember(env, ws.id, email, body.role, clean(body.name, 80));
     if (r.already) return fail(409, "Diese Person ist schon im Team.", "email");
-    return json({ ok: true, user_id: r.user_id }, 201);
+    // Einladung = Anmelde-Code per Mail, damit die Person sofort Bescheid weiß
+    let mailed = false;
+    try { mailed = (await sendLoginCode(env, email)).ok === true; } catch (e) { console.error("Einladungsmail", e && e.message); }
+    return json({ ok: true, user_id: r.user_id, mailed }, 201);
   }
 
   if (rest.length === 1 && UUID.test(rest[0])) {
