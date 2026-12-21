@@ -1,4 +1,5 @@
 import { pickDestinations, serviceInfo, iconSvg } from "./services.js";
+import { renderBlocks } from "./blocks.js";
 
 export const esc = (s) =>
   String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -18,7 +19,7 @@ const safeColor = (c, fallback) => (/^#[0-9a-fA-F]{6}$/.test(c || "") ? c : fall
 // ---------- Landingpage eines Links ----------
 export const STYLES = ["cards", "brand", "minimal", "outline"];
 
-export function renderLanding({ link, country, brand, pixelId, tiktokId = null, clickEvent = "lead", source = null, query, channel = null, releases = [], workspaceSlug = "" }) {
+export function renderLanding({ link, country, brand, pixelId, tiktokId = null, clickEvent = "lead", source = null, query, channel = null, releases = [], workspaceSlug = "", blockReleases = {} }) {
   const destinations = pickDestinations(link.link_destinations || [], country);
   const passThrough = new URLSearchParams();
   for (const k of ["utm_source", "utm_medium", "utm_campaign", "utm_content", "fbclid", "ttclid"]) {
@@ -32,6 +33,8 @@ export function renderLanding({ link, country, brand, pixelId, tiktokId = null, 
   const glass = link.theme?.scheme === "glass";
   const scheme = link.theme?.scheme === "dark" || glass ? "dark" : "light";
   const isBio = link.type === "bio";
+  // Bio-Baukasten: sind Blöcke angelegt, ersetzen sie Icon-Leiste, Buttons und Release-Liste
+  const blockMode = isBio && (link.link_blocks || []).length > 0;
   const bgSrc = ["cover", "image"].includes(link.theme?.bg_src) ? link.theme.bg_src : link.theme?.bg_image ? "image" : "default";
   const bgRaw = bgSrc === "cover" ? link.cover_url : bgSrc === "image" ? link.theme?.bg_image : "";
   const bgImage = /^(\/img\/|https:\/\/)/.test(bgRaw || "") ? esc(bgRaw) : "";
@@ -46,8 +49,8 @@ export function renderLanding({ link, country, brand, pixelId, tiktokId = null, 
     `/go/${encodeURIComponent(link.id)}/${encodeURIComponent(service)}${id ? "/" + encodeURIComponent(id) : ""}${qs ? "?" + qs : ""}`;
 
   // Bei Bio-Seiten wandern Social-Profile in eine Icon-Leiste
-  const socials = isBio ? destinations.filter((d) => serviceInfo(d.service).group === "social") : [];
-  const buttons = isBio ? destinations.filter((d) => serviceInfo(d.service).group !== "social") : destinations;
+  const socials = isBio && !blockMode ? destinations.filter((d) => serviceInfo(d.service).group === "social") : [];
+  const buttons = blockMode ? [] : isBio ? destinations.filter((d) => serviceInfo(d.service).group !== "social") : destinations;
 
   const rows = buttons
     .map((d) => {
@@ -90,7 +93,9 @@ export function renderLanding({ link, country, brand, pixelId, tiktokId = null, 
         .join("")}</nav>`
     : "";
 
-  const releaseGrid = releases.length
+  const goBlock = (id, item) => `/go/${encodeURIComponent(link.id)}/block/${encodeURIComponent(id)}${item != null ? "/" + item : ""}${qs ? "?" + qs : ""}`;
+  const blocksHtml = blockMode ? renderBlocks(link.link_blocks, { goHref: goBlock, releases: blockReleases, scheme, img: (u) => link.block_img?.[u] || u }) : "";
+  const releaseGrid = releases.length && !blockMode
     ? `<p class="choose">Neueste Releases</p><div class="releases">${releases
         .map(
           (r) => `<a class="rel" href="/${esc(workspaceSlug)}/${esc(r.slug)}">${
@@ -167,7 +172,7 @@ ${link.og_image || link.cover_original ? `<meta property="og:image" content="${e
   ${head}
   ${shows.length ? `<p class="choose">Tourdaten</p><div class="shows">${showRows}</div>` : link.type === "tour" ? `<p class="sub">Neue Termine folgen bald.</p>` : ""}
   ${rows ? `${isBio ? "" : `<p class="choose">${choose}</p>`}<nav class="services">${rows}</nav>` : shows.length || isBio ? "" : `<p class="choose">${choose}</p><p class="empty">Links folgen in Kürze.</p>`}
-  ${releaseGrid}
+  ${blockMode ? `<div class="blocks">${blocksHtml}</div>` : releaseGrid}
 </main>
 <footer>
   ${owner ? `<span class="owner">Eine Seite von ${esc(owner)}</span>` : ""}

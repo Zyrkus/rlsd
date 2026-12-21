@@ -186,7 +186,8 @@ export async function onRequestGet(context) {
   }
 
   let releases = [];
-  if (link.type === "bio" && link.settings?.show_releases) {
+  const blockMode = link.type === "bio" && (link.link_blocks || []).length > 0;
+  if (link.type === "bio" && link.settings?.show_releases && !blockMode) {
     releases = await loadReleases(env, link.workspace_id, link.id).catch(() => []);
   }
   // Cover nur über die eigene Domain laden (keine IP-Übertragung an Musikdienste beim Seitenaufruf)
@@ -194,6 +195,17 @@ export async function onRequestGet(context) {
   link.cover_url = await proxied(env, link.cover_url);
   if (link.theme?.bg_image) link.theme = { ...link.theme, bg_image: await proxied(env, link.theme.bg_image) };
   releases = await Promise.all(releases.map(async (r) => ({ ...r, cover_url: await proxied(env, r.cover_url) })));
+  // Bio-Baukasten: Release-Karten laden, Bilder über die eigene Domain ausliefern
+  let blockReleases = {};
+  if (blockMode) {
+    const ids = [...new Set(link.link_blocks.filter((b) => b.visible !== false && b.kind === "release" && UUID.test(b.data?.link_id || "")).map((b) => b.data.link_id))];
+    if (ids.length) {
+      const rows = await select(env, "links", `select=id,slug,title,artist,cover_url&id=in.(${ids.join(",")})&workspace_id=eq.${link.workspace_id}&status=eq.published`).catch(() => []);
+      for (const r of rows) blockReleases[r.id] = { ...r, cover_url: await proxied(env, r.cover_url) };
+    }
+    link.block_img = {};
+    for (const b of link.link_blocks) if (b.kind === "image" && b.data?.url) link.block_img[b.data.url] = await proxied(env, b.data.url);
+  }
   const html = renderLanding({
     link,
     country: request.cf?.country,
@@ -206,6 +218,7 @@ export async function onRequestGet(context) {
     channel,
     releases,
     workspaceSlug: link.workspaces?.slug,
+    blockReleases,
   });
   return new Response(html, { headers: htmlHeaders(60) });
 }
@@ -215,7 +228,8 @@ async function handleClick(context, url, parts) {
   const [, linkId, service, destId] = parts;
   const home = new URL("/", url).toString();
   if (!UUID.test(linkId || "") || !/^[a-z_]{2,30}$/.test(service || "")) return Response.redirect(home, 302);
-  if ((service === "custom" || service === "show") && !UUID.test(destId || "")) return Response.redirect(home, 302);
+  if ((service === "custom" || service === "show" || service === "block") && !UUID.test(destId || "")) return Response.redirect(home, 302);
+  const blockItem = service === "block" && /^\d{1,2}$/.test(parts[4] || "") ? parseInt(parts[4], 10) : null;
 
   const country = request.cf?.country || null;
   const filter =
@@ -223,7 +237,9 @@ async function handleClick(context, url, parts) {
       ? `id=eq.${destId}&link_id=eq.${linkId}`
       : `link_id=eq.${linkId}&service=eq.${service}`;
   const rows =
-    service === "show"
+    service === "block"
+      ? await blockTarget(env, linkId, destId, blockItem)
+      : service === "show"
       ? (await select(env, "link_shows", `select=ticket_url,links!inner(settings,workspace_id)&id=eq.${destId}&link_id=eq.${linkId}&links.status=eq.published`).catch(() => []))
           .filter((r) => r.ticket_url)
           .map((r) => ({ url: r.ticket_url, country: null, links: r.links }))
@@ -280,6 +296,8 @@ async function handleClick(context, url, parts) {
             utm_campaign: url.searchParams.get("utm_campaign"),
             utm_content: url.searchParams.get("utm_content"),
             channel_code: CODE.test(ch) ? ch : null,
+            block_id: service === "block" ? destId : null,
+            block_item: service === "block" ? blockItem : null,
             source: validSource(url.searchParams.get("src")) || detectSource(url, request),
             visitor: await visitorId(env, request, wsId).catch(() => null),
             event_id: eventId,
@@ -299,11 +317,27 @@ async function handleClick(context, url, parts) {
       "Cache-Control": "no-store",
       "Referrer-Policy": "no-referrer",
       // Nur wenn im Link aktiviert: merkt sich den gewählten Dienst (nur der Dienstname) für den nächsten Besuch
-      ...(target.links?.settings?.redirect_returning && service !== "custom" && service !== "show"
+      ...(target.links?.settings?.redirect_returning && service !== "custom" && service !== "show" && service !== "block"
         ? { "Set-Cookie": `sl_pref=${service}; Path=/; Max-Age=15552000; SameSite=Lax; Secure` }
         : {}),
     },
   });
+}
+
+// Ziel eines Bio-Blocks (Link, Icon aus der Leiste, Bild mit Ziel oder Release-Karte) – nur bei veröffentlichten Seiten
+async function blockTarget(env, linkId, blockId, item) {
+  const [b] = await select(env, "link_blocks", `select=kind,data,visible,links!inner(settings,workspace_id,status)&id=eq.${blockId}&link_id=eq.${linkId}&links.status=eq.published&limit=1`).catch(() => []);
+  if (!b || b.visible === false) return [];
+  const d = b.data || {};
+  let url = null;
+  if (b.kind === "custom_link") url = d.url;
+  else if (b.kind === "image") url = d.href;
+  else if (b.kind === "socials") url = (d.items || [])[item ?? 0]?.url;
+  else if (b.kind === "release") {
+    const [r] = await select(env, "links", `select=short_code&id=eq.${encodeURIComponent(d.link_id || "")}&workspace_id=eq.${b.links.workspace_id}&status=eq.published&limit=1`).catch(() => []);
+    if (r?.short_code) url = `/s/${r.short_code}`;
+  }
+  return /^(https:\/\/|\/s\/[\w-]+$)/.test(url || "") ? [{ url, country: null, links: b.links }] : [];
 }
 
 // Seite, von der das Ereignis kommt (für Meta/TikTok): nur die eigene Landingpage, sonst die aktuelle Adresse
