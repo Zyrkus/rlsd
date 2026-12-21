@@ -238,26 +238,67 @@ async function findSpotify(env, { upc, isrc, artist, title, isRelease }) {
 // YouTube Music: es gibt keine eigene API. Alben liegen als "OLAK5uy_…"-Playlists vom Kanal "Artist - Topic",
 // Songs als Videos desselben Kanals. Ein Treffer ist immer ein Namensabgleich (fuzzy).
 // Kosten: 100 Kontingent-Einheiten je Suche, kostenlos sind ca. 10.000 pro Tag.
+const ytInfo = { note: null };
 async function findYoutubeMusic(env, { artist, title, isRelease }) {
+  ytInfo.note = null;
   if (!env?.YOUTUBE_API_KEY || !artist || !title) return null;
   const q = encodeURIComponent(`${firstArtist(artist)} ${title}`);
   const base = `https://www.googleapis.com/youtube/v3/search?part=snippet&maxResults=10&q=${q}&key=${encodeURIComponent(env.YOUTUBE_API_KEY)}`;
   const wantArtist = norm(firstArtist(artist));
   const artistOk = (ch) => norm(String(ch || "").replace(/ - Topic$/i, "")).includes(wantArtist);
   if (isRelease) {
-    const r = await getJson(`${base}&type=playlist`);
-    const hit = r?.items?.find(
-      (x) => /^OLAK5uy_/.test(x.id?.playlistId || "") && norm(x.snippet?.title) === norm(title) && artistOk(x.snippet?.channelTitle)
+    const wantTitle = norm(title);
+    const key = encodeURIComponent(env.YOUTUBE_API_KEY);
+    const pick = (items) =>
+      items.find((x) => norm(x.snippet?.title) === wantTitle) ||
+      (wantTitle.length > 3 ? items.find((x) => norm(x.snippet?.title).startsWith(wantTitle)) : null);
+    const found = (x) => ({ url: `https://music.youtube.com/playlist?list=${x.id?.playlistId || x.id}`, fuzzy: true });
+    // Weg 1: Kanal "Artist - Topic" suchen und dessen Alben-Playlists lesen (die Playlist-Suche findet die Album-Listen oft nicht)
+    const ch = await getJson(
+      `https://www.googleapis.com/youtube/v3/search?part=snippet&maxResults=5&type=channel&q=${encodeURIComponent(firstArtist(artist) + " - Topic")}&key=${key}`
     );
-    if (hit) return { url: `https://music.youtube.com/playlist?list=${hit.id.playlistId}`, fuzzy: true };
+    const topic = ch?.items?.find((x) => / - Topic$/i.test(x.snippet?.channelTitle || x.snippet?.title || "") && artistOk(x.snippet?.channelTitle || x.snippet?.title));
+    const chId = topic?.id?.channelId;
+    if (chId) {
+      const pl = await getJson(`https://www.googleapis.com/youtube/v3/playlists?part=snippet&maxResults=50&channelId=${chId}&key=${key}`);
+      const hit = pick((pl?.items || []).filter((x) => /^OLAK5uy_/.test(x.id || "")));
+      if (hit) return found(hit);
+      if (pl) ytInfo.note = `YouTube Music: Kanal gefunden, aber kein Album „${title}“ darin (${pl.items?.length ?? 0} Playlists)`;
+    }
+    // Weg 2: klassische Playlist-Suche
+    const r = await getJson(`${base}&type=playlist`);
+    const albums = (r?.items || []).filter((x) => /^OLAK5uy_/.test(x.id?.playlistId || "") && artistOk(x.snippet?.channelTitle));
+    const hit2 = pick(albums);
+    if (hit2) return found(hit2);
+    if (!ytInfo.note && r) ytInfo.note = chId
+      ? "YouTube Music: kein passendes Album gefunden"
+      : `YouTube Music: kein Kanal „${firstArtist(artist)} - Topic“ gefunden (${r.items?.length ?? 0} Playlist-Treffer)`;
   } else {
     const r = await getJson(`${base}&type=video&videoCategoryId=10`);
+    if (r && !r.items?.length) ytInfo.note = "YouTube Music: keine Treffer";
     const hit = r?.items?.find(
       (x) => / - Topic$/i.test(x.snippet?.channelTitle || "") && norm(x.snippet?.title) === norm(title) && artistOk(x.snippet?.channelTitle)
     );
     if (hit) return { url: `https://music.youtube.com/watch?v=${hit.id.videoId}`, fuzzy: true };
   }
   return null;
+}
+
+
+// MusicBrainz: freie Datenbank, kennt zu vielen Releases Streaming-Links (per Barcode). Nur sichere Treffer.
+async function musicbrainzLinks(upc) {
+  const j = await getJson(`https://musicbrainz.org/ws/2/release?query=barcode:${encodeURIComponent(upc)}&fmt=json&limit=3`);
+  const out = [];
+  for (const rel of (j?.releases || []).slice(0, 2)) {
+    const d = await getJson(`https://musicbrainz.org/ws/2/release/${rel.id}?inc=url-rels&fmt=json`);
+    for (const r of d?.relations || []) {
+      const u = r.url?.resource;
+      const svc = u && serviceFromUrl(u);
+      if (svc && /^(apple_music|youtube_music|amazon_music|spotify|deezer|tidal|soundcloud)$/.test(svc)) out.push({ service: svc, url: u });
+    }
+    if (out.length) break;
+  }
+  return out;
 }
 
 // ---------- Hauptfunktion ----------
@@ -448,7 +489,16 @@ export async function scan(input, { env = {}, country = "de", artistHint = null,
       add("youtube_music", yt.url, undefined, yt.fuzzy);
     } else if (lastError["www.googleapis.com"]) {
       out.notes.push(`YouTube Music: Suche nicht erreichbar (${lastError["www.googleapis.com"]})`);
+    } else if (env?.YOUTUBE_API_KEY && ytInfo.note) {
+      out.notes.push(ytInfo.note);
     }
+  }
+
+  // 6b) MusicBrainz (nur mit UPC): holt, was Apple/Amazon/YouTube per Code nicht hergeben
+  if (out.upc && CORE_SERVICES.some((svc) => !has(svc) && svc !== "soundcloud")) {
+    const links = await musicbrainzLinks(out.upc);
+    if (links.length) used("MusicBrainz");
+    for (const l of links) add(l.service, l.url, "MusicBrainz");
   }
 
   const guessed = out.destinations.filter((d) => d.fuzzy).map((d) => d.service);
