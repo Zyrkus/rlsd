@@ -10,6 +10,7 @@ Labels und Artists sind Workspaces im Tool. Treegarten ist nur der erste Test-Wo
   Scanner (ein Feld: Link, UPC oder ISRC einfügen), Live-Vorschau, Statistik der letzten 30 Tage
 - 39 Dienste mit Original-Logos (Simple Icons, CC0) und 4 Button-Designs (Karten, Markenfarbe, Minimal, Pille), jeweils hell/dunkel
 - Tour-Links mit Tourdaten (Ticket-Klicks pro Show), Bio-Seiten mit Social-Icons und automatischer Release-Liste
+- Bio-Baukasten (`supabase/013_bio_bausteine.sql`): Blöcke für Links, Social-Icons, Release-Karten, Text, Überschrift und Bild, Live-Vorschau im Editor, Schnell-Anlage per Links einfügen, Klicks je Block und je Icon (läuft durch dasselbe Pixel-Tracking)
 - Kanäle mit eigenen Links und QR-Codes, Auswertung pro Kanal; Sammel-Import
 - Tags, Suche, Fallback-URL, Social Card (Titel/Text/Bild), wiederkehrende Besucher direkt weiterleiten
 - Link-Arten: Release, Pre-Release mit Countdown, Playlist, Bio, Podcast, Tour, eigene Buttons (Tickets, Merch …)

@@ -478,3 +478,23 @@ a.tab{text-decoration:none}
 .ok{color:var(--ok)}.bad{color:var(--bad)}
 .track-steps{margin:0 0 14px;padding-left:20px;font-size:.9rem;line-height:1.5}.track-steps li{margin-bottom:4px}.track-adv{margin:6px 0 12px}.track-adv summary{cursor:pointer;font-weight:600;font-size:.86rem;margin-bottom:10px}
 [hidden]{display:none!important}
+
+/* Bio-Baukasten */
+.blocks-title{margin:18px 0 4px;font-size:1rem}
+.blocks-list{display:flex;flex-direction:column;gap:8px;margin:10px 0}
+.block-card{border:1px solid var(--line,#e5e5e5);border-radius:12px;padding:10px 12px;background:#fff}
+.block-card.off{opacity:.55}
+.block-head{display:flex;align-items:center;gap:10px;margin-bottom:8px}
+.block-head b{font-size:.9rem}
+.block-clicks{font-size:.78rem;color:#6b6b6b;flex:1}
+.block-actions{margin-left:auto;display:flex;gap:4px}
+.block-fields{display:flex;flex-direction:column;gap:6px}
+.block-fields input,.block-fields textarea,.block-fields select,.social-row input,.social-row select{width:100%}
+.social-rows{display:flex;flex-direction:column;gap:6px}
+.social-row{display:grid;grid-template-columns:130px 1fr auto auto;gap:6px;align-items:center}
+.block-img-row{display:flex;align-items:center;gap:10px}
+.block-thumb{width:64px;height:64px;object-fit:cover;border-radius:8px}
+.block-add{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 14px}
+.quick-add{display:flex;flex-direction:column;gap:6px;margin-top:6px}
+.quick-add textarea{width:100%}
+.quick-actions{display:flex;flex-wrap:wrap;gap:6px}

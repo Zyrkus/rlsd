@@ -11,6 +11,7 @@ import { scan, detectInput, serviceFromUrl } from "../../_lib/scan.js";
 import { scanCache } from "../../_lib/scan-cache.js";
 import { nextRescan, runRescan } from "../../_lib/rescan.js";
 import { SERVICES, GROUPS } from "../../_lib/services.js";
+import { sanitizeBlocks } from "../../_lib/blocks.js";
 import { validateCustomHost, validateShortCode, checkDns, cnameTarget, pagesEnabled, pagesAddDomain, pagesGetDomain, pagesRemoveDomain, clearHostCache } from "../../_lib/domains.js";
 
 const SLUG = /^[a-z0-9][a-z0-9-]{0,79}$/;
@@ -739,11 +740,21 @@ async function getLink(env, id, myRole) {
   const [link] = await select(
     env,
     "links",
-    `select=*,workspaces(id,slug,name,workspace_domains(host,status),channels(id,code,name,kind)),link_destinations(id,service,label,url,country,position,source),link_shows(id,starts_on,title,venue,ticket_url,action_text,visible)&id=eq.${id}`
+    `select=*,workspaces(id,slug,name,workspace_domains(host,status),channels(id,code,name,kind)),link_destinations(id,service,label,url,country,position,source),link_shows(id,starts_on,title,venue,ticket_url,action_text,visible),link_blocks(id,position,kind,data,visible)&id=eq.${id}`
   );
   if (!link) return fail(404, "Link nicht gefunden.");
   link.link_destinations.sort((a, b) => (a.position ?? 999) - (b.position ?? 999));
   link.link_shows = (link.link_shows || []).sort((a, b) => a.starts_on.localeCompare(b.starts_on));
+  link.link_blocks = (link.link_blocks || []).sort((a, b) => (a.position ?? 0) - (b.position ?? 0));
+  // Klicks je Block (30 Tage); bei Icon-Leisten zusätzlich je Icon
+  const blockClicks = link.type === "bio" && link.link_blocks.length
+    ? await rpc(env, "rlsd_block_clicks", { p_link: id, p_since: new Date(Date.now() - 30 * 864e5).toISOString() }).catch(() => [])
+    : [];
+  for (const b of link.link_blocks) {
+    const rows = (blockClicks || []).filter((r) => r.block_id === b.id);
+    b.clicks = rows.reduce((n, r) => n + Number(r.clicks || 0), 0);
+    if (b.kind === "socials") b.item_clicks = (b.data.items || []).map((_, i) => Number(rows.find((r) => r.item === i)?.clicks || 0));
+  }
   if (link.workspaces?.channels) link.workspaces.channels.sort((a, b) => a.code.localeCompare(b.code));
   const [totals] = await select(env, "link_totals_30d", `select=*&link_id=eq.${id}`);
   const byService = await select(env, "link_clicks_by_service_30d", `select=service,clicks&link_id=eq.${id}&order=clicks.desc`);
@@ -848,6 +859,9 @@ function validateLink(body) {
 
 async function saveLink(env, id, body) {
   const { errors, link, destinations, shows } = validateLink(body || {});
+  // Bio-Blöcke nur ersetzen, wenn der Editor sie mitschickt
+  const blockCheck = Array.isArray(body?.blocks) ? sanitizeBlocks(body.blocks) : null;
+  if (blockCheck) errors.push(...blockCheck.errors);
   if (errors.length) return json({ error: errors[0][1], field: errors[0][0], errors }, 400);
 
   let saved;
@@ -867,6 +881,10 @@ async function saveLink(env, id, body) {
   }
   if (shows.length) {
     await insert(env, "link_shows", shows.map((sh) => ({ ...sh, link_id: saved.id })));
+  }
+  if (blockCheck) {
+    await remove(env, "link_blocks", `link_id=eq.${saved.id}`);
+    if (blockCheck.blocks.length && link.type === "bio") await insert(env, "link_blocks", blockCheck.blocks.map((b) => ({ ...b, link_id: saved.id })));
   }
   return json(saved, id ? 200 : 201);
 }

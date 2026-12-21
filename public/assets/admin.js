@@ -1082,6 +1082,7 @@
       redirect_returning: !!(data.settings && data.settings.redirect_returning),
       show_releases: data.settings ? !!data.settings.show_releases : true,
       description: (data.settings && data.settings.description) || "",
+      blocks: (data.link_blocks || []).map(function (b) { return { id: b.id, kind: b.kind, data: b.data || {}, visible: b.visible !== false, clicks: b.clicks || 0, item_clicks: b.item_clicks || [] }; }),
       shows: (data.link_shows || []).map(function (sh) {
         return { starts_on: sh.starts_on, title: sh.title || "", venue: sh.venue || "", ticket_url: sh.ticket_url || "", action_text: sh.action_text || "", visible: sh.visible !== false };
       }),
@@ -1603,11 +1604,140 @@
     descIn.addEventListener("input", function () { state.description = descIn.value; dirty = true; refresh(); });
     var relCheck = h("input", { type: "checkbox", checked: state.show_releases });
     relCheck.addEventListener("change", function () { state.show_releases = relCheck.checked; dirty = true; refresh(); });
+    // Bio-Baukasten: Blöcke (Link, Social-Icons, Release, Text, Überschrift, Bild) mit Klickzähler je Block
+    var BLOCK_LABEL = { custom_link: "Link", socials: "Social-Icons", release: "Release", heading: "Überschrift", text: "Text", image: "Bild" };
+    var blocksWrap = h("div", { class: "blocks-list" });
+    var wsLinksP = null;
+    function wsLinks() { return wsLinksP || (wsLinksP = api("workspaces/" + encodeURIComponent(ws.slug)).then(function (w) { return w.links || []; }).catch(function () { return []; })); }
+    function newId() { return (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, function (c) { var r = Math.random() * 16 | 0; return (c === "x" ? r : (r & 3 | 8)).toString(16); }); }
+    function blocksChanged() { dirty = true; refresh(); }
+    function addBlock(kind, data) {
+      var b = { id: newId(), kind: kind, data: data || ({ custom_link: { label: "", url: "", service: "" }, socials: { items: [{ service: "instagram", url: "" }] }, release: { link_id: "" }, heading: { text: "" }, text: { text: "" }, image: { url: "", alt: "", href: "" } })[kind], visible: true, clicks: 0, item_clicks: [] };
+      state.blocks.push(b); return b;
+    }
+    function moveBlock(i, dir) { var j = i + dir; if (j < 0 || j >= state.blocks.length) return; var t = state.blocks[i]; state.blocks[i] = state.blocks[j]; state.blocks[j] = t; drawBlocks(); blocksChanged(); }
+    function textIn(obj, key, ph, max, multi) {
+      var el = h(multi ? "textarea" : "input", { placeholder: ph, maxlength: max, rows: multi ? 3 : undefined });
+      el.value = obj[key] || "";
+      el.addEventListener("input", function () { obj[key] = el.value; blocksChanged(); });
+      return el;
+    }
+    function blockBody(b) {
+      var d = b.data;
+      if (b.kind === "custom_link") {
+        var u = h("input", { placeholder: "https://… (Link einfügen, das Icon wird erkannt)" });
+        u.value = d.url || "";
+        u.addEventListener("input", function () { d.url = u.value.trim(); var svc = detectService(d.url); d.service = svc || ""; blocksChanged(); });
+        u.addEventListener("paste", function () { setTimeout(function () { u.value = extractSource(u.value); d.url = u.value.trim(); d.service = detectService(d.url) || ""; if (!d.label && SVC[d.service]) { d.label = SVC[d.service].label; drawBlocks(); } blocksChanged(); }, 30); });
+        return h("div", { class: "block-fields" }, textIn(d, "label", "Beschriftung, z. B. Tickets", 60), u);
+      }
+      if (b.kind === "socials") {
+        var rows = h("div", { class: "social-rows" });
+        (function drawItems() {
+          rows.innerHTML = "";
+          d.items.forEach(function (it, n) {
+            var sel = h("select", { "aria-label": "Netzwerk" }, ME.services.filter(function (x) { return x.group === "social"; }).map(function (x) { return h("option", { value: x.key, text: x.label, selected: x.key === it.service }); }));
+            sel.addEventListener("change", function () { it.service = sel.value; blocksChanged(); });
+            var url = h("input", { placeholder: "https://…" }); url.value = it.url || "";
+            url.addEventListener("input", function () { it.url = url.value.trim(); var svc = detectService(it.url); if (svc && (SVC[svc] || {}).group === "social") { it.service = svc; sel.value = svc; } blocksChanged(); });
+            var cnt = b.item_clicks && b.item_clicks[n] ? h("span", { class: "muted tiny", text: fmt(b.item_clicks[n]) + " Klicks" }) : null;
+            rows.appendChild(h("div", { class: "social-row" }, sel, url, cnt,
+              h("button", { type: "button", class: "icon-btn", title: "Entfernen", text: "✕", disabled: d.items.length < 2, onclick: function () { d.items.splice(n, 1); drawItems(); blocksChanged(); } })));
+          });
+          rows.appendChild(h("button", { type: "button", class: "chip-btn", text: "+ Icon", onclick: function () { d.items.push({ service: "tiktok", url: "" }); drawItems(); blocksChanged(); } }));
+        })();
+        return rows;
+      }
+      if (b.kind === "release") {
+        var rsel = h("select", { "aria-label": "Release" }, h("option", { value: "", text: "Lade Releases …" }));
+        wsLinks().then(function (list) {
+          rsel.innerHTML = "";
+          rsel.appendChild(h("option", { value: "", text: "Release wählen …" }));
+          list.filter(function (l) { return l.type !== "bio" && l.id !== data.id; }).forEach(function (l) {
+            rsel.appendChild(h("option", { value: l.id, text: [l.artist, l.title].filter(Boolean).join(" – ") + (l.status === "published" ? "" : " (Entwurf)"), selected: l.id === d.link_id }));
+          });
+        });
+        rsel.addEventListener("change", function () { d.link_id = rsel.value; blocksChanged(); });
+        return h("div", { class: "block-fields" }, rsel, h("p", { class: "muted tiny", text: "Nur veröffentlichte Releases erscheinen auf der Seite." }));
+      }
+      if (b.kind === "heading") return h("div", { class: "block-fields" }, textIn(d, "text", "Überschrift, z. B. Neu", 80));
+      if (b.kind === "text") return h("div", { class: "block-fields" }, textIn(d, "text", "Text", 600, true));
+      var up = h("button", { type: "button", class: "btn small", text: d.url ? "Bild ersetzen" : "Bild hochladen" });
+      var file = h("input", { type: "file", accept: "image/jpeg,image/png,image/webp", class: "sr", tabindex: "-1" });
+      up.addEventListener("click", function () { file.click(); });
+      file.addEventListener("change", function () { uploadImage(file.files[0], up, "Bild hochladen", false, function (url) { d.url = url; file.value = ""; drawBlocks(); blocksChanged(); }, 1200); });
+      var thumb = d.url ? h("img", { class: "block-thumb", src: d.url, alt: "" }) : null;
+      return h("div", { class: "block-fields" }, h("div", { class: "block-img-row" }, thumb, up, file), textIn(d, "alt", "Bildbeschreibung (für Screenreader)", 120), textIn(d, "href", "Optional: Link beim Antippen, https://…", 1000));
+    }
+    function drawBlocks() {
+      blocksWrap.innerHTML = "";
+      if (!state.blocks.length) blocksWrap.appendChild(h("p", { class: "muted small", text: "Noch keine Blöcke. Unten Links einfügen oder Blöcke hinzufügen." }));
+      state.blocks.forEach(function (b, i) {
+        blocksWrap.appendChild(h("div", { class: "block-card" + (b.visible ? "" : " off") },
+          h("div", { class: "block-head" },
+            h("b", { text: BLOCK_LABEL[b.kind] || b.kind }),
+            h("span", { class: "block-clicks", title: "Klicks der letzten 30 Tage", text: b.clicks ? fmt(b.clicks) + " Klicks" : "" }),
+            h("span", { class: "block-actions" },
+              h("button", { type: "button", class: "icon-btn", title: "Nach oben", text: "↑", disabled: i === 0, onclick: function () { moveBlock(i, -1); } }),
+              h("button", { type: "button", class: "icon-btn", title: "Nach unten", text: "↓", disabled: i === state.blocks.length - 1, onclick: function () { moveBlock(i, 1); } }),
+              h("button", { type: "button", class: "icon-btn", title: b.visible ? "Ausblenden" : "Einblenden", text: b.visible ? "Aktiv" : "Aus", onclick: function () { b.visible = !b.visible; drawBlocks(); blocksChanged(); } }),
+              h("button", { type: "button", class: "icon-btn", title: "Löschen", text: "✕", onclick: function () { state.blocks.splice(i, 1); drawBlocks(); blocksChanged(); } }))),
+          blockBody(b)));
+      });
+    }
+    // Schnell-Anlage: Links einfügen (einer pro Zeile, optional „Text https://…“) – Social-Profile werden zur Icon-Leiste, der Rest zu Link-Blöcken
+    var quickIn = h("textarea", { rows: 4, placeholder: "Links hier einfügen, einer pro Zeile\nInstagram, TikTok, Spotify-Profil, Tickets …\nMit eigenem Text: Tickets https://…", "aria-label": "Links einfügen" });
+    function quickAdd() {
+      var lines = quickIn.value.split(/\n+/), added = 0;
+      lines.forEach(function (line) {
+        var m = line.match(/https:\/\/\S+/); if (!m) return;
+        var url = m[0].replace(/[),.;]+$/, ""), text = line.replace(m[0], "").replace(/[:\-–|]+\s*$/, "").trim().slice(0, 60);
+        var svc = detectService(url), info = SVC[svc] || null;
+        if (info && info.group === "social" && !text) {
+          var soc = state.blocks.filter(function (b) { return b.kind === "socials"; })[0] || addBlock("socials", { items: [] });
+          if (!soc.data.items.some(function (it) { return it.url === url; })) { soc.data.items.push({ service: svc, url: url }); added++; }
+        } else {
+          var host = ""; try { host = new URL(url).hostname.replace(/^www\./, ""); } catch (e) {}
+          addBlock("custom_link", { label: text || (info && info.label) || host || "Link", url: url, service: svc || "" }); added++;
+        }
+      });
+      if (!added) { toast("Kein Link mit https:// gefunden", "err"); return; }
+      quickIn.value = ""; drawBlocks(); blocksChanged(); toast(added + (added === 1 ? " Block angelegt" : " Blöcke angelegt"));
+    }
+    var fromDestBtn = h("button", { type: "button", class: "btn small", text: "Aus bisherigen Links übernehmen", onclick: function () {
+      state.destinations.filter(function (x) { return x.url; }).forEach(function (x) {
+        var info = SVC[x.service] || {};
+        if (info.group === "social") { var soc = state.blocks.filter(function (b) { return b.kind === "socials"; })[0] || addBlock("socials", { items: [] }); soc.data.items.push({ service: x.service, url: x.url }); }
+        else addBlock("custom_link", { label: x.label || info.label || "Link", url: x.url, service: x.service === "custom" ? "" : x.service });
+      });
+      if (state.show_releases) wsLinks().then(function (list) { latestReleases(list, 3).forEach(function (l) { addBlock("release", { link_id: l.id }); }); drawBlocks(); blocksChanged(); });
+      drawBlocks(); blocksChanged();
+    } });
+    function latestReleases(list, n) { return list.filter(function (l) { return l.status === "published" && ["release", "prerelease"].indexOf(l.type) >= 0 && l.id !== data.id; }).slice(0, n); }
+    var addBar = h("div", { class: "block-add" }, ["custom_link", "socials", "release", "heading", "text", "image"].map(function (k) {
+      return h("button", { type: "button", class: "chip-btn", text: "+ " + BLOCK_LABEL[k], onclick: function () { addBlock(k); drawBlocks(); blocksChanged(); } });
+    }));
+    var latestBtn = h("button", { type: "button", class: "btn small", text: "Neueste 3 Releases einfügen", onclick: function () {
+      wsLinks().then(function (list) {
+        var have = state.blocks.filter(function (b) { return b.kind === "release"; }).map(function (b) { return b.data.link_id; });
+        var add = latestReleases(list, 3).filter(function (l) { return have.indexOf(l.id) < 0; });
+        if (!add.length) { toast("Keine neuen veröffentlichten Releases gefunden"); return; }
+        add.forEach(function (l) { addBlock("release", { link_id: l.id }); }); drawBlocks(); blocksChanged();
+      });
+    } });
+    state._rel = {};
+    if (state.type === "bio" || state.blocks.length) wsLinks().then(function (list) { list.forEach(function (l) { state._rel[l.id] = l; }); refresh(); });
+    drawBlocks();
     var bioPanel = h("section", { class: "panel" },
       h("h2", null, h("span", { class: "step", text: "★" }), "Bio-Seite"),
       field("Beschreibung", descIn),
-      h("label", { class: "check" }, relCheck, h("span", { text: "Neueste Releases dieses Workspace automatisch anzeigen" })),
-      h("p", { class: "muted small", text: "Social-Profile (Instagram, TikTok …) aus „Dienste & Buttons“ erscheinen als Icon-Leiste oben, alles andere als Buttons. Das Cover wird als rundes Profilbild genutzt." }));
+      h("h3", { class: "blocks-title", text: "Blöcke" }),
+      h("p", { class: "muted small", text: "Die Seite besteht aus Blöcken in dieser Reihenfolge. Jeder Klick wird je Block gezählt (auch je Social-Icon) und läuft durch dein Pixel-Tracking." }),
+      blocksWrap, addBar,
+      h("div", { class: "quick-add" }, h("label", { text: "Schnell-Anlage" }), quickIn,
+        h("div", { class: "quick-actions" }, h("button", { type: "button", class: "btn small primary", text: "Blöcke erzeugen", onclick: quickAdd }), latestBtn, state.destinations.some(function (x) { return x.url; }) ? fromDestBtn : null)),
+      h("label", { class: "check" }, relCheck, h("span", { text: "Ohne Blöcke: neueste Releases automatisch anzeigen" })),
+      h("p", { class: "muted small", text: "Sobald Blöcke angelegt sind, ersetzen sie die bisherigen „Dienste & Buttons“ auf der Bio-Seite. Das Cover wird als rundes Profilbild genutzt." }));
     bioPanel.hidden = state.type !== "bio";
 
     // Erweitert: Tags, Fallback, Social Card, Wiederkehrende Besucher
@@ -1666,6 +1796,7 @@
         settings: { redirect_returning: state.redirect_returning, show_releases: state.show_releases, description: state.description },
         shows: state.type === "tour" ? state.shows : [],
         destinations: state.destinations,
+        blocks: state.type === "bio" ? state.blocks.map(function (b) { return { id: b.id, kind: b.kind, data: b.data, visible: b.visible }; }) : [],
       };
       api(isNew ? "links" : "links/" + data.id, { method: isNew ? "POST" : "PUT", body: body })
         .then(function (saved) {
@@ -1853,7 +1984,8 @@
   // Vorschau mit denselben Styles wie die echte Landingpage
   function previewHtml(s) {
     var isBio = s.type === "bio";
-    var dests = s.destinations.filter(function (d) { return d.url; });
+    var blockMode = isBio && s.blocks && s.blocks.length > 0;
+    var dests = blockMode ? [] : s.destinations.filter(function (d) { return d.url; });
     var socials = isBio ? dests.filter(function (d) { return (SVC[d.service] || {}).group === "social"; }) : [];
     var buttons = isBio ? dests.filter(function (d) { return (SVC[d.service] || {}).group !== "social"; }) : dests;
     function icon(key, size) { return '<svg viewBox="0 0 24 24" width="' + size + '" height="' + size + '" fill="currentColor"><path d="' + esc((SVC[key] || SVC.custom || {}).icon || "") + '"/></svg>'; }
@@ -1889,7 +2021,31 @@
         "<h1>" + esc(s.title || "Titel") + "</h1>" + (s.artist ? '<p class="artist">' + esc(s.artist) + "</p>" : "");
     }
     var bgUrl = s.bg_src === "image" ? s.bg_image : s.bg_src === "cover" ? s.cover_url : "";
-    var releasesHint = isBio && s.show_releases ? '<p class="choose">Neueste Releases</p><p class="sub">Erscheinen hier automatisch</p>' : "";
+    var blockHtml = "";
+    if (blockMode) {
+      var dark = s.scheme === "dark" || s.scheme === "glass";
+      blockHtml = '<div class="blocks">' + s.blocks.filter(function (b) { return b.visible; }).map(function (b) {
+        var d = b.data;
+        if (b.kind === "heading") return d.text ? '<p class="choose block-heading">' + esc(d.text) + "</p>" : "";
+        if (b.kind === "text") return d.text ? '<p class="bio-text block-text">' + esc(d.text) + "</p>" : "";
+        if (b.kind === "socials") return '<nav class="socials block-socials">' + d.items.filter(function (it) { return it.url; }).map(function (it) {
+          var info = SVC[it.service] || {}; return '<a style="--svc-ink:' + (dark ? (lumDark(info.color) ? "#F5F6FB" : info.color) : info.ink) + '">' + icon(it.service, 22) + "</a>";
+        }).join("") + "</nav>";
+        if (b.kind === "custom_link") {
+          if (!d.url) return "";
+          var info2 = SVC[d.service] || SVC.custom || { color: "#64748b" };
+          return '<nav class="services block-link"><a class="svc" style="--svc:' + info2.color + ';--svc-fg:' + (info2.fg || "#fff") + ';--svc-ink:' + (dark ? (lumDark(info2.color) ? "#F5F6FB" : info2.color) : (info2.ink || info2.color)) + '"><span class="svc-badge">' + icon(d.service || "custom", 22) +
+            '</span><span class="svc-name">' + esc(d.label || "Link") + '</span><span class="svc-action">Öffnen</span></a></nav>';
+        }
+        if (b.kind === "release") {
+          var r = (s._rel || {})[d.link_id]; if (!r) return "";
+          return '<div class="releases block-release"><a class="rel">' + (r.cover_url ? '<img src="' + esc(r.cover_url) + '" alt="">' : '<span class="rel-ph"></span>') + "<b>" + esc(r.title || r.slug) + "</b>" + (r.artist ? "<small>" + esc(r.artist) + "</small>" : "") + "</a></div>";
+        }
+        if (b.kind === "image") return /^https:\/\//.test(d.url || "") ? '<figure class="block-img"><img src="' + esc(d.url) + '" alt=""></figure>' : "";
+        return "";
+      }).join("") + "</div>";
+    }
+    var releasesHint = isBio && s.show_releases && !blockMode ? '<p class="choose">Neueste Releases</p><p class="sub">Erscheinen hier automatisch</p>' : "";
     return '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
       '<link rel="stylesheet" href="/assets/styles.css"><style>:root{--accent:' + esc(s.accent) + '}body{padding:18px 12px}.card{animation:none}</style></head>' +
       '<body class="style-' + esc(s.style) + ' scheme-' + (s.scheme === "light" ? "light" : "dark") + (s.scheme === "glass" ? " scheme-glass" : "") + ' type-' + esc(s.type) + '">' +
@@ -1898,7 +2054,7 @@
       (showHtml ? '<p class="choose">Tourdaten</p><div class="shows">' + showHtml + "</div>" : "") +
       (rows ? (isBio ? "" : '<p class="choose">' + (s.type === "prerelease" ? "Folge vorab auf" : s.type === "tour" ? "Weitere Links" : "Wähle deinen Dienst") + "</p>") +
         '<nav class="services">' + rows + "</nav>" : (showHtml || isBio ? "" : '<p class="empty">Noch keine Dienste</p>')) +
-      releasesHint + "</main></body></html>";
+      blockHtml + releasesHint + "</main></body></html>";
   }
 
   // QR-Code als SVG anzeigen und herunterladen (SVG für Druck, PNG für Social/Web)

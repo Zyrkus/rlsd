@@ -168,3 +168,18 @@ footer .owner{font-weight:600}
 .scheme-glass.style-minimal .svc{background:transparent}
 .scheme-glass.style-cards .svc-action{background:rgba(255,255,255,.18);color:#fff}
 .scheme-glass .chip{background:rgba(255,255,255,.22);color:#fff}
+
+/* Bio-Baukasten */
+.blocks{display:flex;flex-direction:column;gap:6px;margin-top:18px;text-align:left}
+.blocks .services{margin:0}
+.blocks .block-heading{margin:16px 0 4px;text-align:center}
+.blocks .block-text{margin:6px auto;text-align:center}
+.blocks .block-socials{margin:6px 0;justify-content:center}
+.block-img{margin:6px 0}
+.block-img img{width:100%;display:block;border-radius:14px}
+.block-release{display:block}
+.block-release .rel{flex-direction:row;align-items:center;gap:12px;padding:8px;border-radius:16px;border:1px solid var(--line)}
+.block-release .rel img,.block-release .rel-ph{width:56px;height:56px;margin:0;flex:0 0 56px;box-shadow:none}
+.block-release .rel-ph{background:var(--line)}
+.block-release .rel b,.block-release .rel small{display:block}
+.block-release .rel b{font-size:.95rem}
