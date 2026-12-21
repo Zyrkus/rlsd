@@ -1075,7 +1075,8 @@
     coverThumb.addEventListener("dragover", function (e) { e.preventDefault(); coverThumb.classList.add("drop"); });
     coverThumb.addEventListener("dragleave", function () { coverThumb.classList.remove("drop"); });
     coverThumb.addEventListener("drop", function (e) { e.preventDefault(); coverThumb.classList.remove("drop"); uploadCoverFile(e.dataTransfer.files[0]); });
-    function setThumb() { coverThumb.style.backgroundImage = /^https:\/\//.test(state.cover_url) ? "url(\"" + state.cover_url.replace(/["\\]/g, "") + "\")" : ""; }
+    var coverRemoveBtn = h("button", { class: "linklike", type: "button", text: "Entfernen", onclick: function () { state.cover_url = ""; coverIn.value = ""; setThumb(); dirty = true; refresh(); } });
+    function setThumb() { coverRemoveBtn.style.display = state.cover_url ? "" : "none"; coverThumb.style.backgroundImage = /^https:\/\//.test(state.cover_url) ? "url(\"" + state.cover_url.replace(/["\\]/g, "") + "\")" : ""; }
     setThumb();
     var dateIn = bind(h("input", { type: "date" }), "release_date");
     var upcIn = bind(h("input", { placeholder: "UPC" }), "upc");
@@ -1402,7 +1403,8 @@
             h("h2", null, h("span", { class: "step", text: "2" }), "Details"),
             field("Art des Links", typeSeg),
             h("div", { class: "grid2" }, field("Titel", titleIn), field("Artist", artistIn)),
-            h("div", { class: "cover-field" }, coverThumb, h("div", { class: "cover-edit" }, field("Cover-URL", coverIn, "Wird beim Scannen automatisch gesetzt – oder eigenes Bild hochladen (JPEG, PNG, WebP; wird quadratisch zugeschnitten)."), coverUpBtn, coverFile)),
+            h("div", { class: "cover-field" }, coverThumb, h("div", { class: "cover-edit" }, h("label", { text: "Cover" }), h("p", { class: "hint-text", text: "Kommt beim Scannen automatisch – oder eigenes Bild hochladen (JPEG, PNG, WebP; wird quadratisch zugeschnitten)." }),
+                h("div", { class: "cover-actions" }, coverUpBtn, coverRemoveBtn), coverFile)),
             dateWrap,
             h("div", { class: "field" }, h("label", { text: "Link-Adresse" }),
               h("div", { class: "slug-row" }, h("span", { class: "prefix", text: ME.baseUrl.replace(/^https?:\/\//, "") + "/" + ws.slug + "/" }), slugIn, slugState),

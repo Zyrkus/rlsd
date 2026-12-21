@@ -244,7 +244,10 @@ textarea:focus{outline:none;border-color:var(--a1);box-shadow:0 0 0 4px color-mi
 @media (max-width:820px){.miss-row{grid-template-columns:28px 1fr auto}.miss-row .paste-in{grid-column:1/4}}
 
 /* Cover-Upload, Platzhalter Kurz-URL / eigene Domain */
-.cover-field .cover-thumb{margin-top:22px}
+.cover-field .cover-thumb{margin-top:0}
+.cover-actions{display:flex;align-items:center;gap:12px}
+.cover-edit label{font-size:.85rem;font-weight:650}
+.cover-edit .hint-text{margin:0}
 .cover-edit{display:flex;flex-direction:column;gap:8px;align-items:flex-start}.cover-edit .field{width:100%}
 .cover-thumb.drop{border-color:var(--ink);box-shadow:0 0 0 4px rgba(10,10,10,.08)}
 .soon-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px}
