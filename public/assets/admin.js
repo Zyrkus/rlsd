@@ -837,7 +837,7 @@
       cover_url: data.cover_url || "", release_date: data.release_date || "", upc: data.upc || "", isrc: data.isrc || "",
       slug: data.slug || "", accent: (data.theme && data.theme.accent) || "#5B5BF7",
       style: (data.theme && data.theme.style) || "cards", scheme: (data.theme && data.theme.scheme) || "light",
-      bg_image: (data.theme && data.theme.bg_image) || "", bg_src: (data.theme && data.theme.bg_src) || (data.theme && data.theme.bg_image ? "image" : "default"), bg_blur: (data.theme && data.theme.bg_blur) || 0, bg_fade: (data.theme && data.theme.bg_fade) ? 1 : 0, bg_dim: data.theme && typeof data.theme.bg_dim === "number" ? data.theme.bg_dim : 1,
+      bg_image: (data.theme && data.theme.bg_image) || "", bg_src: (data.theme && data.theme.bg_src) || (data.theme && data.theme.bg_image ? "image" : data._new ? "cover" : "default"), bg_blur: data.theme && typeof data.theme.bg_blur === "number" ? data.theme.bg_blur : (data._new ? 1 : 0), bg_fade: data.theme && data.theme.bg_fade !== undefined ? (data.theme.bg_fade ? 1 : 0) : (data._new ? 1 : 0), bg_dim: data.theme && typeof data.theme.bg_dim === "number" ? data.theme.bg_dim : 1,
       tags: (data.tags || []).join(", "), fallback_url: data.fallback_url || "",
       og_title: data.og_title || "", og_description: data.og_description || "", og_image: data.og_image || "",
       redirect_returning: !!(data.settings && data.settings.redirect_returning),
@@ -1235,7 +1235,7 @@
         return h("i", { style: "--c:" + i.color + ";--fg:" + i.fg + ";--ink:" + i.ink }, svgIcon(k, 12));
       })), h("b", { text: st[1] }), h("small", { text: st[2] }));
     }));
-    var schemeSeg = h("div", { class: "segmented" }, [["light", "Hell"], ["dark", "Dunkel"]].map(function (sc) {
+    var schemeSeg = h("div", { class: "segmented" }, [["light", "Hell"], ["dark", "Dunkel"], ["glass", "Transparent"]].map(function (sc) {
       return h("button", { type: "button", class: sc[0] === state.scheme ? "on" : "", text: sc[1], onclick: function (e) {
         state.scheme = sc[0]; dirty = true;
         schemeSeg.querySelectorAll("button").forEach(function (b) { b.classList.remove("on"); });
@@ -1527,7 +1527,7 @@
     var rows = buttons.map(function (d) {
       var info = SVC[d.service] || { label: d.service, color: "#64748b" };
       var name = d.service === "custom" ? d.label || "Link" : info.label;
-      var ink = s.scheme === "dark" ? (lumDark(info.color) ? "#F5F6FB" : info.color) : (info.ink || info.color);
+      var ink = (s.scheme === "dark" || s.scheme === "glass") ? (lumDark(info.color) ? "#F5F6FB" : info.color) : (info.ink || info.color);
       return '<a class="svc" style="--svc:' + info.color + ';--svc-fg:' + (info.fg || "#fff") + ';--svc-ink:' + ink + '"><span class="svc-badge">' + icon(d.service, 22) +
         '</span><span class="svc-name">' + esc(name) + '</span><span class="svc-action">' + esc(isBio && d.service === "custom" ? "Öffnen" : (info.action || "Play")) + '</span></a>';
     }).join("");
@@ -1548,7 +1548,7 @@
         "<h1>" + esc(s.title || "Name") + "</h1>" + (s.artist ? '<p class="artist">' + esc(s.artist) + "</p>" : "") +
         (s.description ? '<p class="bio-text">' + esc(s.description) + "</p>" : "") +
         (socials.length ? '<nav class="socials">' + socials.map(function (d) {
-          var info = SVC[d.service] || {}; return '<a style="--svc-ink:' + (s.scheme === "dark" ? (lumDark(info.color) ? "#F5F6FB" : info.color) : info.ink) + '">' + icon(d.service, 22) + "</a>";
+          var info = SVC[d.service] || {}; return '<a style="--svc-ink:' + ((s.scheme === "dark" || s.scheme === "glass") ? (lumDark(info.color) ? "#F5F6FB" : info.color) : info.ink) + '">' + icon(d.service, 22) + "</a>";
         }).join("") + "</nav>" : "");
     } else {
       var cover = s.cover_url ? '<img class="cover" src="' + esc(s.cover_url) + '" alt="">' : '<div class="cover cover-fallback"></div>';
@@ -1559,7 +1559,7 @@
     var releasesHint = isBio && s.show_releases ? '<p class="choose">Neueste Releases</p><p class="sub">Erscheinen hier automatisch</p>' : "";
     return '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
       '<link rel="stylesheet" href="/assets/styles.css"><style>:root{--accent:' + esc(s.accent) + '}body{padding:18px 12px}.card{animation:none}</style></head>' +
-      '<body class="style-' + esc(s.style) + ' scheme-' + esc(s.scheme) + ' type-' + esc(s.type) + '">' +
+      '<body class="style-' + esc(s.style) + ' scheme-' + (s.scheme === "light" ? "light" : "dark") + (s.scheme === "glass" ? " scheme-glass" : "") + ' type-' + esc(s.type) + '">' +
       '<div class="backdrop' + (bgUrl ? ' has-photo dim-' + s.bg_dim + ' blur-' + s.bg_blur + ' fade-' + s.bg_fade : '') + '">' + (bgUrl ? '<div class="backdrop-photo" style="background-image:url(\'' + esc(bgUrl) + '\')"></div>' : '') + (s.cover_url && !bgUrl ? '<div class="backdrop-img" style="background-image:url(\'' + esc(s.cover_url) + '\')"></div>' : "") + "</div>" +
       '<main class="card">' + head +
       (showHtml ? '<p class="choose">Tourdaten</p><div class="shows">' + showHtml + "</div>" : "") +

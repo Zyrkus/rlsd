@@ -28,7 +28,8 @@ export function renderLanding({ link, country, brand, pixelId, query, channel = 
   const qs = passThrough.toString();
   const accent = safeColor(link.theme?.accent, "#5B5BF7");
   const style = STYLES.includes(link.theme?.style) ? link.theme.style : "cards";
-  const scheme = link.theme?.scheme === "dark" ? "dark" : "light";
+  const glass = link.theme?.scheme === "glass";
+  const scheme = link.theme?.scheme === "dark" || glass ? "dark" : "light";
   const isBio = link.type === "bio";
   const bgSrc = ["cover", "image"].includes(link.theme?.bg_src) ? link.theme.bg_src : link.theme?.bg_image ? "image" : "default";
   const bgRaw = bgSrc === "cover" ? link.cover_url : bgSrc === "image" ? link.theme?.bg_image : "";
@@ -155,7 +156,7 @@ ${link.og_image || link.cover_original ? `<meta property="og:image" content="${e
 <link rel="stylesheet" href="/assets/styles.css">
 <style>:root{--accent:${accent}}</style>
 </head>
-<body class="style-${style} scheme-${scheme} type-${esc(link.type)}" data-pixel="${esc(pixelId || "")}" data-link="${esc(link.id)}">
+<body class="style-${style} scheme-${scheme}${glass ? " scheme-glass" : ""} type-${esc(link.type)}" data-pixel="${esc(pixelId || "")}" data-link="${esc(link.id)}">
 <div class="backdrop${bgImage ? ` has-photo dim-${bgDim} blur-${bgBlur} fade-${bgFade}` : ""}" aria-hidden="true">${bgImage ? `<div class="backdrop-photo" style="background-image:url('${bgImage}')"></div>` : ""}${cover && !bgImage ? `<div class="backdrop-img" style="background-image:url('${cover}')"></div>` : ""}</div>
 <main class="card">
   ${head}

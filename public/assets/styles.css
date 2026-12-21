@@ -156,3 +156,12 @@ footer .owner{font-weight:600}
 .backdrop.blur-1 .backdrop-photo{filter:blur(14px);transform:scale(1.08)}
 .backdrop.blur-2 .backdrop-photo{filter:blur(40px) saturate(1.2);transform:scale(1.2)}
 .backdrop.fade-1 .backdrop-photo{bottom:auto;height:78vh;-webkit-mask-image:linear-gradient(#000 30%,transparent 100%);mask-image:linear-gradient(#000 30%,transparent 100%)}
+
+/* Transparent (Glas): Karte und Zeilen durchscheinend über Hintergrundbild */
+.scheme-glass{--muted:rgba(255,255,255,.78);--card:rgba(255,255,255,.12);--line:rgba(255,255,255,.18)}
+.scheme-glass .card{background:var(--card);-webkit-backdrop-filter:blur(22px) saturate(1.4);backdrop-filter:blur(22px) saturate(1.4);border:1px solid rgba(255,255,255,.2);box-shadow:0 20px 60px -30px rgba(0,0,0,.6)}
+.scheme-glass .svc,.scheme-glass .show{background:rgba(255,255,255,.1);border-color:rgba(255,255,255,.16)}
+.scheme-glass.style-brand .svc{background:var(--svc);border-color:transparent}
+.scheme-glass.style-minimal .svc{background:transparent}
+.scheme-glass.style-cards .svc-action{background:rgba(255,255,255,.18);color:#fff}
+.scheme-glass .chip{background:rgba(255,255,255,.22);color:#fff}
