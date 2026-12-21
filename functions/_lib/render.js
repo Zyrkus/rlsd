@@ -18,13 +18,14 @@ const safeColor = (c, fallback) => (/^#[0-9a-fA-F]{6}$/.test(c || "") ? c : fall
 // ---------- Landingpage eines Links ----------
 export const STYLES = ["cards", "brand", "minimal", "outline"];
 
-export function renderLanding({ link, country, brand, pixelId, query, channel = null, releases = [], workspaceSlug = "" }) {
+export function renderLanding({ link, country, brand, pixelId, tiktokId = null, clickEvent = "lead", source = null, query, channel = null, releases = [], workspaceSlug = "" }) {
   const destinations = pickDestinations(link.link_destinations || [], country);
   const passThrough = new URLSearchParams();
-  for (const k of ["utm_source", "utm_medium", "utm_campaign", "utm_content", "fbclid"]) {
+  for (const k of ["utm_source", "utm_medium", "utm_campaign", "utm_content", "fbclid", "ttclid"]) {
     if (query.get(k)) passThrough.set(k, query.get(k));
   }
   if (channel) passThrough.set("ch", channel);
+  if (source) passThrough.set("src", source);
   const qs = passThrough.toString();
   const accent = safeColor(link.theme?.accent, "#5B5BF7");
   const style = STYLES.includes(link.theme?.style) ? link.theme.style : "cards";
@@ -160,7 +161,7 @@ ${link.og_image || link.cover_original ? `<meta property="og:image" content="${e
 <link rel="stylesheet" href="/assets/styles.css">
 <style>:root{--accent:${accent}}</style>
 </head>
-<body class="style-${style} scheme-${scheme}${glass ? " scheme-glass" : ""} type-${esc(link.type)}" data-pixel="${esc(pixelId || "")}" data-link="${esc(link.id)}">
+<body class="style-${style} scheme-${scheme}${glass ? " scheme-glass" : ""} type-${esc(link.type)}" data-pixel="${esc(pixelId || "")}" data-tt="${esc(tiktokId || "")}" data-click-event="${esc(clickEvent)}" data-link="${esc(link.id)}">
 <div class="backdrop${bgImage ? ` has-photo dim-${bgDim} blur-${bgBlur} fade-${bgFade}` : ""}" aria-hidden="true">${bgImage ? `<div class="backdrop-photo" style="background-image:url('${bgImage}')"></div>` : ""}${cover && !bgImage ? `<div class="backdrop-img" style="background-image:url('${cover}')"></div>` : ""}</div>
 <main class="card">
   ${head}
@@ -175,7 +176,7 @@ ${link.og_image || link.cover_original ? `<meta property="og:image" content="${e
   <span class="powered">Powered by <b>${esc(brand)}</b>${spotifyCredit}</span>
 </footer>
 <div id="consent" class="consent" role="dialog" aria-live="polite" hidden>
-  <p><b>Kurz gefragt:</b> Dürfen wir messen, über welche Werbung du hierher gekommen bist (Meta Pixel)? Nur mit deiner Zustimmung. <a href="${esc(privacyHref)}">Details</a></p>
+  <p><b>Kurz gefragt:</b> Dürfen wir messen, über welche Werbung du hierher gekommen bist (${esc([pixelId ? "Meta Pixel" : "", tiktokId ? "TikTok Pixel" : ""].filter(Boolean).join(" und ") || "Werbe-Pixel")})? Nur mit deiner Zustimmung. <a href="${esc(privacyHref)}">Details</a></p>
   <div class="consent-actions">
     <button type="button" id="consent-deny">Ablehnen</button>
     <button type="button" id="consent-accept">Zustimmen</button>
@@ -383,11 +384,11 @@ ${line("Umsatzsteuer-ID gemäß § 27a UStG", op.vat)}
 <h2>Wer die Seiten betreibt</h2>
 <p>Release-, Bio- und Tour-Seiten auf dieser Domain gestalten und betreiben die jeweiligen Artists und Labels (Angabe „Eine Seite von …“ im Seitenfuß). Für eigene Werbe-Pixel und Kampagnen sind sie selbst verantwortlich. ${esc(op.name || "Die Betreiberin")} stellt die Technik als Dienstleister im Auftrag bereit. Haben Artist oder Label eine eigene Datenschutzerklärung hinterlegt, ist sie im Seitenfuß verlinkt.</p>
 <h2>Was beim Aufruf einer Seite passiert</h2>
-<p>Wir speichern pro Aufruf: aufgerufene Seite, Zeitpunkt, Land (aus der Verbindung, ohne IP-Adresse), Gerätetyp, die Website, von der du kommst, und ggf. Kampagnen-Parameter (utm, fbclid). Klickst du auf einen Dienst, speichern wir zusätzlich, welchen. IP-Adressen werden nicht gespeichert. Zweck: Auswertung, welche Kanäle und Dienste genutzt werden (berechtigtes Interesse, Art. 6 Abs. 1 lit. f DSGVO). Facebook-Klick-ID (fbclid) und Herkunfts-Website werden nach 90 Tagen aus den Einzeldaten entfernt.</p>
+<p>Wir speichern pro Aufruf: aufgerufene Seite, Zeitpunkt, Land (aus der Verbindung, ohne IP-Adresse), Gerätetyp, die Website, von der du kommst, und ggf. Kampagnen-Parameter (utm, fbclid). Klickst du auf einen Dienst, speichern wir zusätzlich, welchen. IP-Adressen werden nicht gespeichert. Zweck: Auswertung, welche Kanäle und Dienste genutzt werden (berechtigtes Interesse, Art. 6 Abs. 1 lit. f DSGVO). Zusätzlich entsteht pro Aufruf ein anonymer Tages-Code aus Verbindung und Browser, der täglich wechselt und nicht zurückgerechnet werden kann (zählt, wie viele verschiedene Personen an einem Tag da waren). Er wird ohne Cookie gebildet, die IP-Adresse selbst nicht gespeichert. Facebook-Klick-ID (fbclid), Herkunfts-Website und dieser Tages-Code werden nach 90 Tagen aus den Einzeldaten entfernt; die Zähler (Anzahl pro Tag) bleiben ohne Personenbezug bestehen.</p>
 <h2>Cookies</h2>
-<p><b>sl_consent</b> speichert deine Auswahl im Cookie-Hinweis (6 Monate). <b>sl_pref</b> merkt sich nur, wenn der Link das vorsieht, welchen Dienst du zuletzt gewählt hast (6 Monate). <b>sl_admin</b> ist nur für den Login im Admin-Bereich.</p>
-<h2>Meta Pixel und Conversions API</h2>
-<p>Nur wenn du im Hinweis zustimmst (Art. 6 Abs. 1 lit. a DSGVO): Wir melden Seitenaufruf und Klick an Meta Platforms Ireland Ltd., um Werbekampagnen der Labels und Artists auszuwerten. Ohne Zustimmung wird nichts an Meta übertragen. Du kannst die Zustimmung jederzeit widerrufen, indem du die Cookies dieser Seite löschst.</p>
+<p><b>sl_consent</b> speichert deine Auswahl im Cookie-Hinweis (6 Monate). <b>sl_pref</b> merkt sich nur, wenn der Link das vorsieht, welchen Dienst du zuletzt gewählt hast (6 Monate). <b>sl_vid</b> (nur mit Zustimmung) ist eine zufällige Kennung, die wir gehasht an Meta/TikTok geben, damit Ereignisse dem richtigen Browser zugeordnet werden (6 Monate). <b>sl_admin</b> ist nur für den Login im Admin-Bereich.</p>
+<h2>Meta Pixel, TikTok Pixel und serverseitige Meldung</h2>
+<p>Nur wenn du im Hinweis zustimmst (Art. 6 Abs. 1 lit. a DSGVO): Wir melden Seitenaufruf und Klick an Meta Platforms Ireland Ltd. und, sofern das jeweilige Label es eingerichtet hat, an TikTok Technology Limited, um Werbekampagnen der Labels und Artists auszuwerten. Das geschieht im Browser (Pixel) und zusätzlich von unserem Server (Conversions API / Events API) mit denselben Daten: Ereignis, Zeitpunkt, Seite, IP-Adresse und Browser-Kennung (werden nur weitergegeben, nicht von uns gespeichert), Land und Stadt aus der Verbindung. Ohne Zustimmung wird nichts an Meta oder TikTok übertragen. Du kannst die Zustimmung jederzeit widerrufen, indem du die Cookies dieser Seite löschst.</p>
 <h2>Dienstleister</h2>
 <p>Hosting: Cloudflare, Inc. (Auslieferung der Seiten). Datenbank: Supabase (Server in Frankfurt am Main). Mit beiden bestehen Verträge zur Auftragsverarbeitung. Cover und Titel stammen von den jeweiligen Musikdiensten. Cover werden über unseren Server ausgeliefert, sodass beim Aufruf einer Seite keine Daten an Musikdienste gehen. Erst wenn du auf einen Dienst klickst, verlässt du diese Seite und es gelten dessen Datenschutzbestimmungen.</p>
 <h2>Deine Rechte</h2>
@@ -418,11 +419,11 @@ ${line("Umsatzsteuer-ID gemäß § 27a UStG", i.vat)}
 <h2>Verantwortlich</h2><p>${esc(i.name || "")}${i.address ? "<br>" + esc(i.address).replace(/\s*(\||\n)\s*/g, "<br>") : ""}${i.email ? "<br>E-Mail: " + esc(i.email) : ""}</p>
 <p>Diese Seiten laufen über ${esc(brand)}, einen Dienst der ${esc(op)}, die uns die Technik als Auftragsverarbeiter bereitstellt.</p>
 <h2>Was beim Aufruf einer Seite passiert</h2>
-<p>Gespeichert werden pro Aufruf: aufgerufene Seite, Zeitpunkt, Land (ohne IP-Adresse), Gerätetyp, die Website, von der du kommst, und ggf. Kampagnen-Parameter (utm, fbclid). Klickst du auf einen Musikdienst, wird zusätzlich gespeichert, welchen. IP-Adressen werden nicht gespeichert. Zweck: Auswertung, welche Kanäle und Dienste genutzt werden (berechtigtes Interesse, Art. 6 Abs. 1 lit. f DSGVO). Facebook-Klick-ID und Herkunfts-Website werden nach 90 Tagen entfernt.</p>
+<p>Gespeichert werden pro Aufruf: aufgerufene Seite, Zeitpunkt, Land (ohne IP-Adresse), Gerätetyp, die Website, von der du kommst, und ggf. Kampagnen-Parameter (utm, fbclid). Klickst du auf einen Musikdienst, wird zusätzlich gespeichert, welchen. Dazu kommt ein anonymer Tages-Code (wechselt täglich, nicht zurückrechenbar, ohne Cookie), der zählt, wie viele verschiedene Personen an einem Tag da waren. IP-Adressen werden nicht gespeichert. Zweck: Auswertung, welche Kanäle und Dienste genutzt werden (berechtigtes Interesse, Art. 6 Abs. 1 lit. f DSGVO). Facebook-Klick-ID, Herkunfts-Website und Tages-Code werden nach 90 Tagen entfernt.</p>
 <h2>Cookies</h2>
-<p><b>sl_consent</b> speichert deine Auswahl im Cookie-Hinweis (6 Monate). <b>sl_pref</b> merkt sich nur, wenn der Link das vorsieht, welchen Dienst du zuletzt gewählt hast (6 Monate).</p>
-<h2>Meta Pixel und Conversions API</h2>
-<p>Nur mit deiner Zustimmung im Cookie-Hinweis (Art. 6 Abs. 1 lit. a DSGVO) werden Seitenaufruf und Klick an Meta Platforms Ireland Ltd. gemeldet, um unsere Werbekampagnen auszuwerten. Ohne Zustimmung wird nichts an Meta übertragen. Du kannst die Zustimmung jederzeit über „Cookies“ im Seitenfuß ändern.</p>
+<p><b>sl_consent</b> speichert deine Auswahl im Cookie-Hinweis (6 Monate). <b>sl_pref</b> merkt sich nur, wenn der Link das vorsieht, welchen Dienst du zuletzt gewählt hast (6 Monate). <b>sl_vid</b> (nur mit Zustimmung) ist eine zufällige Kennung zur Zuordnung von Werbe-Ereignissen (6 Monate).</p>
+<h2>Meta Pixel, TikTok Pixel und serverseitige Meldung</h2>
+<p>Nur mit deiner Zustimmung im Cookie-Hinweis (Art. 6 Abs. 1 lit. a DSGVO) werden Seitenaufruf und Klick an Meta Platforms Ireland Ltd. und, falls eingerichtet, TikTok Technology Limited gemeldet (im Browser und zusätzlich vom Server, dabei werden IP-Adresse und Browser-Kennung nur weitergegeben, nicht gespeichert), um unsere Werbekampagnen auszuwerten. Ohne Zustimmung wird nichts an Meta übertragen. Du kannst die Zustimmung jederzeit über „Cookies“ im Seitenfuß ändern.</p>
 <h2>Dienstleister</h2>
 <p>${esc(op)} (Technik), Cloudflare, Inc. (Auslieferung der Seiten), Supabase (Datenbank, Server in Frankfurt am Main). Cover werden über den eigenen Server ausgeliefert; erst wenn du auf einen Musikdienst klickst, gelten dessen Datenschutzbestimmungen.</p>
 <h2>Deine Rechte</h2>

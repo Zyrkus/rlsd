@@ -1,5 +1,6 @@
 // Admin-API für Workspaces und Links. Alle Routen außer /login verlangen eine gültige Session.
-import { select, insertReturning, update, remove, insert, uploadCover } from "../../_lib/supabase.js";
+import { select, insertReturning, update, remove, insert, uploadCover, rpc, upsert } from "../../_lib/supabase.js";
+import { SOURCES, encryptSecret, loadTracking, clearTrackingCache, sendCapiEvent, sendTikTokEvent, CLICK_EVENTS } from "../../_lib/tracking.js";
 import { checkPassword, sessionCookie, clearCookie, readSession, sameOrigin } from "../../_lib/auth.js";
 import {
   ROLES, sendLoginCode, verifyLoginCode, loadAccess, roleIn, can, canAnywhere,
@@ -119,6 +120,7 @@ export async function onRequest(context) {
         if (parts.length === 3 && parts[2] === "bulk" && method === "POST") return deny("editor") || (await bulkLinks(env, ws, await request.json().catch(() => ({}))));
         if (parts.length === 3 && parts[2] === "channels" && method === "POST") return deny("admin") || (await addChannel(env, parts[1], await request.json()));
         if (parts.length === 4 && parts[2] === "channels" && parts[3] === "defaults" && method === "POST") return deny("admin") || (await addDefaultChannels(env, parts[1]));
+        if (parts[2] === "tracking") return await trackingRoute(env, ws, parts.slice(3), method, request, deny);
         if (parts[2] === "domains") return deny("admin") || (await domainsRoute(env, access, ws, parts.slice(3), method, request));
         if (parts[2] === "members") {
           const d = deny("admin");
@@ -435,10 +437,11 @@ async function exportWorkspace(env, slug, params) {
   });
 }
 
+// Standard-Kanäle mit sprechenden Kürzeln (…/songname/ig). Ältere Workspaces behalten ihre Nummern.
 const DEFAULT_CHANNELS = [
-  ["01", "Instagram", "owned"], ["02", "TikTok", "owned"], ["03", "Facebook", "owned"], ["04", "YouTube", "owned"],
-  ["05", "Newsletter", "owned"], ["06", "Website", "owned"], ["07", "Plakat / Flyer", "owned"], ["08", "QR / Offline", "owned"],
-  ["10", "Meta Ads", "paid"], ["11", "TikTok Ads", "paid"], ["12", "Spotify Ads", "paid"], ["13", "YouTube Ads", "paid"],
+  ["ig", "Instagram", "owned"], ["tt", "TikTok", "owned"], ["fb", "Facebook", "owned"], ["yt", "YouTube", "owned"],
+  ["nl", "Newsletter", "owned"], ["web", "Website", "owned"], ["flyer", "Plakat / Flyer", "owned"], ["qr", "QR / Offline", "owned"],
+  ["meta", "Meta Ads", "paid"], ["ttads", "TikTok Ads", "paid"], ["spads", "Spotify Ads", "paid"], ["ytads", "YouTube Ads", "paid"],
 ];
 
 async function wsBySlug(env, slug) {
@@ -457,10 +460,12 @@ async function addChannel(env, wsSlug, body) {
   if (!code) {
     for (let i = 20; i < 100; i++) if (!used.has(String(i))) { code = String(i); break; }
   }
-  if (!/^[0-9]{2}$/.test(code)) return fail(400, "Code: genau zwei Ziffern, z. B. 14.", "code");
+  code = code.toLowerCase();
+  if (!/^[a-z0-9]{2,12}$/.test(code)) return fail(400, "Code: 2–12 Kleinbuchstaben oder Ziffern, z. B. ig, meta oder 14.", "code");
+  if (["impressum", "datenschutz"].includes(code)) return fail(400, `„${code}“ ist reserviert.`, "code");
   if (used.has(code)) return fail(409, `Code ${code} ist schon vergeben.`, "code");
   const [ch] = await insertReturning(env, "channels", [
-    { workspace_id: ws.id, code, name, kind: body.kind === "paid" ? "paid" : "owned", position: parseInt(code, 10) },
+    { workspace_id: ws.id, code, name, kind: body.kind === "paid" ? "paid" : "owned", position: /^\d+$/.test(code) ? parseInt(code, 10) : 200 + used.size },
   ]);
   return json(ch, 201);
 }
@@ -468,10 +473,11 @@ async function addChannel(env, wsSlug, body) {
 async function addDefaultChannels(env, wsSlug) {
   const ws = await wsBySlug(env, wsSlug);
   if (!ws) return fail(404, "Workspace nicht gefunden.");
-  const existing = await select(env, "channels", `select=code&workspace_id=eq.${ws.id}`);
+  const existing = await select(env, "channels", `select=code,name&workspace_id=eq.${ws.id}`);
   const used = new Set(existing.map((c) => c.code));
-  const rows = DEFAULT_CHANNELS.filter(([code]) => !used.has(code)).map(([code, name, kind]) => ({
-    workspace_id: ws.id, code, name, kind, position: parseInt(code, 10),
+  const names = new Set(existing.map((c) => c.name.toLowerCase()));
+  const rows = DEFAULT_CHANNELS.filter(([code, name]) => !used.has(code) && !names.has(name.toLowerCase())).map(([code, name, kind], i) => ({
+    workspace_id: ws.id, code, name, kind, position: 100 + i,
   }));
   if (rows.length) await insert(env, "channels", rows);
   return json({ added: rows.length });
@@ -489,56 +495,204 @@ async function selectAll(env, table, query) {
   return out;
 }
 
+// Bringt das Ergebnis von rlsd_breakdown in die Form fürs Admin: Kanal-/Quellennamen, Zahlen statt Text
+const SOURCE_LABELS = SOURCES;
+export function shapeBreakdown(br, channels = []) {
+  const n = (x) => Number(x) || 0;
+  const chNames = Object.fromEntries(channels.map((c) => [c.code, c.name]));
+  const sources = (br.sources || []).map((r) => {
+    const ch = r.channel_code || "";
+    return ch
+      ? { key: "ch:" + ch, kind: "channel", code: ch, name: chNames[ch] || "Kanal " + ch, visits: n(r.visits), visitors: n(r.visitors), clicks: n(r.clicks) }
+      : { key: r.source, kind: "auto", code: "", name: SOURCE_LABELS[r.source] || r.source || "Direkt", visits: n(r.visits), visitors: n(r.visitors), clicks: n(r.clicks) };
+  });
+  // Gleiche Namen (z. B. Kanal ohne Eintrag) zusammenfassen
+  const merged = {};
+  for (const r of sources) {
+    const m = merged[r.key] || (merged[r.key] = { ...r, visits: 0, visitors: 0, clicks: 0 });
+    m.visits += r.visits; m.visitors += r.visitors; m.clicks += r.clicks;
+  }
+  const t = br.totals || {};
+  return {
+    totals: { visits: n(t.visits), visitors: n(t.visitors), clicks: n(t.clicks), clickers: n(t.clickers), spotify_clicks: n(t.spotify_clicks), consent_visits: n(t.consent_visits) },
+    sources: Object.values(merged).sort((a, b) => b.visits - a.visits || b.clicks - a.clicks),
+    services: (br.services || []).map((r) => ({ service: r.service, clicks: n(r.clicks) })),
+    campaigns: (br.campaigns || []).map((r) => ({ name: r.utm_campaign, visits: n(r.visits), clicks: n(r.clicks) })).slice(0, 15),
+    countries: (br.countries || []).map((r) => ({ country: r.country || "", visits: n(r.visits), clicks: n(r.clicks) })).slice(0, 15),
+    devices: (br.devices || []).map((r) => ({ device: r.device || "", visits: n(r.visits), clicks: n(r.clicks) })),
+    referrers: (br.referrers || []).map((r) => ({ host: r.host, visits: n(r.visits) })),
+    server_events: (br.server_events || []).map((r) => ({ status: r.status, n: n(r.n) })),
+    daily: (br.daily || []).map((r) => ({ day: r.day, visits: n(r.visits), visitors: n(r.visitors), clicks: n(r.clicks), spotify_clicks: n(r.spotify_clicks) })),
+    links: (br.links || []).map((r) => ({ link_id: r.link_id, visits: n(r.visits), visitors: n(r.visitors), clicks: n(r.clicks), spotify_clicks: n(r.spotify_clicks) })),
+  };
+}
+
+// Auswertung für das Dashboard: Verlauf pro Tag (Berliner Zeit), Vergleich mit dem Zeitraum davor,
+// Besucher, Quellen, Kampagnen, Länder, Geräte, Dienste und Server-Ereignisse – über die Datenbankfunktion rlsd_breakdown.
 export async function statsWorkspace(env, ws, params) {
   const days = [7, 30, 90].includes(Number(params.get("days"))) ? Number(params.get("days")) : 30;
   const links = await select(env, "links", `select=id,slug,title,artist,cover_url&workspace_id=eq.${ws.id}`);
-  const empty = { days, daily: [], totals: { visits: 0, clicks: 0, spotify_clicks: 0 }, previous: { visits: 0, clicks: 0, spotify_clicks: 0 }, links: [], services: [], channels: [] };
+  const zero = { visits: 0, visitors: 0, clicks: 0, clickers: 0, spotify_clicks: 0, consent_visits: 0 };
+  const empty = { days, daily: [], totals: zero, previous: zero, links: [], services: [], channels: [], sources: [], campaigns: [], countries: [], devices: [], referrers: [], server_events: [] };
   if (!links.length) return json(empty);
-  const ids = links.map((l) => l.id).join(",");
   const DAY = 864e5;
-  const dayStr = (t) => new Date(t).toISOString().slice(0, 10);
-  const today = Date.now();
-  const since = dayStr(today - (days * 2 - 1) * DAY);
-  const cut = dayStr(today - (days - 1) * DAY); // erster Tag des aktuellen Zeitraums
-  const rows = await selectAll(env, "link_stats_daily", `select=link_id,day,visits,clicks,spotify_clicks&link_id=in.(${ids})&day=gte.${since}&order=day.asc,link_id.asc`);
-
+  const berlinDay = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Berlin" });
+  const dayStr = (t) => berlinDay.format(new Date(t));
+  // Start des Zeitraums = Mitternacht (Berlin) vor days-1 Tagen; ungefähr genügt, die Tage kommen aus der Datenbank
+  const startOf = (back) => new Date(new Date(dayStr(Date.now() - back * DAY) + "T00:00:00+01:00").getTime());
+  const curStart = startOf(days - 1), prevStart = startOf(days * 2 - 1);
+  const chRows = await select(env, "channels", `select=code,name&workspace_id=eq.${ws.id}`).catch(() => []);
+  const ids = links.map((l) => l.id);
+  const [cur, prev] = await Promise.all([
+    rpc(env, "rlsd_breakdown", { p_links: ids, p_since: curStart.toISOString() }),
+    rpc(env, "rlsd_breakdown", { p_links: ids, p_since: prevStart.toISOString(), p_until: curStart.toISOString() }),
+  ]);
+  const c = shapeBreakdown(cur, chRows), p = shapeBreakdown(prev, chRows);
   const byDay = new Map();
-  for (let i = days - 1; i >= 0; i--) byDay.set(dayStr(today - i * DAY), { day: dayStr(today - i * DAY), visits: 0, clicks: 0, spotify_clicks: 0 });
-  const totals = { visits: 0, clicks: 0, spotify_clicks: 0 };
-  const previous = { visits: 0, clicks: 0, spotify_clicks: 0 };
-  const perLink = new Map(links.map((l) => [l.id, { ...l, visits: 0, clicks: 0 }]));
-  for (const r of rows) {
-    const v = Number(r.visits) || 0, c = Number(r.clicks) || 0, sp = Number(r.spotify_clicks) || 0;
-    if (r.day >= cut) {
-      const d = byDay.get(r.day);
-      if (d) { d.visits += v; d.clicks += c; d.spotify_clicks += sp; }
-      totals.visits += v; totals.clicks += c; totals.spotify_clicks += sp;
-      const pl = perLink.get(r.link_id); if (pl) { pl.visits += v; pl.clicks += c; }
-    } else {
-      previous.visits += v; previous.clicks += c; previous.spotify_clicks += sp;
+  for (let i = days - 1; i >= 0; i--) { const d = dayStr(Date.now() - i * DAY); byDay.set(d, { day: d, visits: 0, visitors: 0, clicks: 0, spotify_clicks: 0 }); }
+  for (const r of c.daily) if (byDay.has(r.day)) byDay.set(r.day, r);
+  const meta = new Map(links.map((l) => [l.id, l]));
+  const topLinks = c.links.map((r) => ({ ...meta.get(r.link_id), id: r.link_id, visits: r.visits, visitors: r.visitors, clicks: r.clicks }))
+    .filter((l) => l.slug).sort((a, b) => b.clicks - a.clicks || b.visits - a.visits).slice(0, 10);
+  // Kanäle (alte Ansicht) aus den Quellen ableiten: nur echte Kanal-Links, Rest als „Direkt / ohne Kanal“
+  const chSum = {};
+  for (const r of c.sources) {
+    const k = r.kind === "channel" ? r.code : "";
+    chSum[k] = chSum[k] || { code: k, name: k ? r.name : "Direkt / ohne Kanal", visits: 0, clicks: 0 };
+    chSum[k].visits += r.visits; chSum[k].clicks += r.clicks;
+  }
+  return json({
+    days, daily: [...byDay.values()], totals: c.totals, previous: p.totals, links: topLinks,
+    services: c.services, channels: Object.values(chSum).sort((a, b) => b.visits - a.visits),
+    sources: c.sources, campaigns: c.campaigns, countries: c.countries, devices: c.devices, referrers: c.referrers, server_events: c.server_events,
+  });
+}
+
+// ---------- Tracking-Einstellungen je Workspace (Meta Pixel + Conversions API, TikTok Pixel + Events API) ----------
+const PROVIDERS = ["meta", "tiktok"];
+const META_ID = /^[0-9]{6,20}$/;
+const TT_ID = /^[A-Z0-9]{10,40}$/i;
+async function trackingRoute(env, ws, rest, method, request, deny) {
+  if (rest.length === 0 && method === "GET") return json(await trackingStatus(env, ws));
+  if (rest.length === 0 && method === "PUT") return deny("admin") || (await saveTracking(env, ws, await request.json().catch(() => ({}))));
+  if (rest[0] === "test" && method === "POST") return deny("admin") || (await testTracking(env, ws, request, await request.json().catch(() => ({}))));
+  return fail(404, "Unbekannte Aktion.");
+}
+
+async function trackingStatus(env, ws) {
+  const rows = await select(env, "integrations", `select=provider,external_id,secret_enc,test_code,settings,enabled,updated_at&workspace_id=eq.${ws.id}&link_id=is.null&country=eq.`).catch(() => []);
+  const cfg = {};
+  for (const p of PROVIDERS) {
+    const r = rows.find((x) => x.provider === p);
+    cfg[p] = r
+      ? { id: r.external_id, has_token: !!r.secret_enc, test_code: r.test_code || "", enabled: r.enabled, click_event: r.settings?.click_event || "lead", updated_at: r.updated_at }
+      : null;
+  }
+  const globalMeta = !cfg.meta && !!env.META_PIXEL_ID;
+  // Ampel aus den letzten 7 Tagen
+  const links = await select(env, "links", `select=id&workspace_id=eq.${ws.id}`).catch(() => []);
+  let health = null;
+  if (links.length) {
+    const br = await rpc(env, "rlsd_breakdown", { p_links: links.map((l) => l.id), p_since: new Date(Date.now() - 7 * 864e5).toISOString() }).catch(() => null);
+    const last = await select(env, "clicks", `select=ts,capi_status,capi_detail&link_id=in.(${links.map((l) => l.id).join(",")})&consent=eq.true&order=ts.desc&limit=20`).catch(() => []);
+    health = br ? judgeHealth(shapeBreakdown(br), cfg, globalMeta, last) : null;
+  }
+  return { meta: cfg.meta, tiktok: cfg.tiktok, global_meta: globalMeta ? { id: env.META_PIXEL_ID, has_token: !!env.META_CAPI_TOKEN } : null, health, click_events: CLICK_EVENTS };
+}
+
+// Ampel: grün = Ereignisse kommen an, gelb = läuft eingeschränkt, rot = Fehler, grau = noch nichts eingerichtet/keine Daten
+export function judgeHealth(st, cfg, globalMeta = false, lastConsented = []) {
+  const notes = [];
+  const t = st.totals;
+  const hasMeta = !!cfg.meta?.id || globalMeta, hasTt = !!cfg.tiktok?.id;
+  const ev = Object.fromEntries((st.server_events || []).map((r) => [r.status, r.n]));
+  let sent = 0, errors = 0, disabled = 0;
+  for (const [k, v] of Object.entries(ev)) {
+    for (const part of k.split(" ")) {
+      const s = part.replace(/^tt:/, "");
+      if (s === "sent") sent += v; else if (s.startsWith("error")) errors += v; else if (s === "disabled") disabled += v;
     }
   }
-  const topLinks = [...perLink.values()].filter((l) => l.clicks || l.visits).sort((a, b) => b.clicks - a.clicks || b.visits - a.visits).slice(0, 10);
-
-  const [svc, ch, chRows] = await Promise.all([
-    selectAll(env, "link_clicks_by_service_30d", `select=service,clicks&link_id=in.(${ids})`).catch(() => []),
-    selectAll(env, "link_channels_30d", `select=channel_code,visits,clicks&link_id=in.(${ids})`).catch(() => []),
-    select(env, "channels", `select=code,name&workspace_id=eq.${ws.id}`).catch(() => []),
-  ]);
-  const svcSum = {};
-  for (const r of svc) svcSum[r.service] = (svcSum[r.service] || 0) + (Number(r.clicks) || 0);
-  const services = Object.entries(svcSum).map(([service, clicks]) => ({ service, clicks })).sort((a, b) => b.clicks - a.clicks);
-
-  const chNames = Object.fromEntries(chRows.map((c) => [c.code, c.name]));
-  const chSum = {};
-  for (const r of ch) {
-    const k = r.channel_code || "";
-    chSum[k] = chSum[k] || { code: k, name: k ? chNames[k] || k : "Direkt / ohne Kanal", visits: 0, clicks: 0 };
-    chSum[k].visits += Number(r.visits) || 0; chSum[k].clicks += Number(r.clicks) || 0;
+  const consentRate = t.visits ? Math.round((t.consent_visits / t.visits) * 100) : null;
+  let level = "grey";
+  if (!hasMeta && !hasTt) {
+    notes.push("Noch kein Pixel eingetragen. Besuche und Klicks werden trotzdem gezählt, nur nichts an Meta oder TikTok gesendet.");
+    return { level, notes, visits: t.visits, clicks: t.clicks, consent_rate: consentRate, sent, errors };
   }
-  const channels = Object.values(chSum).sort((a, b) => b.visits - a.visits);
+  if ((cfg.meta && !cfg.meta.has_token) || (cfg.tiktok && !cfg.tiktok.has_token))
+    notes.push("Ohne Zugriffstoken läuft nur der Browser-Pixel. Mit Token kommen Ereignisse zusätzlich vom Server an, auch wenn Werbeblocker den Pixel stoppen.");
+  if (!t.visits && !t.clicks) {
+    notes.push("In den letzten 7 Tagen gab es keine Besuche. Teile einen Link oder öffne ihn auf dem Handy (nicht angemeldet), um die Messung zu prüfen.");
+    return { level: "grey", notes, visits: 0, clicks: 0, consent_rate: null, sent, errors };
+  }
+  const lastErr = lastConsented.find((r) => /error/.test(r.capi_status || ""));
+  if (errors && (!sent || errors / (sent + errors) > 0.2)) {
+    level = "red";
+    notes.push(`${errors} Server-Ereignisse wurden abgelehnt.` + (lastErr?.capi_detail ? ` Letzte Meldung: „${lastErr.capi_detail}“.` : "") + " Meist ist das Token abgelaufen oder gehört nicht zu diesem Pixel.");
+  } else if (sent) {
+    level = "green";
+    notes.push(`${sent} Ereignisse vom Server angekommen.` + (errors ? ` ${errors} abgelehnt.` : ""));
+  } else if (disabled && !sent) {
+    level = "yellow";
+  } else {
+    level = t.clicks ? "yellow" : "green";
+    if (t.clicks) notes.push("Noch keine Klicks mit Einwilligung – Meta/TikTok haben deshalb noch nichts erhalten.");
+  }
+  if (consentRate !== null && t.visits >= 20 && consentRate < 40) {
+    if (level === "green") level = "yellow";
+    notes.push(`Nur ${consentRate} % der Besucher stimmen dem Pixel zu. Das ist üblich, Meta rechnet den Rest hoch. Gezählt werden trotzdem alle.`);
+  }
+  return { level, notes, visits: t.visits, clicks: t.clicks, consent_rate: consentRate, sent, errors };
+}
 
-  return json({ days, daily: [...byDay.values()], totals, previous, links: topLinks, services, channels });
+async function saveTracking(env, ws, body) {
+  const now = new Date().toISOString();
+  for (const p of PROVIDERS) {
+    const b = body[p];
+    if (b === undefined) continue;
+    if (b === null || (b.id !== undefined && !String(b.id).trim())) {
+      await remove(env, "integrations", `workspace_id=eq.${ws.id}&provider=eq.${p}&link_id=is.null&country=eq.`);
+      continue;
+    }
+    const id = String(b.id || "").trim();
+    const [old] = await select(env, "integrations", `select=id,secret_enc,external_id&workspace_id=eq.${ws.id}&provider=eq.${p}&link_id=is.null&country=eq.`);
+    if (p === "meta" && !META_ID.test(id)) return fail(400, "Meta Pixel-ID: nur Ziffern, z. B. 123456789012345.", "meta_id");
+    if (p === "tiktok" && !TT_ID.test(id)) return fail(400, "TikTok Pixel-Code: Buchstaben und Ziffern, z. B. C1AB2CD3EF4GH5IJ6KL7.", "tiktok_id");
+    const token = typeof b.token === "string" ? b.token.trim() : "";
+    if (token && (token.length < 20 || token.length > 600 || /\s/.test(token))) return fail(400, "Das Zugriffstoken sieht nicht vollständig aus.", p + "_token");
+    let secret = old?.secret_enc || null;
+    if (token) secret = await encryptSecret(env, token);
+    if (b.remove_token) secret = null;
+    if (old && old.external_id !== id && !token) secret = null; // anderes Pixel → altes Token gilt nicht mehr
+    const testCode = clean(b.test_code, 40) || null;
+    const clickEvent = CLICK_EVENTS.includes(b.click_event) ? b.click_event : "lead";
+    const row = { workspace_id: ws.id, provider: p, external_id: id, secret_enc: secret, test_code: testCode, settings: { click_event: clickEvent }, enabled: b.enabled !== false, updated_at: now };
+    if (old) await update(env, "integrations", `id=eq.${old.id}`, row);
+    else await insert(env, "integrations", [{ ...row, country: "" }]);
+  }
+  clearTrackingCache(ws.id);
+  return json(await trackingStatus(env, ws));
+}
+
+// Testereignis senden: zeigt sofort, ob Meta/TikTok es annehmen (mit Test-Code erscheint es im Events Manager unter „Test-Ereignisse“)
+async function testTracking(env, ws, request, body) {
+  const p = PROVIDERS.includes(body.provider) ? body.provider : "meta";
+  const cfg = await loadTracking(env, ws.id, { fresh: true });
+  const c = cfg[p];
+  if (!c?.id) return fail(400, p === "meta" ? "Bitte zuerst eine Meta Pixel-ID speichern." : "Bitte zuerst einen TikTok Pixel-Code speichern.");
+  if (!c.token) return fail(400, "Für den Server-Test fehlt das Zugriffstoken. Der Browser-Pixel funktioniert auch ohne.");
+  const url = new URL(request.url);
+  const page = new URL("/", url);
+  const eventId = "test-" + crypto.randomUUID();
+  const r = p === "meta"
+    ? await sendCapiEvent(env, request, page, { eventName: "ViewContent", eventId, meta: c, sourceUrl: page.toString(), customData: { content_name: "RLSD Testereignis" } })
+    : await sendTikTokEvent(env, request, page, { event: "ViewContent", eventId, tiktok: c, sourceUrl: page.toString(), properties: { content_name: "RLSD Testereignis" } });
+  if (r.status === "sent") {
+    return json({ ok: true, message: c.testCode
+      ? `Angekommen. Im ${p === "meta" ? "Meta Events Manager" : "TikTok Events Manager"} unter „Test-Ereignisse“ (Code ${c.testCode}) sichtbar.`
+      : "Angekommen. Tipp: Mit Test-Code erscheint das Ereignis gesondert unter „Test-Ereignisse“ und zählt nicht in die Statistik." });
+  }
+  return json({ ok: false, message: `Abgelehnt (${r.status.replace("error_", "Fehler ")}).` + (r.detail ? ` Meldung: „${r.detail}“` : "") });
 }
 
 async function getWorkspace(env, slug, myRole) {
@@ -569,7 +723,10 @@ async function getLink(env, id, myRole) {
   const [totals] = await select(env, "link_totals_30d", `select=*&link_id=eq.${id}`);
   const byService = await select(env, "link_clicks_by_service_30d", `select=service,clicks&link_id=eq.${id}&order=clicks.desc`);
   const byChannel = await select(env, "link_channels_30d", `select=channel_code,visits,clicks&link_id=eq.${id}`).catch(() => []);
-  return json({ ...link, my_role: myRole, stats: { ...(totals || { visits: 0, clicks: 0, spotify_clicks: 0 }), byService, byChannel } });
+  // Ausführliche Auswertung (Besucher, Quellen, Länder …); fehlt die Datenbankfunktion, bleibt es bei den Summen
+  const br = await rpc(env, "rlsd_breakdown", { p_links: [id], p_since: new Date(Date.now() - 30 * 864e5).toISOString() }).catch(() => null);
+  const detail = br ? shapeBreakdown(br, link.workspaces?.channels || []) : null;
+  return json({ ...link, my_role: myRole, stats: { ...(totals || { visits: 0, clicks: 0, spotify_clicks: 0 }), byService, byChannel, detail } });
 }
 
 function validateLink(body) {

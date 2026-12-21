@@ -210,7 +210,7 @@
   // Kleine Strichsymbole für die Seitenleiste
   var NAV_ICONS = {
     links: "M4 6h16M4 12h16M4 18h16", plus: "M12 5v14M5 12h14", import: "M12 4v11m0 0l-4-4m4 4l4-4M5 20h14",
-    channels: "M4 9h16M4 15h16M10 3L8 21M16 3l-2 18", export: "M12 20V9m0 0l-4 4m4-4l4 4M5 4h14",
+    channels: "M4 9h16M4 15h16M10 3L8 21M16 3l-2 18", tracking: "M12 12m-2 0a2 2 0 104 0 2 2 0 10-4 0M12 12m-6 0a6 6 0 1012 0 6 6 0 10-12 0M12 3v3M12 18v3M3 12h3M18 12h3", export: "M12 20V9m0 0l-4 4m4-4l4 4M5 4h14",
     team: "M16 20v-1.5a3.5 3.5 0 00-3.5-3.5h-5A3.5 3.5 0 004 18.5V20M10 12a3.5 3.5 0 100-7 3.5 3.5 0 000 7zM20 20v-1.5a3.5 3.5 0 00-2.5-3.35M15 5.2a3.5 3.5 0 010 6.6",
     domains: "M12 3a9 9 0 100 18 9 9 0 000-18zM3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.300 6.300-3.800 9c-2.500-2.700-3.800-5.700-3.800-9s1.300-6.300 3.800-9z",
     settings: "M4 7h9M17 7h3M4 17h3M11 17h9M15 5a2 2 0 100 4 2 2 0 000-4zM9 15a2 2 0 100 4 2 2 0 000-4z",
@@ -280,6 +280,7 @@
           isEd ? item("import", "Sammel-Import", { href: base + "/import", on: ctx.section === "import" }) : null,
           (isEd || isAd) ? h("p", { class: "nav-label", text: "Workspace" }) : null,
           isAd ? item("channels", "Kanäle", { href: base + "/channels", on: ctx.section === "channels" }) : null,
+          isAd ? item("tracking", "Tracking", { href: base + "/tracking", on: ctx.section === "tracking" }) : null,
           isEd ? item("export", "Export", { href: base + "/export", on: ctx.section === "export" }) : null,
           isAd ? item("domains", "Domain", { href: base + "/domains", on: ctx.section === "domains" }) : null,
           isAd ? item("team", "Team", { href: base + "/team", on: ctx.section === "team" }) : null,
@@ -845,21 +846,87 @@
       if (!(ws.channels || []).length) list.appendChild(h("p", { class: "muted small", text: "Noch keine Kanäle." }));
     }
     var name = h("input", { placeholder: "z. B. Plakat Berlin" });
+    var codeIn = h("input", { placeholder: "Kürzel, z. B. plakat", maxlength: "12", style: "max-width:150px", oninput: function (e) { e.target.value = e.target.value.toLowerCase().replace(/[^a-z0-9]/g, ""); } });
     var kind = h("select", null, h("option", { value: "owned", text: "Eigene Kanäle" }), h("option", { value: "paid", text: "Bezahlt (Ads)" }));
     function reload() { return api("workspaces/" + ws.slug).then(function (fresh) { ws.channels = fresh.channels; draw(); }); }
     draw();
     modalBox("Kanäle – " + ws.name, h("div", null,
-      h("p", { class: "muted small", text: "Jeder Kanal bekommt einen zweistelligen Code. Link-Beispiel: …/" + ws.slug + "/songname/01" }),
+      h("p", { class: "muted small", text: "Jeder Kanal hat ein Kürzel (2–12 Buchstaben oder Ziffern). Link-Beispiel: …/" + ws.slug + "/songname/ig – so siehst du genau, woher Besuche und Klicks kommen." }),
       list,
-      h("div", { class: "ch-add" }, name, kind, h("button", { class: "btn", type: "button", text: "Hinzufügen", onclick: function () {
-        api("workspaces/" + ws.slug + "/channels", { method: "POST", body: { name: name.value, kind: kind.value } })
-          .then(function () { name.value = ""; return reload(); }).catch(onError);
+      h("div", { class: "ch-add" }, name, codeIn, kind, h("button", { class: "btn", type: "button", text: "Hinzufügen", onclick: function () {
+        api("workspaces/" + ws.slug + "/channels", { method: "POST", body: { name: name.value, code: codeIn.value, kind: kind.value } })
+          .then(function () { name.value = ""; codeIn.value = ""; return reload(); }).catch(onError);
       } })),
       h("div", { class: "modal-actions" },
         h("button", { class: "btn", type: "button", text: "Standard-Kanäle anlegen", onclick: function () {
           api("workspaces/" + ws.slug + "/channels/defaults", { method: "POST" }).then(function (r) { toast(r.added + " Kanäle angelegt"); return reload(); }).catch(onError);
         } }),
         h("button", { class: "btn primary", type: "button", text: "Fertig", onclick: function () { closeTop(); } }))));
+  }
+
+  // ---------- Tracking: Meta Pixel + Conversions API, TikTok Pixel + Events API ----------
+  var LIGHT = { green: ["#16a34a", "Läuft"], yellow: ["#d97706", "Eingeschränkt"], red: ["#dc2626", "Fehler"], grey: ["#9ca3af", "Noch keine Daten"] };
+  var CLICK_EVENT_LABEL = {
+    lead: "Lead (empfohlen: Meta kennt „Lead“ fertig, Kampagnen können direkt darauf optimieren)",
+    spotify_lead: "Lead nur bei Spotify-Klicks, andere Dienste als „ServiceClick“",
+    custom: "Eigene Ereignisse „SpotifyClick“ / „ServiceClick“ (Conversion in Meta von Hand anlegen)",
+  };
+  function openTracking(ws) {
+    var host = h("div", { class: "page-host" });
+    var body = h("div", null, h("p", { class: "muted", text: "Lade …" }));
+    modalBox("Tracking – " + ws.name, body);
+    function field(label, input, hint) {
+      return h("label", { class: "field" }, h("span", { text: label }), input, hint ? h("small", { class: "muted", text: hint }) : null);
+    }
+    function draw(st) {
+      body.innerHTML = "";
+      var hl = st.health, light = hl ? LIGHT[hl.level] : LIGHT.grey;
+      body.appendChild(h("div", { class: "track-health" },
+        h("i", { class: "dot", style: "background:" + light[0] }),
+        h("div", null, h("b", { text: light[1] }),
+          h("small", { class: "muted", text: hl ? " · letzte 7 Tage: " + fmt(hl.visits) + " Besuche, " + fmt(hl.clicks) + " Klicks" + (hl.consent_rate != null ? ", " + hl.consent_rate + " % Zustimmung" : "") : "" }),
+          h("ul", { class: "track-notes" }, ((hl && hl.notes) || []).map(function (n) { return h("li", { text: n }); })))));
+      body.appendChild(h("p", { class: "muted small", text: "Besuche und Klicks zählt RLSD immer selbst, mit und ohne Pixel (ohne IP-Speicherung). Die Pixel unten senden zusätzlich Ereignisse an Meta und TikTok, damit Anzeigen auf echte Klicks zu Spotify & Co. optimieren. Das passiert nur nach Zustimmung im Cookie-Hinweis, im Browser und doppelt abgesichert vom Server (gleiche Ereignis-ID, wird einmal gezählt)." }));
+      if (st.global_meta) body.appendChild(h("p", { class: "tag", text: "Aktuell gilt der globale Meta-Pixel " + st.global_meta.id + " aus den Cloudflare-Einstellungen. Ein Pixel hier überschreibt ihn für diesen Workspace." }));
+
+      var m = st.meta || {}, t = st.tiktok || {};
+      var mId = h("input", { value: m.id || "", placeholder: "Pixel-ID, z. B. 123456789012345", inputmode: "numeric" });
+      var mTok = h("input", { type: "password", placeholder: m.has_token ? "•••••••• gespeichert – leer lassen zum Behalten" : "Zugriffstoken (Events Manager → Einstellungen → Conversions API)", autocomplete: "off" });
+      var mTest = h("input", { value: m.test_code || "", placeholder: "Nur zum Testen, z. B. TEST12345" });
+      var ev = h("select", null, st.click_events.map(function (k) { return h("option", { value: k, text: CLICK_EVENT_LABEL[k] || k, selected: (m.click_event || "lead") === k }); }));
+      var tId = h("input", { value: t.id || "", placeholder: "Pixel-Code, z. B. C1AB2CD3EF4GH5IJ6KL7" });
+      var tTok = h("input", { type: "password", placeholder: t.has_token ? "•••••••• gespeichert – leer lassen zum Behalten" : "Events-API-Zugriffstoken (TikTok Events Manager)", autocomplete: "off" });
+      var tTest = h("input", { value: t.test_code || "", placeholder: "Nur zum Testen (Test-Event-Code)" });
+      var msg = h("p", { class: "muted small" });
+
+      body.appendChild(h("section", { class: "panel" }, h("h2", { text: "Meta (Facebook / Instagram)" }),
+        field("Pixel-ID", mId), field("Conversions-API-Token", mTok, "Wird verschlüsselt gespeichert und nie wieder angezeigt."),
+        field("Klick-Ereignis", ev), field("Test-Code (optional)", mTest, "Mit Test-Code erscheinen Ereignisse nur unter „Test-Ereignisse“ und zählen nicht für Kampagnen. Nach dem Test wieder leeren."),
+        h("div", { class: "modal-actions" },
+          m.id ? h("button", { class: "btn", type: "button", text: "Testereignis senden", onclick: function () { runTest("meta"); } }) : null)));
+      body.appendChild(h("section", { class: "panel" }, h("h2", { text: "TikTok" }),
+        field("Pixel-Code", tId), field("Events-API-Token", tTok, "Wird verschlüsselt gespeichert und nie wieder angezeigt."),
+        field("Test-Code (optional)", tTest),
+        h("div", { class: "modal-actions" },
+          t.id ? h("button", { class: "btn", type: "button", text: "Testereignis senden", onclick: function () { runTest("tiktok"); } }) : null)));
+      body.appendChild(msg);
+      body.appendChild(h("div", { class: "modal-actions" },
+        h("button", { class: "btn primary", type: "button", text: "Speichern", onclick: function () {
+          var payload = {
+            meta: mId.value.trim() ? { id: mId.value, token: mTok.value, test_code: mTest.value, click_event: ev.value } : (m.id ? null : undefined),
+            tiktok: tId.value.trim() ? { id: tId.value, token: tTok.value, test_code: tTest.value } : (t.id ? null : undefined),
+          };
+          api("workspaces/" + ws.slug + "/tracking", { method: "PUT", body: payload }).then(function (r) { toast("Gespeichert"); draw(r); }).catch(onError);
+        } })));
+
+      function runTest(p) {
+        msg.textContent = "Sende Testereignis …";
+        api("workspaces/" + ws.slug + "/tracking/test", { method: "POST", body: { provider: p } })
+          .then(function (r) { msg.textContent = (r.ok ? "✓ " : "✗ ") + r.message; msg.className = "small " + (r.ok ? "ok" : "bad"); })
+          .catch(function (e) { msg.textContent = "✗ " + e.message; msg.className = "small bad"; });
+      }
+    }
+    api("workspaces/" + ws.slug + "/tracking").then(draw).catch(function (e) { body.innerHTML = ""; body.appendChild(h("p", { class: "bad", text: e.message })); });
   }
 
   // Eigene Domain: Kunden zeigen ihre Links unter link.deinlabel.de
@@ -1649,7 +1716,13 @@
           h("i", { style: "width:" + Math.max(4, (s.clicks / max) * 100) + "%;background:" + ((SVC[s.service] || {}).color || "#94a3b8") }),
           h("b", { text: fmt(s.clicks) }));
       })) : h("p", { class: "muted small", text: "Noch keine Klicks." }),
-      (data.stats.byChannel || []).length ? h("div", { class: "ch-stats" }, h("h3", { text: "Nach Kanal" }),
+      data.stats.detail ? h("div", { class: "stat-tiles compact" }, tile("Besucher", fmt(data.stats.detail.totals.visitors)), tile("Klickende", fmt(data.stats.detail.totals.clickers)), tile("Zustimmung", rate(data.stats.detail.totals.consent_visits, data.stats.detail.totals.visits))) : null,
+      data.stats.detail && data.stats.detail.sources.length ? h("div", { class: "ch-stats" }, h("h3", { text: "Quellen und Kanäle" }),
+        data.stats.detail.sources.map(function (c) {
+          return h("div", { class: "ch-stat" }, h("span", { text: c.name }),
+            h("em", { text: fmt(c.visits) + " Besuche · " + fmt(c.clicks) + " Klicks · " + rate(c.clicks, c.visits) }));
+        })) : null,
+      !data.stats.detail && (data.stats.byChannel || []).length ? h("div", { class: "ch-stats" }, h("h3", { text: "Nach Kanal" }),
         data.stats.byChannel.slice().sort(function (a, b) { return b.visits - a.visits; }).map(function (c) {
           return h("div", { class: "ch-stat" }, h("span", { text: c.channel_code ? (chName[c.channel_code] || "Kanal " + c.channel_code) : "Standard-Link" }),
             h("em", { text: fmt(c.visits) + " Besuche · " + fmt(c.clicks) + " Klicks · " + rate(c.clicks, c.visits) }));
@@ -1883,6 +1956,14 @@
         h("b", { text: fmt(i[valueKey]) + (unit || "") }));
     }));
   }
+  function EVENT_LABEL(s) {
+    var map = { sent: "An Meta gesendet", no_consent: "Keine Zustimmung (nichts gesendet)", no_pixel: "Kein Pixel eingerichtet", disabled: "Nicht eingerichtet", unbekannt: "Älter / unbekannt" };
+    return String(s).split(" ").map(function (p) {
+      var tt = p.indexOf("tt:") === 0, k = p.replace(/^tt:/, "");
+      var label = map[k] || (k.indexOf("error") === 0 ? "Fehler " + k.replace("error_", "") : k);
+      return tt ? label.replace("Meta", "TikTok") + " (TikTok)" : label;
+    }).join(" + ");
+  }
   function viewStats(slug, days) {
     days = [7, 30, 90].indexOf(days) >= 0 ? days : 30;
     return Promise.all([api("workspaces/" + encodeURIComponent(slug)), api("workspaces/" + encodeURIComponent(slug) + "/stats?days=" + days)]).then(function (res) {
@@ -1895,8 +1976,10 @@
         h("header", { class: "page-head" },
           h("div", null, h("h1", { text: "Dashboard" }), h("p", { class: "muted", text: ws.name + " · letzte " + days + " Tage, Änderung gegenüber den " + days + " Tagen davor" })), tabs),
         h("div", { class: "stat-tiles" },
-          kpiTile("Besuche", fmt(t.visits), t.visits, pv.visits), kpiTile("Klicks", fmt(t.clicks), t.clicks, pv.clicks),
+          kpiTile("Besuche", fmt(t.visits), t.visits, pv.visits), kpiTile("Besucher (eindeutig)", fmt(t.visitors), t.visitors, pv.visitors),
+          kpiTile("Klicks", fmt(t.clicks), t.clicks, pv.clicks),
           kpiTile("Klickquote", rate(t.clicks, t.visits), 0, 0, true), kpiTile("Spotify-Klicks", fmt(t.spotify_clicks), t.spotify_clicks, pv.spotify_clicks)),
+        h("p", { class: "muted small", text: "Besuche = alle Aufrufe, Besucher = dieselbe Person zählt pro Tag einmal. Eigene Aufrufe (im Backend angemeldet) und Bots zählen nicht." }),
         h("section", { class: "page-card" },
           h("div", { class: "chart-head" }, h("h2", { text: "Verlauf" }),
             h("span", { class: "legend" }, h("i", { class: "k" }), " Klicks ", h("i", { class: "g" }), " Besuche")),
@@ -1904,10 +1987,21 @@
         h("div", { class: "dash-grid" },
           h("section", { class: "page-card" }, h("h2", { text: "Top-Links" }),
             barList(st.links, function (l) { return h("a", { href: "#/l/" + l.id, text: l.title || l.slug }); }, "clicks", " Klicks")),
-          h("section", { class: "page-card" }, h("h2", { text: "Dienste (30 Tage)" }),
+          h("section", { class: "page-card" }, h("h2", { text: "Dienste" }),
             barList(st.services, function (x) { return (SVC[x.service] || {}).label || x.service; }, "clicks")),
-          h("section", { class: "page-card" }, h("h2", { text: "Kanäle (30 Tage)" }),
-            barList(st.channels, function (c) { return c.name; }, "visits", " Besuche"))),
+          h("section", { class: "page-card" }, h("h2", { text: "Quellen und Kanäle" }),
+            barList(st.sources || [], function (c) { return c.name; }, "visits", " Besuche")),
+          h("section", { class: "page-card" }, h("h2", { text: "Kampagnen (utm_campaign)" }),
+            barList(st.campaigns || [], function (c) { return c.name; }, "visits", " Besuche")),
+          h("section", { class: "page-card" }, h("h2", { text: "Länder" }),
+            barList(st.countries || [], function (c) { return c.country || "Unbekannt"; }, "visits", " Besuche")),
+          h("section", { class: "page-card" }, h("h2", { text: "Geräte" }),
+            barList(st.devices || [], function (c) { return ({ mobile: "Handy", desktop: "Computer", tablet: "Tablet" })[c.device] || c.device || "Unbekannt"; }, "visits", " Besuche")),
+          h("section", { class: "page-card" }, h("h2", { text: "Herkunfts-Websites" }),
+            barList(st.referrers || [], function (c) { return c.host; }, "visits", " Besuche")),
+          h("section", { class: "page-card" }, h("h2", { text: "Server-Ereignisse (Meta / TikTok)" }),
+            barList((st.server_events || []).map(function (e) { return { s: e.status, n: e.n }; }), function (e) { return EVENT_LABEL(e.s); }, "n"),
+            h("p", { class: "muted small" }, h("a", { href: "#/w/" + ws.slug + "/tracking", text: "Pixel und Ampel ansehen →" })))),
       ], { slug: ws.slug, name: ws.name, role: ws.my_role, section: "stats" });
     });
   }
@@ -2089,7 +2183,7 @@
   }
 
   // Eigene Seiten im Workspace: /settings, /team, /channels, /export, /import
-  var WS_PAGES = { settings: openSettings, team: openTeam, channels: openChannels, domains: openDomains, export: openExport, import: openImport };
+  var WS_PAGES = { settings: openSettings, team: openTeam, channels: openChannels, tracking: openTracking, domains: openDomains, export: openExport, import: openImport };
   function viewWsPage(slug, section) {
     return api("workspaces/" + encodeURIComponent(slug)).then(function (ws) {
       var rank = ROLE_RANK[ws.my_role] || 0;

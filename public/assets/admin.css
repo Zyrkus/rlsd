@@ -467,3 +467,11 @@ a.tab{text-decoration:none}
 .editor-form.tabbed .step{display:none}
 .editor-form .tab-off{display:none!important}
 .rescan-row{display:flex;gap:10px;align-items:center;margin-bottom:12px}
+
+/* Tracking-Seite */
+.track-health{display:flex;gap:12px;align-items:flex-start;margin-bottom:14px;padding:14px 16px;border:1px solid var(--line);border-radius:14px;background:#fff}
+.track-health .dot{width:14px;height:14px;border-radius:50%;margin-top:4px;flex:none}
+.track-notes{margin:6px 0 0;padding-left:18px;font-size:.88rem}
+.field{display:flex;flex-direction:column;gap:4px;margin-bottom:12px}.field>span{font-weight:600;font-size:.86rem}
+.field input,.field select{width:100%}
+.ok{color:var(--ok)}.bad{color:var(--bad)}

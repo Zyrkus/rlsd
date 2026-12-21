@@ -1,44 +1,87 @@
-// Consent-Banner, Meta Pixel (nur nach Zustimmung) und Klick-Ereignisse.
+// Consent-Banner, Werbe-Pixel (Meta, TikTok – nur nach Zustimmung) und Klick-Ereignisse.
 (function () {
   var body = document.body;
   var pixelId = body.getAttribute("data-pixel");
+  var ttId = body.getAttribute("data-tt");
+  var clickEvent = body.getAttribute("data-click-event") || "lead";
+  var linkId = body.getAttribute("data-link");
   var banner = document.getElementById("consent");
+  var hasPixel = !!(pixelId || ttId);
 
+  function getCookie(name) {
+    var m = document.cookie.match(new RegExp("(?:^|; )" + name + "=([^;]*)"));
+    return m ? decodeURIComponent(m[1]) : null;
+  }
   function getConsent() {
-    var m = document.cookie.match(/(?:^|; )sl_consent=([01])/);
-    return m ? m[1] : null;
+    var v = getCookie("sl_consent");
+    return v === "1" || v === "0" ? v : null;
+  }
+  function setCookie(name, v, maxAge) {
+    document.cookie = name + "=" + v + "; Max-Age=" + maxAge + "; Path=/; SameSite=Lax; Secure";
   }
   function setConsent(v) {
-    var maxAge = 60 * 60 * 24 * 180; // 6 Monate
-    document.cookie = "sl_consent=" + v + "; Max-Age=" + maxAge + "; Path=/; SameSite=Lax; Secure";
+    setCookie("sl_consent", v, 60 * 60 * 24 * 180); // 6 Monate
+    if (v === "0") setCookie("sl_vid", "", 0);
   }
   function uuid() {
     return (crypto.randomUUID && crypto.randomUUID()) ||
       String(Date.now()) + "-" + Math.random().toString(16).slice(2);
   }
-
-  function loadPixel() {
-    if (!pixelId || window.fbq) return;
-    !function(f,b,e,v,n,t,s){if(f.fbq)return;n=f.fbq=function(){n.callMethod?
-    n.callMethod.apply(n,arguments):n.queue.push(arguments)};if(!f._fbq)f._fbq=n;
-    n.push=n;n.loaded=!0;n.version='2.0';n.queue=[];t=b.createElement(e);t.async=!0;
-    t.src=v;s=b.getElementsByTagName(e)[0];s.parentNode.insertBefore(t,s)}(window,
-    document,'script','https://connect.facebook.net/en_US/fbevents.js');
-    window.fbq("init", pixelId);
-    window.fbq("track", "PageView");
-    window.fbq("track", "ViewContent", { content_ids: [body.getAttribute("data-link")] });
+  // Pseudonyme Browser-Kennung (nur nach Zustimmung): verbessert die Zuordnung bei Meta/TikTok, wird dort nur gehasht übergeben
+  function ensureVid() {
+    if (!getCookie("sl_vid")) setCookie("sl_vid", uuid(), 60 * 60 * 24 * 180);
   }
 
-  function showBanner() { if (pixelId) banner.hidden = false; }
+  var loaded = false;
+  function loadPixels() {
+    if (loaded || !hasPixel) return;
+    loaded = true;
+    ensureVid();
+    var eid = uuid();
+    if (pixelId && !window.fbq) {
+      !function(f,b,e,v,n,t,s){if(f.fbq)return;n=f.fbq=function(){n.callMethod?
+      n.callMethod.apply(n,arguments):n.queue.push(arguments)};if(!f._fbq)f._fbq=n;
+      n.push=n;n.loaded=!0;n.version='2.0';n.queue=[];t=b.createElement(e);t.async=!0;
+      t.src=v;s=b.getElementsByTagName(e)[0];s.parentNode.insertBefore(t,s)}(window,
+      document,'script','https://connect.facebook.net/en_US/fbevents.js');
+      var vid = getCookie("sl_vid");
+      window.fbq("init", pixelId, vid ? { external_id: vid } : {});
+      window.fbq("track", "PageView");
+      window.fbq("track", "ViewContent", { content_ids: [linkId], content_type: "product" }, { eventID: eid });
+    }
+    if (ttId && !window.ttq) {
+      !function (w, d, t) {
+        w.TiktokAnalyticsObject = t; var ttq = w[t] = w[t] || [];
+        ttq.methods = ["page", "track", "identify", "instances", "debug", "on", "off", "once", "ready", "alias", "group", "enableCookie", "disableCookie", "holdConsent", "revokeConsent", "grantConsent"];
+        ttq.setAndDefer = function (t, e) { t[e] = function () { t.push([e].concat(Array.prototype.slice.call(arguments, 0))); }; };
+        for (var i = 0; i < ttq.methods.length; i++) ttq.setAndDefer(ttq, ttq.methods[i]);
+        ttq.load = function (e, n) {
+          var r = "https://analytics.tiktok.com/i18n/pixel/events.js";
+          ttq._i = ttq._i || {}; ttq._i[e] = []; ttq._i[e]._u = r; ttq._t = ttq._t || {}; ttq._t[e] = +new Date(); ttq._o = ttq._o || {}; ttq._o[e] = n || {};
+          var s = d.createElement("script"); s.type = "text/javascript"; s.async = !0; s.src = r + "?sdkid=" + e + "&lib=" + t;
+          var f = d.getElementsByTagName("script")[0]; f.parentNode.insertBefore(s, f);
+        };
+        ttq.load(ttId); ttq.page();
+      }(window, document, "ttq");
+      window.ttq.track("ViewContent", { content_id: linkId, content_type: "product" }, { event_id: eid });
+    }
+    // Dasselbe Ereignis zusätzlich vom Server (Conversions API / Events API), gleiche ID = wird nur einmal gezählt
+    try {
+      var u = "/go/view/" + linkId + "?eid=" + encodeURIComponent(eid) + (location.search ? "&" + location.search.slice(1) : "");
+      if (navigator.sendBeacon) navigator.sendBeacon(u); else fetch(u, { method: "POST", keepalive: true, credentials: "same-origin" });
+    } catch (e) { /* egal */ }
+  }
+
+  function showBanner() { if (hasPixel) banner.hidden = false; }
   function hideBanner() { banner.hidden = true; }
 
-  // Ohne Pixel-ID braucht es kein Banner: es wird dann nichts an Dritte gesendet.
+  // Ohne Pixel braucht es kein Banner: es wird dann nichts an Dritte gesendet.
   var consent = getConsent();
-  if (consent === "1") loadPixel();
+  if (consent === "1") loadPixels();
   else if (consent === null) showBanner();
 
   document.getElementById("consent-accept").addEventListener("click", function () {
-    setConsent("1"); hideBanner(); loadPixel();
+    setConsent("1"); hideBanner(); loadPixels();
   });
   document.getElementById("consent-deny").addEventListener("click", function () {
     setConsent("0"); hideBanner();
@@ -63,18 +106,24 @@
     var timer = setInterval(tick, 1000); tick();
   }
 
-  // Klick: gleiche event_id an Browser-Pixel und Server (Deduplizierung bei Meta).
+  // Klick: gleiche event_id an Browser-Pixel und Server (Deduplizierung bei Meta und TikTok).
   document.querySelectorAll("a.svc, a.show-btn, .socials a").forEach(function (a) {
     a.addEventListener("click", function () {
       var eid = uuid();
       var url = new URL(a.href, location.href);
+      if (url.host !== location.host) return; // externe Links (ohne Weiterleitung über /go) nicht verändern
       url.searchParams.set("eid", eid);
       a.href = url.toString();
-      if (getConsent() === "1" && window.fbq) {
-        var service = a.getAttribute("data-service") || (a.classList.contains("show-btn") ? "show" : "social");
-        window.fbq("trackCustom", service === "spotify" ? "SpotifyClick" : "ServiceClick",
-          { service: service }, { eventID: eid });
+      if (getConsent() !== "1") return;
+      var service = a.getAttribute("data-service") || (a.classList.contains("show-btn") ? "show" : "social");
+      if (window.fbq) {
+        var custom = clickEvent === "custom" || (clickEvent === "spotify_lead" && service !== "spotify");
+        var name = clickEvent === "custom" ? (service === "spotify" ? "SpotifyClick" : "ServiceClick") : custom ? "ServiceClick" : "Lead";
+        var data = { service: service, content_name: service, content_category: "music_service", content_ids: [linkId], link_id: linkId };
+        if (custom) window.fbq("trackCustom", name, data, { eventID: eid });
+        else window.fbq("track", name, data, { eventID: eid });
       }
+      if (window.ttq) window.ttq.track("ClickButton", { content_id: linkId, content_name: service, content_type: "product" }, { event_id: eid });
     });
   });
 })();

@@ -2,23 +2,28 @@
 //   /                          Hauptseite
 //   /{workspace}/{slug}        Landingpage, z. B. /meinlabel/songname
 //   /{slug}                    Landingpage im DEFAULT_WORKSPACE
-//   /{workspace}/{slug}/{nn}   Kanal-Link (nn = zweistelliger Kanal-Code, z. B. 01 = Instagram)
+//   /{workspace}/{slug}/{nn}   Kanal-Link (nn = Kanal-Code: zwei Ziffern wie 01 oder Kürzel wie ig, meta)
 //   /{slug}/{nn}               Kanal-Link im DEFAULT_WORKSPACE (falls es keinen Workspace {slug} gibt)
 //   /s/{code}[/{nn}]          Kurz-URL (Kurzcode des Links, optional mit Kanal)
 //   Eigene Domain eines Workspace (workspace_domains): /{slug}, /{slug}/{nn}, /s/{code} – ohne Workspace-Präfix
 //   /go/{linkId}/{service}     Klick-Tracking + Weiterleitung zum Dienst
 //   /go/{linkId}/custom/{id}   Klick auf einen eigenen Button (Bio, Tickets, Merch …)
+//   POST /go/view/{linkId}     Besuchs-Ereignis an Meta/TikTok (Server), nur nach Einwilligung
 // /admin und /api/admin haben eigene, spezifischere Routen.
 import { loadLink, loadLinkByShort, loadReleases, loadWorkspaceLegal, insert, select } from "./_lib/supabase.js";
 import { workspaceForHost, SHORT } from "./_lib/domains.js";
 import { renderLanding, renderNotFound, renderHome, renderLegal, renderWorkspaceLegal } from "./_lib/render.js";
-import { hasConsent, deviceType, referrerHost, sendCapiEvent, getCookie } from "./_lib/tracking.js";
+import {
+  hasConsent, deviceType, referrerHost, sendCapiEvent, sendTikTokEvent, combineStatus, getCookie,
+  visitorId, detectSource, validSource, loadTracking, metaClickEvent,
+} from "./_lib/tracking.js";
 import { pickDestinations } from "./_lib/services.js";
 import { proxied, handleImage } from "./_lib/images.js";
 import { isLoggedIn } from "./_lib/auth.js";
 
 const SLUG = /^[a-z0-9][a-z0-9-]{0,79}$/;
-const CODE = /^[0-9]{2}$/;
+// Kanal-Code: zwei Ziffern (01) oder Kürzel aus 2–12 Kleinbuchstaben/Ziffern (ig, meta, plakat1)
+const CODE = /^[a-z0-9]{2,12}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 export async function onRequestGet(context) {
@@ -143,6 +148,7 @@ export async function onRequestGet(context) {
   if (link.settings?.redirect_returning && pref && pref !== "custom" && available.some((d) => d.service === pref) && !url.searchParams.has("choose")) {
     const q = new URLSearchParams(url.search);
     if (channel) q.set("ch", channel);
+    q.set("src", detectSource(url, request));
     const qs = q.toString() ? "?" + q.toString() : "";
     return new Response(null, { status: 302, headers: { Location: `/go/${link.id}/${pref}${qs}`, "Cache-Control": "no-store" } });
   }
@@ -150,7 +156,11 @@ export async function onRequestGet(context) {
   const device = deviceType(request);
   // Eigene Aufrufe (im Backend angemeldet) werden nicht gezählt
   const ownVisit = await isLoggedIn(env, request).catch(() => false);
+  // Quelle: Kanal-Link schlägt Erkennung; erkannte Quelle wird an die Klicks weitergereicht
+  const source = detectSource(url, request);
+  const tracking = ownVisit || device === "bot" ? { meta: null, tiktok: null } : await loadTracking(env, link.workspace_id);
   if (device !== "bot" && !ownVisit) {
+    const visitor = await visitorId(env, request, link.workspace_id).catch(() => null);
     context.waitUntil(
       insert(env, "visits", [
         {
@@ -165,6 +175,8 @@ export async function onRequestGet(context) {
           fbclid: url.searchParams.get("fbclid"),
           consent: hasConsent(request),
           channel_code: channel,
+          visitor,
+          source,
         },
       ]).catch((e) => console.error(e))
     );
@@ -183,7 +195,10 @@ export async function onRequestGet(context) {
     link,
     country: request.cf?.country,
     brand,
-    pixelId: ownVisit ? null : env.META_PIXEL_ID,
+    pixelId: tracking.meta?.id || null,
+    tiktokId: tracking.tiktok?.id || null,
+    clickEvent: tracking.meta?.clickEvent || "lead",
+    source,
     query: url.searchParams,
     channel,
     releases,
@@ -206,41 +221,68 @@ async function handleClick(context, url, parts) {
       : `link_id=eq.${linkId}&service=eq.${service}`;
   const rows =
     service === "show"
-      ? (await select(env, "link_shows", `select=ticket_url&id=eq.${destId}&link_id=eq.${linkId}`).catch(() => []))
+      ? (await select(env, "link_shows", `select=ticket_url,links(settings,workspace_id)&id=eq.${destId}&link_id=eq.${linkId}`).catch(() => []))
           .filter((r) => r.ticket_url)
-          .map((r) => ({ url: r.ticket_url, country: null }))
-      : await select(env, "link_destinations", `select=url,country,links(settings)&${filter}`).catch(() => []);
+          .map((r) => ({ url: r.ticket_url, country: null, links: r.links }))
+      : await select(env, "link_destinations", `select=url,country,links(settings,workspace_id)&${filter}`).catch(() => []);
   const target =
     rows.find((r) => r.country && country && r.country.toUpperCase() === country) || rows.find((r) => !r.country) || rows[0];
   if (!target) return Response.redirect(home, 302);
 
   const consent = hasConsent(request);
-  const eventId = (url.searchParams.get("eid") || crypto.randomUUID()).slice(0, 64);
+  const eventId = (url.searchParams.get("eid") || crypto.randomUUID()).replace(/[^A-Za-z0-9-]/g, "").slice(0, 64) || crypto.randomUUID();
   const device = deviceType(request);
   const ownVisit = await isLoggedIn(env, request).catch(() => false);
+  const wsId = target.links?.workspace_id || null;
+  const ch = url.searchParams.get("ch") || "";
 
   if (device !== "bot" && !ownVisit) {
     context.waitUntil(
       (async () => {
-        const capi = consent
-          ? await sendCapiEvent(env, request, url, {
-              eventName: service === "spotify" ? "SpotifyClick" : "ServiceClick",
-              eventId,
-              customData: { service, link_id: linkId },
-            }).catch(() => "error")
-          : "no_consent";
+        const tracking = await loadTracking(env, wsId);
+        const sourceUrl = sameSiteReferer(request, url);
+        let metaRes = null, ttRes = null;
+        if (consent) {
+          const ev = metaClickEvent(tracking.meta?.clickEvent, service);
+          [metaRes, ttRes] = await Promise.all([
+            tracking.meta
+              ? sendCapiEvent(env, request, url, {
+                  eventName: ev.name,
+                  eventId,
+                  meta: tracking.meta,
+                  sourceUrl,
+                  customData: { service, content_name: service, content_category: "music_service", content_ids: [linkId], link_id: linkId },
+                }).catch(() => ({ status: "error" }))
+              : null,
+            tracking.tiktok
+              ? sendTikTokEvent(env, request, url, {
+                  event: "ClickButton",
+                  eventId,
+                  tiktok: tracking.tiktok,
+                  sourceUrl,
+                  properties: { content_id: linkId, content_name: service, content_type: "product" },
+                }).catch(() => ({ status: "error" }))
+              : null,
+          ]);
+        }
+        const status = !consent ? (tracking.meta || tracking.tiktok ? "no_consent" : "no_pixel") : combineStatus(metaRes, ttRes);
         await insert(env, "clicks", [
           {
             link_id: linkId,
             service,
             country,
             device,
+            utm_source: url.searchParams.get("utm_source"),
+            utm_medium: url.searchParams.get("utm_medium"),
             utm_campaign: url.searchParams.get("utm_campaign"),
             utm_content: url.searchParams.get("utm_content"),
-            channel_code: CODE.test(url.searchParams.get("ch") || "") ? url.searchParams.get("ch") : null,
+            channel_code: CODE.test(ch) ? ch : null,
+            source: validSource(url.searchParams.get("src")) || detectSource(url, request),
+            visitor: await visitorId(env, request, wsId).catch(() => null),
             event_id: eventId,
             consent,
-            capi_status: capi,
+            capi_status: status,
+            capi_detail: [metaRes?.detail, ttRes?.detail].filter(Boolean).join(" | ").slice(0, 300) || null,
           },
         ]);
       })().catch((e) => console.error(e))
@@ -259,6 +301,50 @@ async function handleClick(context, url, parts) {
         : {}),
     },
   });
+}
+
+// Seite, von der das Ereignis kommt (für Meta/TikTok): nur die eigene Landingpage, sonst die aktuelle Adresse
+function sameSiteReferer(request, url) {
+  try {
+    const r = new URL(request.headers.get("Referer") || "");
+    if (r.host === url.host) return r.toString();
+  } catch { /* keine Herkunft */ }
+  return url.toString();
+}
+
+// Besuchs-Ereignis (ViewContent) an Meta und TikTok, vom Browser nach der Einwilligung ausgelöst.
+// Browser und Server senden dieselbe Ereignis-ID, damit Meta/TikTok den Besuch nur einmal zählen.
+export async function onRequestPost(context) {
+  const { request, env } = context;
+  const url = new URL(request.url);
+  const parts = url.pathname.split("/").filter(Boolean);
+  if (parts[0] !== "go" || parts[1] !== "view" || !UUID.test(parts[2] || "")) return new Response("Not found", { status: 404 });
+  const done = () => new Response(null, { status: 204, headers: { "Cache-Control": "no-store" } });
+  const page = (() => {
+    try {
+      const r = new URL(request.headers.get("Referer") || "");
+      return r.host === url.host ? r : null;
+    } catch { return null; }
+  })();
+  // Nur von der eigenen Landingpage, nur mit Einwilligung, nicht für Bots und eigene Aufrufe
+  if (!page || !hasConsent(request) || deviceType(request) === "bot") return done();
+  if (await isLoggedIn(env, request).catch(() => false)) return done();
+  const eid = (url.searchParams.get("eid") || "").replace(/[^A-Za-z0-9-]/g, "").slice(0, 64);
+  if (!eid) return done();
+  const [link] = await select(env, "links", `select=id,workspace_id&id=eq.${parts[2]}&status=eq.published&limit=1`).catch(() => []);
+  if (!link) return done();
+  const tracking = await loadTracking(env, link.workspace_id);
+  context.waitUntil(
+    Promise.all([
+      tracking.meta
+        ? sendCapiEvent(env, request, page, { eventName: "ViewContent", eventId: eid, meta: tracking.meta, sourceUrl: page.toString(), customData: { content_ids: [link.id], content_type: "product" } }).catch(() => null)
+        : null,
+      tracking.tiktok
+        ? sendTikTokEvent(env, request, page, { event: "ViewContent", eventId: eid, tiktok: tracking.tiktok, sourceUrl: page.toString(), properties: { content_id: link.id, content_type: "product" } }).catch(() => null)
+        : null,
+    ])
+  );
+  return done();
 }
 
 function notFound(brand) {

@@ -100,3 +100,6 @@ export async function uploadCover(env, name, bytes, contentType) {
   if (!res.ok) throw new Error(`Cover-Upload fehlgeschlagen: ${res.status} ${await res.text()}`);
   return `${base}/storage/v1/object/public/covers/${name}`;
 }
+
+// Datenbankfunktion aufrufen (PostgREST /rpc)
+export const rpc = (env, fn, args) => call(env, "POST", `rpc/${fn}`, { body: args });
