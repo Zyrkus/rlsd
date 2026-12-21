@@ -224,10 +224,10 @@ async function handleClick(context, url, parts) {
       : `link_id=eq.${linkId}&service=eq.${service}`;
   const rows =
     service === "show"
-      ? (await select(env, "link_shows", `select=ticket_url,links(settings,workspace_id)&id=eq.${destId}&link_id=eq.${linkId}`).catch(() => []))
+      ? (await select(env, "link_shows", `select=ticket_url,links!inner(settings,workspace_id)&id=eq.${destId}&link_id=eq.${linkId}&links.status=eq.published`).catch(() => []))
           .filter((r) => r.ticket_url)
           .map((r) => ({ url: r.ticket_url, country: null, links: r.links }))
-      : await select(env, "link_destinations", `select=url,country,links(settings,workspace_id)&${filter}`).catch(() => []);
+      : await select(env, "link_destinations", `select=url,country,links!inner(settings,workspace_id)&${filter}&links.status=eq.published`).catch(() => []);
   const target =
     rows.find((r) => r.country && country && r.country.toUpperCase() === country) || rows.find((r) => !r.country) || rows[0];
   if (!target) return Response.redirect(home, 302);

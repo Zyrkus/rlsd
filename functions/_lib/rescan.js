@@ -56,7 +56,14 @@ export async function runRescan(env, { limit = Number(env.RESCAN_LIMIT) || 2, no
         const guesses = fresh.filter((d) => d.fuzzy);
         if (safe.length) {
           const pos = Math.max(0, ...(link.link_destinations || []).map((d) => d.position || 0));
-          await insert(env, "link_destinations", safe.map((d, i) => ({ link_id: link.id, service: d.service, url: d.url, source: "scan", position: pos + (i + 1) * 10 })));
+          const rows = safe.map((d, i) => ({ link_id: link.id, service: d.service, url: d.url, source: "scan", position: pos + (i + 1) * 10 }));
+          try {
+            await insert(env, "link_destinations", rows);
+          } catch (e) {
+            if (e?.status !== 409) throw e;
+            // Ein Dienst wurde inzwischen von Hand eingetragen: einzeln nachtragen, Doppelte überspringen
+            for (const row of rows) await insert(env, "link_destinations", [row]).catch((e2) => { if (e2?.status !== 409) throw e2; });
+          }
         }
         const all = new Set([...have, ...safe.map((d) => d.service)]);
         patch.scan_missing = autoServices(env).filter((s) => !all.has(s));
