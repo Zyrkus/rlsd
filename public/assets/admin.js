@@ -890,33 +890,37 @@
       if (st.global_meta) body.appendChild(h("p", { class: "tag", text: "Aktuell gilt der globale Meta-Pixel " + st.global_meta.id + " aus den Cloudflare-Einstellungen. Ein Pixel hier überschreibt ihn für diesen Workspace." }));
 
       var m = st.meta || {}, t = st.tiktok || {};
-      var mId = h("input", { value: m.id || "", placeholder: "Pixel-ID, z. B. 123456789012345", inputmode: "numeric" });
-      var mTok = h("input", { type: "password", placeholder: m.has_token ? "•••••••• gespeichert – leer lassen zum Behalten" : "Zugriffstoken (Events Manager → Einstellungen → Conversions API)", autocomplete: "off" });
+      var mId = h("input", { value: m.id || "", placeholder: "z. B. 123456789012345", inputmode: "numeric" });
+      var mTok = h("input", { type: "password", placeholder: m.has_token ? "•••••••• gespeichert – leer lassen zum Behalten" : "Token einfügen", autocomplete: "off" });
       var mTest = h("input", { value: m.test_code || "", placeholder: "Nur zum Testen, z. B. TEST12345" });
       var ev = h("select", null, st.click_events.map(function (k) { return h("option", { value: k, text: CLICK_EVENT_LABEL[k] || k, selected: (m.click_event || "lead") === k }); }));
-      var tId = h("input", { value: t.id || "", placeholder: "Pixel-Code, z. B. C1AB2CD3EF4GH5IJ6KL7" });
-      var tTok = h("input", { type: "password", placeholder: t.has_token ? "•••••••• gespeichert – leer lassen zum Behalten" : "Events-API-Zugriffstoken (TikTok Events Manager)", autocomplete: "off" });
-      var tTest = h("input", { value: t.test_code || "", placeholder: "Nur zum Testen (Test-Event-Code)" });
-      var msg = h("p", { class: "muted small" });
+      var tId = h("input", { value: t.id || "", placeholder: "z. B. C1AB2CD3EF4GH5IJ6KL7" });
+      var tTok = h("input", { type: "password", placeholder: t.has_token ? "•••••••• gespeichert – leer lassen zum Behalten" : "Token einfügen", autocomplete: "off" });
+      var msg = h("p", { class: "small", style: "font-weight:600" });
 
-      body.appendChild(h("section", { class: "panel" }, h("h2", { text: "Meta (Facebook / Instagram)" }),
-        field("Pixel-ID", mId), field("Conversions-API-Token", mTok, "Wird verschlüsselt gespeichert und nie wieder angezeigt."),
-        field("Klick-Ereignis", ev), field("Test-Code (optional)", mTest, "Mit Test-Code erscheinen Ereignisse nur unter „Test-Ereignisse“ und zählen nicht für Kampagnen. Nach dem Test wieder leeren."),
-        h("div", { class: "modal-actions" },
-          m.id ? h("button", { class: "btn", type: "button", text: "Testereignis senden", onclick: function () { runTest("meta"); } }) : null)));
-      body.appendChild(h("section", { class: "panel" }, h("h2", { text: "TikTok" }),
-        field("Pixel-Code", tId), field("Events-API-Token", tTok, "Wird verschlüsselt gespeichert und nie wieder angezeigt."),
-        field("Test-Code (optional)", tTest),
-        h("div", { class: "modal-actions" },
-          t.id ? h("button", { class: "btn", type: "button", text: "Testereignis senden", onclick: function () { runTest("tiktok"); } }) : null)));
+      body.appendChild(h("section", { class: "panel" }, h("h2", { text: "Meta einrichten (3 Schritte)" }),
+        h("ol", { class: "track-steps" },
+          h("li", null, "Öffne den ", h("a", { href: "https://business.facebook.com/events_manager2", target: "_blank", rel: "noopener", text: "Meta Events Manager" }), " und wähle dein Pixel (oder „Datenquelle verbinden → Web“, falls du noch keins hast). Die Pixel-ID steht oben."),
+          h("li", null, "Dort: Einstellungen → Conversions API → „Zugriffstoken generieren“ und kopieren."),
+          h("li", null, "Beides unten einfügen und auf „Speichern & prüfen“ klicken. RLSD prüft sofort und schickt ein Testereignis.")),
+        field("1. Pixel-ID", mId), field("2. Zugriffstoken", mTok, "Wird verschlüsselt gespeichert und nie wieder angezeigt. Ohne Token läuft nur der Browser-Pixel, mit Token kommen die Ereignisse zusätzlich vom Server."),
+        h("details", { class: "track-adv" }, h("summary", { text: "Erweitert" }),
+          field("Klick-Ereignis", ev), field("Test-Code (optional)", mTest, "Mit Test-Code erscheinen Ereignisse nur unter „Test-Ereignisse“ in Meta und zählen nicht für Kampagnen. Danach wieder leeren."))));
+      body.appendChild(h("section", { class: "panel" }, h("h2", { text: "TikTok (optional)" }),
+        field("Pixel-Code", tId), field("Events-API-Token", tTok, "TikTok Events Manager → Web-Ereignisse → Einstellungen → Events API."),
+        t.id ? h("div", { class: "modal-actions" }, h("button", { class: "btn", type: "button", text: "Testereignis senden", onclick: function () { runTest("tiktok"); } })) : null));
       body.appendChild(msg);
       body.appendChild(h("div", { class: "modal-actions" },
-        h("button", { class: "btn primary", type: "button", text: "Speichern", onclick: function () {
+        h("button", { class: "btn primary", type: "button", text: "Speichern & prüfen", onclick: function (e) {
+          var btn = e.target; btn.disabled = true; msg.className = "small"; msg.textContent = "Speichere und prüfe …";
           var payload = {
             meta: mId.value.trim() ? { id: mId.value, token: mTok.value, test_code: mTest.value, click_event: ev.value } : (m.id ? null : undefined),
-            tiktok: tId.value.trim() ? { id: tId.value, token: tTok.value, test_code: tTest.value } : (t.id ? null : undefined),
+            tiktok: tId.value.trim() ? { id: tId.value, token: tTok.value } : (t.id ? null : undefined),
           };
-          api("workspaces/" + ws.slug + "/tracking", { method: "PUT", body: payload }).then(function (r) { toast("Gespeichert"); draw(r); }).catch(onError);
+          api("workspaces/" + ws.slug + "/tracking", { method: "PUT", body: payload }).then(function (r) {
+            draw(r);
+            if (r.check) { var el = body.querySelector("p.small[style]"); if (el) { el.textContent = (r.check.ok ? "✓ " : "✗ ") + r.check.message; el.className = "small " + (r.check.ok ? "ok" : "bad"); } }
+          }).catch(function (err) { btn.disabled = false; msg.className = "small bad"; msg.textContent = "✗ " + err.message; });
         } })));
 
       function runTest(p) {

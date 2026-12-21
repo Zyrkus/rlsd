@@ -574,7 +574,7 @@ const META_ID = /^[0-9]{6,20}$/;
 const TT_ID = /^[A-Z0-9]{10,40}$/i;
 async function trackingRoute(env, ws, rest, method, request, deny) {
   if (rest.length === 0 && method === "GET") return json(await trackingStatus(env, ws));
-  if (rest.length === 0 && method === "PUT") return deny("admin") || (await saveTracking(env, ws, await request.json().catch(() => ({}))));
+  if (rest.length === 0 && method === "PUT") return deny("admin") || (await saveTracking(env, ws, await request.json().catch(() => ({})), request));
   if (rest[0] === "test" && method === "POST") return deny("admin") || (await testTracking(env, ws, request, await request.json().catch(() => ({}))));
   return fail(404, "Unbekannte Aktion.");
 }
@@ -645,7 +645,26 @@ export function judgeHealth(st, cfg, globalMeta = false, lastConsented = []) {
   return { level, notes, visits: t.visits, clicks: t.clicks, consent_rate: consentRate, sent, errors };
 }
 
-async function saveTracking(env, ws, body) {
+// Prüft Pixel-ID und Token bei Meta (Name des Pixels lesen) und schickt ein Testereignis. Liefert Klartext für die Oberfläche.
+export async function checkMeta(env, request, cfg) {
+  const version = env.META_API_VERSION || "v21.0";
+  try {
+    const res = await fetch(`https://graph.facebook.com/${version}/${encodeURIComponent(cfg.id)}?fields=name&access_token=${encodeURIComponent(cfg.token)}`);
+    const d = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const code = d?.error?.code;
+      const msg = code === 190 ? "Das Token ist ungültig oder abgelaufen. Erzeuge im Events Manager ein neues." : code === 100 || code === 803 ? "Diese Pixel-ID gibt es nicht, oder das Token gehört nicht zu diesem Pixel." : (d?.error?.message || "Meta hat die Prüfung abgelehnt.");
+      return { ok: false, message: msg };
+    }
+    const page = new URL("/", request.url);
+    const t = await sendCapiEvent(env, request, page, { eventName: "ViewContent", eventId: "setup-" + crypto.randomUUID(), meta: { ...cfg, testCode: cfg.testCode || "TEST_RLSD" }, sourceUrl: page.toString(), customData: { content_name: "RLSD Einrichtung" } });
+    return { ok: t.status === "sent", name: d.name || null, message: t.status === "sent" ? `Pixel „${d.name || cfg.id}“ ist verbunden, Testereignis angekommen.` : `Pixel gefunden, aber das Testereignis wurde abgelehnt${t.detail ? ": " + t.detail : ""}.` };
+  } catch {
+    return { ok: false, message: "Meta ist gerade nicht erreichbar. Bitte gleich nochmal versuchen." };
+  }
+}
+
+async function saveTracking(env, ws, body, request) {
   const now = new Date().toISOString();
   for (const p of PROVIDERS) {
     const b = body[p];
@@ -671,7 +690,13 @@ async function saveTracking(env, ws, body) {
     else await insert(env, "integrations", [{ ...row, country: "" }]);
   }
   clearTrackingCache(ws.id);
-  return json(await trackingStatus(env, ws));
+  // Direkt nach dem Speichern prüfen, damit niemand raten muss, ob es funktioniert
+  let check = null;
+  if (body.meta && String(body.meta.id || "").trim()) {
+    const c = (await loadTracking(env, ws.id, { fresh: true })).meta;
+    check = c?.token ? await checkMeta(env, request, c) : { ok: true, message: "Pixel gespeichert. Der Browser-Pixel läuft. Mit Token kommen die Ereignisse zusätzlich vom Server (genauer)." };
+  }
+  return json({ ...(await trackingStatus(env, ws)), check });
 }
 
 // Testereignis senden: zeigt sofort, ob Meta/TikTok es annehmen (mit Test-Code erscheint es im Events Manager unter „Test-Ereignisse“)
