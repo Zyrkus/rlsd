@@ -105,8 +105,9 @@ label{display:block;font-size:.82rem;font-weight:700;color:#334155;margin:12px 0
 .cover-thumb{width:72px;height:72px;border-radius:12px;background:linear-gradient(135deg,#eef0f7,#e2e5f0) center/cover no-repeat;border:1px solid var(--line)}
 .slug-row{display:flex;align-items:center;border:1px solid var(--line);border-radius:11px;overflow:hidden;background:#fff}
 .slug-row:focus-within{border-color:var(--a1);box-shadow:0 0 0 4px color-mix(in srgb,var(--a1) 14%,transparent)}
-.slug-row .prefix{padding:10px 0 10px 12px;color:var(--muted);white-space:nowrap;font-size:.9rem;max-width:55%;overflow:hidden;text-overflow:ellipsis}
-.slug-row input{border:0;box-shadow:none!important;padding-left:2px}
+.slug-row .prefix{flex:0 0 auto;padding:10px 0 10px 12px;color:var(--muted);white-space:nowrap;font-size:.9rem;max-width:none}
+.slug-row input,.field .slug-row input{border:0;box-shadow:none!important;padding-left:2px;width:auto;flex:1 1 0;min-width:4ch}
+.slug-row .btn,.slug-row .icon-btn{flex:0 0 auto}
 .slug-state{padding-right:12px;font-size:.8rem;font-weight:700;white-space:nowrap}.slug-state.ok{color:var(--ok)}.slug-state.bad{color:var(--bad)}
 .more{margin-top:12px}.more summary{cursor:pointer;font-weight:650;color:var(--muted);font-size:.9rem}
 .dests{display:flex;flex-direction:column;gap:10px}
