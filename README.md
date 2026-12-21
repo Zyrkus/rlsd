@@ -1,6 +1,6 @@
 # RLSD – Smartlink-Tool (Arbeitsname)
 
-Eigenständiges Smartlink-Tool (Linkfire-Ersatz) auf Cloudflare Pages mit Supabase als Datenbank.
+Eigenständiges Smartlink-Tool auf Cloudflare Pages mit Supabase als Datenbank.
 Kosten: 0 € im Monat. Läuft unter eigener Adresse – zum Testen `rlsd.pages.dev`, später die eigene RLSD-Domain.
 Labels und Artists sind Workspaces im Tool. Treegarten ist nur der erste Test-Workspace.
 
@@ -43,7 +43,7 @@ Privates Repository `rlsd` mit diesem Ordner.
    - `SUPABASE_URL` = Project URL
    - `SUPABASE_SERVICE_KEY` = service_role Key
    - `ADMIN_PASSWORD` = langes, eigenes Passwort für den Admin-Bereich (mind. 16 Zeichen, nur im Passwortmanager)
-   - optional `ADMIN_SESSION_SECRET`, `TIDAL_CLIENT_ID`, `TIDAL_CLIENT_SECRET`, `MUSICFETCH_TOKEN`
+   - optional `ADMIN_SESSION_SECRET`, `TIDAL_CLIENT_ID`, `TIDAL_CLIENT_SECRET`, `SPOTIFY_CLIENT_ID`, `SPOTIFY_CLIENT_SECRET`, `YOUTUBE_API_KEY`
 5. **Deployments → Retry deployment**, damit die Secrets greifen.
 
 ### 4. Eigene Domain (später)
@@ -86,26 +86,37 @@ functions/api/admin/[[path]].js  Admin-API (Login, Workspaces, Links, Scanner, S
 functions/_lib/                  Rendering, Supabase, Tracking, Dienste, Login, Scanner
 public/assets/                   styles.css (Landingpage), site.css (Hauptseite), admin.css/admin.js, app.js (Consent, Pixel)
 supabase/001_init.sql            Datenbank-Schema (002_admin.sql = Update für alte Installationen)
+functions/_lib/rescan.js         Nachziehen: Zeitplan und Lauf
+worker/                          Cron-Worker für das Nachziehen
 scripts/new-link.mjs      Link anlegen (mit Spotify oEmbed, Deezer/Apple-Scan)
 ```
 
 ## Scanner – welche Dienste automatisch gefunden werden
 
 Einfügen genügt: Spotify-, Apple-Music-, Deezer-, TIDAL- oder YouTube-Link, UPC, ISRC oder „Artist - Titel“.
+Der Scanner arbeitet release-basiert: der UPC ist der Schlüssel, ISRC nur für einzelne Songs. Alle Quellen sind kostenlos.
 
-| Dienst | ohne Schlüssel | + TIDAL-Schlüssel (kostenlos) | + Musicfetch (ab 50 $/Monat) |
-|---|---|---|---|
-| Spotify | ✓ wenn der Link von Spotify kommt | ✓ | ✓ immer |
-| Deezer | ✓ | ✓ | ✓ |
-| Apple Music | ✓ | ✓ | ✓ |
-| TIDAL | Such-Button | ✓ | ✓ |
-| YouTube Music, Amazon Music, SoundCloud | Such-Button | Such-Button | ✓ |
-| Beatport, Bandcamp, Pandora, Audiomack, Shazam … | – | – | ✓ |
+| Dienst | Quelle | Schlüssel |
+|---|---|---|
+| Deezer, Apple Music | öffentliche Suche (UPC, sonst Name) | keiner |
+| TIDAL | offizielle API | `TIDAL_CLIENT_ID`, `TIDAL_CLIENT_SECRET` (developer.tidal.com) |
+| Spotify | Suche per UPC/ISRC (sicher), sonst Name | `SPOTIFY_CLIENT_ID`, `SPOTIFY_CLIENT_SECRET` (developer.spotify.com, Business-Zugang über die ZYRKUS GmbH) |
+| YouTube Music | YouTube Data API, Album-Playlist des „- Topic“-Kanals | `YOUTUBE_API_KEY` (Google Cloud, ca. 100 Suchen pro Tag) |
+| Amazon Music, SoundCloud | keine offene Schnittstelle | Such-Button, Link einfügen |
 
-Was fehlt, zeigt der Editor mit **Suchen ↗** (öffnet die Suche beim Dienst) und einem Feld zum Einfügen.
-Eingefügte Links werden automatisch dem richtigen Dienst zugeordnet.
+Treffer, die nur über den Namen gefunden wurden (`fuzzy`), zeigt der Editor mit Hinweis „bitte prüfen“.
+Sichere Treffer (per UPC/ISRC) landen in der Tabelle `release_cache`, damit wiederholte Scans keine Anfragen kosten.
 
-Schlüssel als Cloudflare-Secrets: `TIDAL_CLIENT_ID`, `TIDAL_CLIENT_SECRET`, `MUSICFETCH_TOKEN`.
+### Automatisch nachziehen (Worker)
+
+Cloudflare Pages kennt keine Cron-Jobs, deshalb läuft das Nachziehen in einem kleinen eigenen Worker (`worker/`):
+
+1. `supabase/007_scan.sql` in Supabase ausführen.
+2. `cd worker && npx wrangler deploy`, dann die Secrets setzen (`SUPABASE_URL`, `SUPABASE_SERVICE_KEY` und die Scanner-Schlüssel wie bei Pages).
+3. Neue Release- und Pre-Release-Links werden beim Anlegen eingeplant (`links.rescan_at`). Takt: vor dem Release täglich, am Release-Tag stündlich,
+   danach eine Woche täglich, dann vier Wochen wöchentlich. Fertig, sobald alle findbaren Dienste da sind.
+4. Der Worker ergänzt nur fehlende Dienste und ändert nie vorhandene oder manuelle Einträge. Namens-Treffer (`fuzzy`) trägt er nicht selbst ein,
+   sondern merkt sie als Vorschlag in `links.scan_found`.
 
 ## Datenmodell schon vorbereitet (003)
 Standard-Dienste pro Workspace, bedingte Weiterleitungen, Pixel pro Workspace/Land,

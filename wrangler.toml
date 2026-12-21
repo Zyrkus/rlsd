@@ -38,7 +38,8 @@ CONTACT_EMAIL = ""
 #   SUPABASE_ANON_KEY     Publishable/anon key aus Supabase (für den E-Mail-Code der Nutzerkonten)
 #   OPERATOR_EMAILS       E-Mail-Adressen der Betreiber (kommagetrennt): sehen alle Workspaces, legen neue an
 #   TIDAL_CLIENT_ID / TIDAL_CLIENT_SECRET  optional, kostenlos (developer.tidal.com) – Scanner findet TIDAL
-#   MUSICFETCH_TOKEN      optional, bezahlt (musicfetch.io) – Scanner findet Amazon Music, YouTube Music, SoundCloud u. v. m.
+#   SPOTIFY_CLIENT_ID / SPOTIFY_CLIENT_SECRET  optional, kostenlos (developer.spotify.com) – Scanner findet Spotify per UPC/ISRC
+#   YOUTUBE_API_KEY      optional, kostenlos (Google Cloud, YouTube Data API v3) – Scanner findet YouTube Music (ca. 100 Suchen/Tag)
 #   META_PIXEL_ID         optional, aktiviert Pixel + Conversions API
 #   META_CAPI_TOKEN       optional, Zugriffstoken für die Conversions API
 #   META_TEST_EVENT_CODE  optional, nur zum Testen im Meta Events Manager

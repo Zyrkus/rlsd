@@ -6,6 +6,8 @@ import {
   listMembers, addMember, setMemberRole, removeMember, countOwners, normEmail, validEmail,
 } from "../../_lib/users.js";
 import { scan, detectInput, serviceFromUrl } from "../../_lib/scan.js";
+import { scanCache } from "../../_lib/scan-cache.js";
+import { nextRescan } from "../../_lib/rescan.js";
 import { SERVICES, GROUPS } from "../../_lib/services.js";
 
 const SLUG = /^[a-z0-9][a-z0-9-]{0,79}$/;
@@ -77,7 +79,7 @@ export async function onRequest(context) {
         user: { email: access.email, name: access.name || null, operator: access.op },
         services: Object.entries(SERVICES).map(([key, s]) => ({ key, label: s.label, color: s.color, fg: s.fg, ink: s.ink, group: s.group, action: s.action, icon: s.icon })),
         groups: GROUPS,
-        scanner: { tidal: !!(env.TIDAL_CLIENT_ID && env.TIDAL_CLIENT_SECRET), musicfetch: !!env.MUSICFETCH_TOKEN },
+        scanner: { tidal: !!(env.TIDAL_CLIENT_ID && env.TIDAL_CLIENT_SECRET), spotify: !!(env.SPOTIFY_CLIENT_ID && env.SPOTIFY_CLIENT_SECRET), youtube: !!env.YOUTUBE_API_KEY },
       });
     }
 
@@ -148,7 +150,7 @@ export async function onRequest(context) {
       if (input.kind === "unknown") {
         return fail(400, "Bitte einen Link von Spotify, Apple Music, Deezer, TIDAL oder YouTube einfügen – oder UPC, ISRC bzw. „Artist - Titel“.", "source");
       }
-      const result = await scan(input, { env, artistHint: clean(body.artist, 200) });
+      const result = await scan(input, { env, artistHint: clean(body.artist, 200), cache: scanCache(env) });
       return json({ ...result, input: input.kind, inputService: input.service || null });
     }
 
@@ -495,7 +497,9 @@ async function saveLink(env, id, body) {
     await remove(env, "link_shows", `link_id=eq.${id}`);
   } else {
     if (!UUID.test(body.workspace_id || "")) return fail(400, "Workspace fehlt.", "workspace_id");
-    [saved] = await insertReturning(env, "links", [{ ...link, workspace_id: body.workspace_id }]);
+    // Neue Releases werden per Zeitplan nachgescannt (Worker), bis alle Dienste gefunden sind
+    const rescan_at = ["release", "prerelease"].includes(link.type) ? nextRescan({ release_date: link.release_date }, 0) : null;
+    [saved] = await insertReturning(env, "links", [{ ...link, workspace_id: body.workspace_id, rescan_at }]);
   }
   if (destinations.length) {
     await insert(env, "link_destinations", destinations.map((d) => ({ ...d, link_id: saved.id })));

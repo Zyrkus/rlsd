@@ -1,0 +1,14 @@
+# Nachzieh-Worker für den Link-Scanner (separat von Cloudflare Pages, weil Pages keine Cron-Trigger kennt).
+# Deploy:  cd worker && npx wrangler deploy
+# Secrets (gleiche Werte wie bei Pages):  npx wrangler secret put SUPABASE_URL  (und SUPABASE_SERVICE_KEY,
+#   optional TIDAL_CLIENT_ID, TIDAL_CLIENT_SECRET, SPOTIFY_CLIENT_ID, SPOTIFY_CLIENT_SECRET, YOUTUBE_API_KEY)
+name = "rlsd-rescan"
+main = "index.js"
+compatibility_date = "2026-12-01"
+
+[triggers]
+crons = ["*/15 * * * *"]   # alle 15 Minuten; je Lauf werden RESCAN_LIMIT Links geprüft
+
+[vars]
+# Free-Plan: höchstens 50 Anfragen je Lauf. Ein Link braucht ca. 15–20, deshalb 2 Links pro Lauf.
+RESCAN_LIMIT = "2"
