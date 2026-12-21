@@ -128,6 +128,14 @@
   // Standard: E-Mail-Adresse eingeben, Code aus der Mail eintippen. Der Betreiber hat zusätzlich den Passwort-Zugang.
   function renderLogin(mode, email) {
     app.innerHTML = "";
+    // Link aus der Einladungs-/Code-Mail: ?email=… springt direkt zur Code-Eingabe (der Code ist ja schon unterwegs)
+    try {
+      var qe = new URLSearchParams(location.search).get("email");
+      if (qe && !mode && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(qe)) {
+        mode = "code"; email = qe.trim().toLowerCase();
+        history.replaceState(null, "", location.pathname + location.hash);
+      }
+    } catch (e) { /* egal */ }
     mode = mode === "password" || mode === "code" ? mode : "email";
     var card = h("div", { class: "login-card" },
       h("div", { class: "logo-mark big" }),
@@ -167,6 +175,9 @@
           .then(function () { boot(); })
           .catch(function (err) { onError(err); code.select(); busy(cbtn, false, "Anmelden"); });
       } }, h("label", { for: "code", class: "sr", text: "Code" }), code, cbtn));
+      card.appendChild(h("button", { class: "linklike", type: "button", text: "Neuen Code senden", onclick: function () {
+        api("login/code", { method: "POST", body: { email: email } }).then(function () { toast("Neuer Code gesendet"); }).catch(onError);
+      } }));
       card.appendChild(h("button", { class: "linklike", type: "button", text: "Andere E-Mail-Adresse", onclick: function () { renderLogin("email", email); } }));
       setTimeout(function () { code.focus(); }, 0);
     }
