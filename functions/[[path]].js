@@ -44,7 +44,10 @@ export async function onRequestGet(context) {
   // Eigene Kurzdomain (SHORT_HOST): /{code} und /{code}/{nn} sind Kurz-URLs
   if (env.SHORT_HOST && url.host.toLowerCase() === env.SHORT_HOST.toLowerCase() && parts.length >= 1 && parts.length <= 2 &&
       !["go", "img", "s", "impressum", "datenschutz"].includes(parts[0])) {
-    parts.unshift("s");
+    // Kurzcode? Sonst bleibt die Adresse, wie sie ist: /{workspace}/{song} funktioniert auch auf der Kurzdomain
+    const isShort = SHORT.test(parts[0]) && (parts.length === 1 || CODE.test(parts[1])) &&
+      await loadLinkByShort(env, parts[0]).then((l) => !!l, () => false);
+    if (isShort || (parts.length === 1 && SHORT.test(parts[0]) && !env.DEFAULT_WORKSPACE)) parts.unshift("s");
   }
 
   if (parts.length === 0) {
