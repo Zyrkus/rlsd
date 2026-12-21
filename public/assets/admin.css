@@ -498,3 +498,47 @@ a.tab{text-decoration:none}
 .quick-add{display:flex;flex-direction:column;gap:6px;margin-top:6px}
 .quick-add textarea{width:100%}
 .quick-actions{display:flex;flex-wrap:wrap;gap:6px}
+
+/* Handy: Seite darf nie breiter als der Bildschirm werden */
+@media (max-width:820px){
+  .layout{grid-template-columns:minmax(0,1fr)}
+  .main{min-width:0;padding-bottom:96px}
+  .page-host,.editor,.editor-form,.panel{min-width:0;max-width:100%}
+  .list-tools{flex-direction:column;align-items:stretch;gap:10px}
+  .list-tools .tabs{max-width:100%;overflow-x:auto;width:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none}
+  .list-tools .tab{white-space:nowrap;flex:none}
+  .list-controls{flex-wrap:wrap}
+  .stat-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .page-head{flex-wrap:wrap;gap:10px}
+  .page-head h1{overflow-wrap:anywhere}
+  .editor-tabs{flex-wrap:nowrap;overflow-x:auto;max-width:100%;width:auto}
+  .editor-tabs .tab{white-space:nowrap;flex:none}
+  .bulk-bar{position:static}
+  .actionbar{left:0;right:0;border-radius:0}
+}
+
+/* Handy: kompakte Kopfleiste statt hohem Seitenmenü */
+@media (max-width:820px){
+  .side{padding:10px 14px;gap:8px;position:sticky;top:0;z-index:30;border-right:0;border-bottom:1px solid var(--line);align-items:center}
+  .side .brand{order:1}
+  .side .side-foot{order:2;margin-left:auto;flex:0 0 auto;flex-wrap:nowrap;gap:14px;font-size:.8rem}
+  .side .side-foot a,.side .side-foot .who{display:none}
+  .side .side-foot .who{display:inline}
+  .side .ws-switch{order:3;flex:1 1 100%}
+  .side nav[aria-label="System"]{order:4;flex:0 0 auto}
+  .side nav.ws-sections:not([aria-label="System"]){order:5;flex:1 1 100%}
+  .side nav[aria-label="System"] .nav-item{padding:8px 10px}
+  .ws-sections{scrollbar-width:none}
+  .ws-sections::-webkit-scrollbar{display:none}
+}
+@media (max-width:820px){
+  .side nav.ws-sections:not([aria-label="System"]){flex:1 1 0;min-width:0}
+  .side nav[aria-label="System"]{order:6}
+  .share{flex-wrap:wrap;padding:8px 10px}
+  .share code{max-width:100%;flex:1 1 100%}
+  .stat-tiles>*:last-child:nth-child(odd){grid-column:1/-1}
+  html,body{overflow-x:hidden}
+}
+@media (max-width:820px){
+  .side nav.ws-sections:not([aria-label="System"]){-webkit-mask-image:linear-gradient(to right,#000 88%,transparent);mask-image:linear-gradient(to right,#000 88%,transparent)}
+}
