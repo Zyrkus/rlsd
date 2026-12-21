@@ -112,7 +112,16 @@ Standard-Dienste pro Workspace, bedingte Weiterleitungen, Pixel pro Workspace/La
 Bio-Blöcke, E-Mail-Fans (Double-Opt-in), Pre-Saves, Nutzer & Rollen.
 
 ## Nächste Ausbaustufen (laut Plan)
-Logos der Dienste, QR-Codes, Linkfire-Import (CSV), Pre-Save, Nutzer-Konten pro Label, Abo-Pläne, Dashboard mit Zeitverlauf.
+Linkfire-Import (CSV), Pre-Save, Abo-Pläne, Dashboard mit Zeitverlauf.
+
+## Nutzerverwaltung
+
+- Anmeldung ohne Passwort: E-Mail-Adresse eingeben, Code aus der Mail eintippen (Supabase Auth). Das Betreiber-Passwort (`ADMIN_PASSWORD`) bleibt als Notzugang.
+- Rollen pro Workspace: **Betrachter** (sieht Links und Statistik), **Bearbeiter** (Links anlegen, ändern, löschen, Export, Import), **Admin** (zusätzlich Team, Kanäle, Einstellungen), **Besitzer** (zusätzlich Besitzer ernennen; mindestens einer bleibt immer).
+- **Betreiber** (`OPERATOR_EMAILS`) sehen alle Workspaces und legen neue an. Neue Workspaces legt nur der Betreiber an.
+- Einladen: im Workspace oben **Team** → E-Mail + Rolle. Die Person meldet sich unter `/admin` mit ihrer Adresse an. Entfernen und Sperren wirken sofort, auch bei laufender Anmeldung.
+- Einrichtung: `006_nutzerkonten.sql` in Supabase ausführen, Secrets `SUPABASE_ANON_KEY`, `OPERATOR_EMAILS` (und `ADMIN_SESSION_SECRET`) in Cloudflare setzen, in Supabase unter Authentication die Mail-Vorlage „Magic Link“ so ändern, dass sie `{{ .Token }}` zeigt, und eigenen SMTP-Server eintragen (die Standardversand-Grenze ist sehr niedrig).
+- Tests: `npm test` (Rechte, Sperren, Fremdzugriff).
 
 ## Am iPhone nutzen (ohne App Store)
 

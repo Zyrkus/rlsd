@@ -1,6 +1,10 @@
 // Admin-API für Workspaces und Links. Alle Routen außer /login verlangen eine gültige Session.
 import { select, insertReturning, update, remove, insert } from "../../_lib/supabase.js";
-import { checkPassword, sessionCookie, clearCookie, isLoggedIn, sameOrigin } from "../../_lib/auth.js";
+import { checkPassword, sessionCookie, clearCookie, readSession, sameOrigin } from "../../_lib/auth.js";
+import {
+  ROLES, sendLoginCode, verifyLoginCode, loadAccess, roleIn, can, canAnywhere,
+  listMembers, addMember, setMemberRole, removeMember, countOwners, normEmail, validEmail,
+} from "../../_lib/users.js";
 import { scan, detectInput, serviceFromUrl } from "../../_lib/scan.js";
 import { SERVICES, GROUPS } from "../../_lib/services.js";
 
@@ -34,23 +38,43 @@ export async function onRequest(context) {
   if (method !== "GET" && !sameOrigin(request)) return fail(403, "Ungültige Herkunft der Anfrage.");
 
   try {
-    if (parts[0] === "login" && method === "POST") {
+    // ---------- Anmeldung ----------
+    // Betreiber-Passwort (Notzugang)
+    if (parts[0] === "login" && parts.length === 1 && method === "POST") {
       const body = await request.json().catch(() => ({}));
       if (!(await checkPassword(env, body.password))) {
         await new Promise((r) => setTimeout(r, 600)); // bremst Passwort-Raten aus
         return fail(401, "Passwort ist falsch.");
       }
-      return json({ ok: true }, 200, { "Set-Cookie": await sessionCookie(env) });
+      return json({ ok: true }, 200, { "Set-Cookie": await sessionCookie(env, { op: true }) });
+    }
+    // Nutzerkonten: Code per E-Mail anfordern und eingeben
+    if (parts[0] === "login" && parts[1] === "code" && method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      const r = await sendLoginCode(env, body.email);
+      if (!r.ok) return fail(400, r.error, "email");
+      return json({ ok: true });
+    }
+    if (parts[0] === "login" && parts[1] === "verify" && method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      const who = await verifyLoginCode(env, body.email, body.code);
+      if (!who) {
+        await new Promise((r) => setTimeout(r, 600));
+        return fail(401, "Der Code ist falsch oder abgelaufen.", "code");
+      }
+      return json({ ok: true }, 200, { "Set-Cookie": await sessionCookie(env, who) });
     }
     if (parts[0] === "logout" && method === "POST") return json({ ok: true }, 200, { "Set-Cookie": clearCookie() });
 
-    if (!(await isLoggedIn(env, request))) return fail(401, "Bitte anmelden.");
+    const access = await loadAccess(env, await readSession(env, request));
+    if (!access) return fail(401, "Bitte anmelden.");
 
     if (parts[0] === "me") {
       return json({
         brand: env.BRAND_NAME || "Links",
         baseUrl: env.PUBLIC_BASE_URL || url.origin,
         defaultWorkspace: env.DEFAULT_WORKSPACE || null,
+        user: { email: access.email, name: access.name || null, operator: access.op },
         services: Object.entries(SERVICES).map(([key, s]) => ({ key, label: s.label, color: s.color, fg: s.fg, ink: s.ink, group: s.group, action: s.action, icon: s.icon })),
         groups: GROUPS,
         scanner: { tidal: !!(env.TIDAL_CLIENT_ID && env.TIDAL_CLIENT_SECRET), musicfetch: !!env.MUSICFETCH_TOKEN },
@@ -58,19 +82,40 @@ export async function onRequest(context) {
     }
 
     if (parts[0] === "workspaces") {
-      if (parts.length === 1 && method === "GET") return json(await listWorkspaces(env));
-      if (parts.length === 1 && method === "POST") return await createWorkspace(env, await request.json());
-      if (parts.length === 2 && method === "GET") return await getWorkspace(env, parts[1]);
-      if (parts.length === 2 && method === "PUT") return await updateWorkspace(env, parts[1], await request.json());
-      if (parts.length === 3 && parts[2] === "export" && method === "GET") return await exportWorkspace(env, parts[1], url.searchParams);
-      if (parts.length === 3 && parts[2] === "channels" && method === "POST") return await addChannel(env, parts[1], await request.json());
-      if (parts.length === 4 && parts[2] === "channels" && parts[3] === "defaults" && method === "POST") return await addDefaultChannels(env, parts[1]);
+      if (parts.length === 1 && method === "GET") return json(await listWorkspaces(env, access));
+      if (parts.length === 1 && method === "POST") {
+        if (!access.op) return fail(403, "Neue Workspaces legt der Betreiber an.");
+        return await createWorkspace(env, await request.json());
+      }
+      if (parts.length >= 2) {
+        const ws = await wsBySlug(env, parts[1]);
+        // Wer keinen Zugriff hat, erfährt nicht einmal, ob es den Workspace gibt
+        if (!ws || !can(access, ws.id, "viewer")) return fail(404, "Workspace nicht gefunden.");
+        const deny = (min) => (can(access, ws.id, min) ? null : fail(403, "Dafür fehlt dir die Berechtigung."));
+        if (parts.length === 2 && method === "GET") return await getWorkspace(env, parts[1], roleIn(access, ws.id));
+        if (parts.length === 2 && method === "PUT") return deny("admin") || (await updateWorkspace(env, parts[1], await request.json()));
+        if (parts.length === 3 && parts[2] === "export" && method === "GET") return deny("editor") || (await exportWorkspace(env, parts[1], url.searchParams));
+        if (parts.length === 3 && parts[2] === "channels" && method === "POST") return deny("admin") || (await addChannel(env, parts[1], await request.json()));
+        if (parts.length === 4 && parts[2] === "channels" && parts[3] === "defaults" && method === "POST") return deny("admin") || (await addDefaultChannels(env, parts[1]));
+        if (parts[2] === "members") {
+          const d = deny("admin");
+          if (d) return d;
+          return await membersRoute(env, access, ws, parts.slice(3), method, request);
+        }
+      }
     }
 
     if (parts[0] === "links") {
-      if (parts.length === 1 && method === "POST") return await saveLink(env, null, await request.json());
+      if (parts.length === 1 && method === "POST") {
+        const body = await request.json();
+        if (!UUID.test(body.workspace_id || "") || !can(access, body.workspace_id, "editor")) return fail(403, "Dafür fehlt dir die Berechtigung.");
+        return await saveLink(env, null, body);
+      }
       if (parts.length === 2 && UUID.test(parts[1])) {
-        if (method === "GET") return await getLink(env, parts[1]);
+        const wsId = await workspaceOf(env, "links", parts[1]);
+        if (!wsId || !can(access, wsId, "viewer")) return fail(404, "Link nicht gefunden.");
+        if (method === "GET") return await getLink(env, parts[1], roleIn(access, wsId));
+        if (!can(access, wsId, "editor")) return fail(403, "Dafür fehlt dir die Berechtigung.");
         if (method === "PUT") return await saveLink(env, parts[1], await request.json());
         if (method === "DELETE") {
           await remove(env, "links", `id=eq.${parts[1]}`);
@@ -80,6 +125,9 @@ export async function onRequest(context) {
     }
 
     if (parts[0] === "channels" && parts.length === 2 && UUID.test(parts[1]) && method === "DELETE") {
+      const wsId = await workspaceOf(env, "channels", parts[1]);
+      if (!wsId || !can(access, wsId, "viewer")) return fail(404, "Kanal nicht gefunden.");
+      if (!can(access, wsId, "admin")) return fail(403, "Dafür fehlt dir die Berechtigung.");
       await remove(env, "channels", `id=eq.${parts[1]}`);
       return json({ ok: true });
     }
@@ -88,12 +136,13 @@ export async function onRequest(context) {
       const ws = url.searchParams.get("workspace_id");
       const slug = url.searchParams.get("slug") || "";
       const exclude = url.searchParams.get("exclude");
-      if (!UUID.test(ws || "") || !SLUG.test(slug)) return json({ available: false, valid: false });
+      if (!UUID.test(ws || "") || !SLUG.test(slug) || !can(access, ws, "viewer")) return json({ available: false, valid: false });
       const rows = await select(env, "links", `select=id&workspace_id=eq.${ws}&slug=eq.${slug}`);
       return json({ valid: true, available: rows.every((r) => r.id === exclude) });
     }
 
     if (parts[0] === "scan" && method === "POST") {
+      if (!canAnywhere(access, "editor")) return fail(403, "Dafür fehlt dir die Berechtigung.");
       const body = await request.json().catch(() => ({}));
       const input = detectInput(body.source);
       if (input.kind === "unknown") {
@@ -115,10 +164,63 @@ export async function onRequest(context) {
   }
 }
 
+// Workspace-ID zu einem Link oder Kanal (für die Rechteprüfung)
+async function workspaceOf(env, table, id) {
+  const [row] = await select(env, table, `select=workspace_id&id=eq.${id}`);
+  return row?.workspace_id || null;
+}
+
+// Mitglieder eines Workspace: anzeigen, einladen, Rolle ändern, entfernen.
+// Verwalten dürfen Admins und Besitzer; Besitzer-Rechte vergeben und ändern nur Besitzer und der Betreiber.
+async function membersRoute(env, access, ws, rest, method, request) {
+  const isOwner = access.op || roleIn(access, ws.id) === "owner";
+  if (rest.length === 0 && method === "GET") return json(await listMembers(env, ws.id));
+
+  if (rest.length === 0 && method === "POST") {
+    const body = await request.json().catch(() => ({}));
+    const email = normEmail(body.email);
+    if (!validEmail(email)) return fail(400, "Bitte eine gültige E-Mail-Adresse eingeben.", "email");
+    if (!ROLES.includes(body.role)) return fail(400, "Unbekannte Rolle.", "role");
+    if (body.role === "owner" && !isOwner) return fail(403, "Besitzer kann nur ein Besitzer ernennen.");
+    const r = await addMember(env, ws.id, email, body.role, clean(body.name, 80));
+    if (r.already) return fail(409, "Diese Person ist schon im Team.", "email");
+    return json({ ok: true, user_id: r.user_id }, 201);
+  }
+
+  if (rest.length === 1 && UUID.test(rest[0])) {
+    const [target] = await select(env, "members", `select=user_id,role&workspace_id=eq.${ws.id}&user_id=eq.${rest[0]}`);
+    if (!target) return fail(404, "Mitglied nicht gefunden.");
+    if (target.role === "owner" && !isOwner) return fail(403, "Besitzer kann nur ein Besitzer ändern.");
+    const lastOwner = target.role === "owner" && (await countOwners(env, ws.id)) <= 1;
+
+    if (method === "PUT") {
+      const body = await request.json().catch(() => ({}));
+      if (!ROLES.includes(body.role)) return fail(400, "Unbekannte Rolle.", "role");
+      if (body.role === "owner" && !isOwner) return fail(403, "Besitzer kann nur ein Besitzer ernennen.");
+      if (lastOwner && body.role !== "owner") return fail(400, "Der letzte Besitzer kann nicht herabgestuft werden. Ernenne zuerst jemand anderen.");
+      await setMemberRole(env, ws.id, rest[0], body.role);
+      return json({ ok: true });
+    }
+    if (method === "DELETE") {
+      if (lastOwner) return fail(400, "Der letzte Besitzer kann nicht entfernt werden. Ernenne zuerst jemand anderen.");
+      await removeMember(env, ws.id, rest[0]);
+      return json({ ok: true });
+    }
+  }
+  return fail(404, "Unbekannte Route.");
+}
+
 const clean = (v, max = 300) => (typeof v === "string" && v.trim() ? v.trim().slice(0, max) : null);
 
-async function listWorkspaces(env) {
-  return select(env, "workspaces", "select=id,slug,name,created_at,links(count)&order=name.asc");
+async function listWorkspaces(env, access) {
+  let filter = "";
+  if (!access.op) {
+    const ids = Object.keys(access.roles);
+    if (!ids.length) return [];
+    filter = `&id=in.(${ids.join(",")})`;
+  }
+  const rows = await select(env, "workspaces", `select=id,slug,name,created_at,links(count)${filter}&order=name.asc`);
+  return rows.map((w) => ({ ...w, my_role: roleIn(access, w.id) }));
 }
 
 async function createWorkspace(env, body) {
@@ -262,7 +364,7 @@ async function addDefaultChannels(env, wsSlug) {
   return json({ added: rows.length });
 }
 
-async function getWorkspace(env, slug) {
+async function getWorkspace(env, slug, myRole) {
   const [ws] = await select(env, "workspaces", `select=id,slug,name,plan,legal_name,imprint_url,privacy_url,imprint,channels(id,code,name,kind,position)&slug=eq.${encodeURIComponent(slug)}`);
   if (!ws) return fail(404, "Workspace nicht gefunden.");
   ws.channels = (ws.channels || []).sort((a, b) => a.code.localeCompare(b.code));
@@ -274,10 +376,10 @@ async function getWorkspace(env, slug) {
   const ids = links.map((l) => l.id);
   const totals = ids.length ? await select(env, "link_totals_30d", `select=*&link_id=in.(${ids.join(",")})`) : [];
   const byId = Object.fromEntries(totals.map((t) => [t.link_id, t]));
-  return json({ ...ws, links: links.map((l) => ({ ...l, stats: byId[l.id] || { visits: 0, clicks: 0, spotify_clicks: 0 } })) });
+  return json({ ...ws, my_role: myRole, links: links.map((l) => ({ ...l, stats: byId[l.id] || { visits: 0, clicks: 0, spotify_clicks: 0 } })) });
 }
 
-async function getLink(env, id) {
+async function getLink(env, id, myRole) {
   const [link] = await select(
     env,
     "links",
@@ -290,7 +392,7 @@ async function getLink(env, id) {
   const [totals] = await select(env, "link_totals_30d", `select=*&link_id=eq.${id}`);
   const byService = await select(env, "link_clicks_by_service_30d", `select=service,clicks&link_id=eq.${id}&order=clicks.desc`);
   const byChannel = await select(env, "link_channels_30d", `select=channel_code,visits,clicks&link_id=eq.${id}`).catch(() => []);
-  return json({ ...link, stats: { ...(totals || { visits: 0, clicks: 0, spotify_clicks: 0 }), byService, byChannel } });
+  return json({ ...link, my_role: myRole, stats: { ...(totals || { visits: 0, clicks: 0, spotify_clicks: 0 }), byService, byChannel } });
 }
 
 function validateLink(body) {

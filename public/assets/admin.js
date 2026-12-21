@@ -99,7 +99,7 @@
       credentials: "same-origin",
     }).then(function (res) {
       return res.json().catch(function () { return {}; }).then(function (data) {
-        if (res.status === 401 && path !== "login") { renderLogin(); var e0 = new Error("auth"); e0.silent = true; throw e0; }
+        if (res.status === 401 && path.indexOf("login") !== 0) { renderLogin(); var e0 = new Error("auth"); e0.silent = true; throw e0; }
         if (!res.ok) { var e = new Error(data.error || "Fehler " + res.status); e.field = data.field; throw e; }
         return data;
       });
@@ -125,28 +125,52 @@
   var QUICK = ["spotify", "apple_music", "youtube_music", "deezer", "amazon_music", "tidal", "soundcloud", "beatport"];
 
   // ---------- Login ----------
-  function renderLogin() {
+  // Standard: E-Mail-Adresse eingeben, Code aus der Mail eintippen. Der Betreiber hat zusätzlich den Passwort-Zugang.
+  function renderLogin(mode, email) {
     app.innerHTML = "";
-    var pw = h("input", { type: "password", id: "pw", autocomplete: "current-password", required: true, placeholder: "Passwort" });
-    var btn = h("button", { class: "btn primary wide", type: "submit", text: "Anmelden" });
-    var form = h("form", {
-      class: "login-card",
-      onsubmit: function (e) {
-        e.preventDefault();
-        btn.disabled = true; btn.textContent = "Prüfe …";
+    mode = mode === "password" || mode === "code" ? mode : "email";
+    var card = h("div", { class: "login-card" },
+      h("div", { class: "logo-mark big" }),
+      h("h1", { text: app.dataset.brand }),
+      h("p", { class: "muted", text: mode === "code" ? "Wir haben dir einen Code gemailt" : "Bitte anmelden" }));
+    function busy(btn, on, label) { btn.disabled = on; btn.textContent = on ? "Prüfe …" : label; }
+
+    if (mode === "password") {
+      var pw = h("input", { type: "password", id: "pw", autocomplete: "current-password", required: true, placeholder: "Betreiber-Passwort" });
+      var pbtn = h("button", { class: "btn primary wide", type: "submit", text: "Anmelden" });
+      card.appendChild(h("form", { onsubmit: function (e) {
+        e.preventDefault(); busy(pbtn, true);
         api("login", { method: "POST", body: { password: pw.value } })
           .then(function () { boot(); })
           .catch(function (err) { onError(err); pw.select(); })
-          .then(function () { btn.disabled = false; btn.textContent = "Anmelden"; });
-      },
-    },
-      h("div", { class: "logo-mark big" }),
-      h("h1", { text: app.dataset.brand }),
-      h("p", { class: "muted", text: "Admin-Bereich – bitte anmelden" }),
-      h("label", { for: "pw", class: "sr", text: "Passwort" }), pw, btn
-    );
-    app.appendChild(h("div", { class: "login-wrap" }, form));
-    pw.focus();
+          .then(function () { busy(pbtn, false, "Anmelden"); });
+      } }, h("label", { for: "pw", class: "sr", text: "Passwort" }), pw, pbtn));
+      card.appendChild(h("button", { class: "linklike", type: "button", text: "Stattdessen per E-Mail-Code anmelden", onclick: function () { renderLogin("email"); } }));
+    } else if (mode === "email") {
+      var em = h("input", { type: "email", id: "em", autocomplete: "email", required: true, placeholder: "deine@email.de", value: email || "" });
+      var ebtn = h("button", { class: "btn primary wide", type: "submit", text: "Code senden" });
+      card.appendChild(h("form", { onsubmit: function (e) {
+        e.preventDefault(); busy(ebtn, true);
+        api("login/code", { method: "POST", body: { email: em.value } })
+          .then(function () { renderLogin("code", em.value.trim()); })
+          .catch(function (err) { onError(err); busy(ebtn, false, "Code senden"); });
+      } }, h("label", { for: "em", class: "sr", text: "E-Mail" }), em, ebtn));
+      card.appendChild(h("button", { class: "linklike", type: "button", text: "Betreiber-Passwort verwenden", onclick: function () { renderLogin("password"); } }));
+      setTimeout(function () { em.focus(); }, 0);
+    } else {
+      var code = h("input", { type: "text", id: "code", inputmode: "numeric", autocomplete: "one-time-code", pattern: "[0-9 ]{6,12}", required: true, placeholder: "Code aus der Mail", class: "code-input" });
+      var cbtn = h("button", { class: "btn primary wide", type: "submit", text: "Anmelden" });
+      card.appendChild(h("p", { class: "muted small", text: "Gesendet an " + email + ". Falls nichts ankommt: Spam prüfen – oder die Adresse hat (noch) keinen Zugang." }));
+      card.appendChild(h("form", { onsubmit: function (e) {
+        e.preventDefault(); busy(cbtn, true);
+        api("login/verify", { method: "POST", body: { email: email, code: code.value } })
+          .then(function () { boot(); })
+          .catch(function (err) { onError(err); code.select(); busy(cbtn, false, "Anmelden"); });
+      } }, h("label", { for: "code", class: "sr", text: "Code" }), code, cbtn));
+      card.appendChild(h("button", { class: "linklike", type: "button", text: "Andere E-Mail-Adresse", onclick: function () { renderLogin("email", email); } }));
+      setTimeout(function () { code.focus(); }, 0);
+    }
+    app.appendChild(h("div", { class: "login-wrap" }, card));
   }
 
   // ---------- Grundgerüst ----------
@@ -165,12 +189,13 @@
             h("span", { class: "ws-dot", text: w.name.charAt(0).toUpperCase() }), h("span", { text: w.name }),
             h("em", { text: String((w.links && w.links[0] && w.links[0].count) || 0) }));
         }),
-        h("button", { class: "ws-add", type: "button", onclick: openWorkspaceModal, text: "+ Neuer Workspace" })
+        ME.user.operator ? h("button", { class: "ws-add", type: "button", onclick: openWorkspaceModal, text: "+ Neuer Workspace" }) : null
       );
       var side = h("aside", { class: "side" },
         h("a", { class: "brand", href: "#/" }, h("span", { class: "logo-mark" }), h("span", { text: ME.brand })),
         nav,
         h("div", { class: "side-foot" },
+          ME.user.email ? h("span", { class: "who", title: ME.user.email, text: ME.user.email }) : null,
           h("a", { href: "/", target: "_blank", rel: "noopener", text: "Hauptseite ↗" }),
           h("button", { class: "linklike", type: "button", text: "Abmelden", onclick: function () {
             api("logout", { method: "POST" }).then(renderLogin);
@@ -193,14 +218,16 @@
           h("div", null, h("h3", { text: w.name }), h("p", { class: "muted", text: "/" + w.slug })),
           h("span", { class: "count", text: count + (count === 1 ? " Link" : " Links") }));
       });
-      cards.push(h("button", { class: "ws-card add", type: "button", onclick: openWorkspaceModal },
+      if (ME.user.operator) cards.push(h("button", { class: "ws-card add", type: "button", onclick: openWorkspaceModal },
         h("span", { class: "ws-avatar plus", text: "+" }), h("div", null, h("h3", { text: "Neuer Workspace" }),
           h("p", { class: "muted", text: "Für einen Artist, ein Label oder eine Playlist-Marke" }))));
       return shell(null, [
         h("header", { class: "page-head" },
           h("div", null, h("h1", { text: "Workspaces" }), h("p", { class: "muted", text: "Jeder Workspace bündelt die Links eines Artists oder Labels." }))),
         pendingSource && list.length ? h("div", { class: "hint" }, h("b", { text: "Link bereit: " }), "Wähle den Workspace – der neue Link startet dann automatisch mit dem Scan.") : null,
-        list.length ? null : h("div", { class: "hint" }, h("b", { text: "Los geht's: " }), "Lege deinen ersten Workspace an – pro Label, Artist oder Playlist-Marke einen."),
+        list.length ? null : ME.user.operator
+          ? h("div", { class: "hint" }, h("b", { text: "Los geht's: " }), "Lege deinen ersten Workspace an – pro Label, Artist oder Playlist-Marke einen.")
+          : h("div", { class: "hint" }, h("b", { text: "Noch kein Zugang: " }), "Dein Konto ist noch keinem Workspace zugeordnet. Bitte den Besitzer des Workspace, dich im Team einzuladen."),
         h("div", { class: "ws-grid" }, cards),
       ]);
     });
@@ -250,6 +277,7 @@
     if (pendingSource) { location.hash = "#/w/" + encodeURIComponent(slug) + "/new"; return Promise.resolve(); }
     return api("workspaces/" + encodeURIComponent(slug)).then(function (ws) {
       var filter = "all", query = "";
+      var isAdmin = ROLE_RANK[ws.my_role] >= ROLE_RANK.admin, isEditor = ROLE_RANK[ws.my_role] >= ROLE_RANK.editor;
       var listEl = h("div", { class: "link-list" });
       function draw() {
         listEl.innerHTML = "";
@@ -263,7 +291,7 @@
             h("div", { class: "empty-art" }),
             h("h3", { text: ws.links.length ? "Keine Links in dieser Ansicht" : "Noch keine Links" }),
             h("p", { class: "muted", text: "Füge einen Spotify-Link oder eine UPC ein – den Rest erledigt der Scanner." }),
-            h("a", { class: "btn primary", href: "#/w/" + ws.slug + "/new", text: "+ Ersten Link anlegen" })));
+            isEditor ? h("a", { class: "btn primary", href: "#/w/" + ws.slug + "/new", text: "+ Ersten Link anlegen" }) : null));
           return;
         }
         items.forEach(function (l) {
@@ -283,7 +311,7 @@
             h("div", { class: "row-actions" },
               h("button", { class: "icon-btn", type: "button", title: "Link kopieren", text: "⧉", onclick: function () { copy(url); } }),
               h("a", { class: "icon-btn", href: url, target: "_blank", rel: "noopener", title: "Öffnen", text: "↗" }),
-              h("a", { class: "btn small", href: "#/l/" + l.id, text: "Bearbeiten" }))));
+              h("a", { class: "btn small", href: "#/l/" + l.id, text: isEditor ? "Bearbeiten" : "Ansehen" }))));
         });
       }
       var tabs = h("div", { class: "tabs" }, [["all", "Alle"], ["published", "Live"], ["draft", "Entwürfe"], ["archived", "Archiv"]].map(function (t) {
@@ -299,12 +327,13 @@
         h("header", { class: "page-head" },
           h("div", null, h("h1", { text: ws.name }), h("p", { class: "muted", text: ME.baseUrl.replace(/^https?:\/\//, "") + "/" + ws.slug + "/…" })),
           h("div", { class: "head-actions" },
-            h("button", { class: "btn", type: "button", text: "Einstellungen", onclick: function () { openSettings(ws); } }),
-            h("button", { class: "btn", type: "button", text: "Export", onclick: function () { openExport(ws); } }),
-            h("button", { class: "btn", type: "button", text: "Kanäle (" + (ws.channels || []).length + ")", onclick: function () { openChannels(ws); } }),
-            h("button", { class: "btn", type: "button", text: "Sammel-Import", onclick: function () { openImport(ws); } }),
-            h("a", { class: "btn primary", href: "#/w/" + ws.slug + "/new", text: "+ Neuer Link" }))),
-        !ws.imprint_url && !(ws.imprint && ws.imprint.name) ? h("div", { class: "hint soft" }, "Deine Links zeigen im Seitenfuß noch das Impressum von " + ME.brand + ". ",
+            isAdmin ? h("button", { class: "btn", type: "button", text: "Team", onclick: function () { openTeam(ws); } }) : null,
+            isAdmin ? h("button", { class: "btn", type: "button", text: "Einstellungen", onclick: function () { openSettings(ws); } }) : null,
+            isEditor ? h("button", { class: "btn", type: "button", text: "Export", onclick: function () { openExport(ws); } }) : null,
+            isAdmin ? h("button", { class: "btn", type: "button", text: "Kanäle (" + (ws.channels || []).length + ")", onclick: function () { openChannels(ws); } }) : null,
+            isEditor ? h("button", { class: "btn", type: "button", text: "Sammel-Import", onclick: function () { openImport(ws); } }) : null,
+            isEditor ? h("a", { class: "btn primary", href: "#/w/" + ws.slug + "/new", text: "+ Neuer Link" }) : h("span", { class: "tag", text: "Nur Ansicht" }))),
+        isAdmin && !ws.imprint_url && !(ws.imprint && ws.imprint.name) ? h("div", { class: "hint soft" }, "Deine Links zeigen im Seitenfuß noch das Impressum von " + ME.brand + ". ",
           h("button", { class: "linklike", type: "button", text: "Eigenes Impressum hinterlegen", onclick: function () { openSettings(ws); } })) : null,
         h("div", { class: "stat-tiles" },
           tile("Links", fmt(ws.links.length)), tile("Besuche (30 T.)", fmt(totals.v)),
@@ -314,6 +343,69 @@
       ]);
     });
   }
+  var ROLE_RANK = { viewer: 1, editor: 2, admin: 3, owner: 4 };
+  var ROLE_LABEL = { viewer: "Betrachter", editor: "Bearbeiter", admin: "Admin", owner: "Besitzer" };
+  var ROLE_HELP = {
+    viewer: "sieht Links und Statistik",
+    editor: "legt Links an, bearbeitet und löscht sie, exportiert Daten",
+    admin: "zusätzlich Team, Kanäle und Einstellungen des Workspace",
+    owner: "wie Admin, darf außerdem Besitzer ernennen",
+  };
+
+  // Team eines Workspace: Mitglieder einladen, Rollen ändern, entfernen
+  function openTeam(ws) {
+    var canOwner = ws.my_role === "owner" || ME.user.operator;
+    var listEl = h("div", { class: "team-list" });
+    function roleSelect(value, onchange, disabled) {
+      var sel = h("select", { disabled: disabled, onchange: onchange });
+      Object.keys(ROLE_LABEL).forEach(function (r) {
+        if (r === "owner" && !canOwner && value !== "owner") return;
+        sel.appendChild(h("option", { value: r, text: ROLE_LABEL[r], selected: r === value }));
+      });
+      return sel;
+    }
+    function load() {
+      return api("workspaces/" + ws.slug + "/members").then(function (members) {
+        listEl.innerHTML = "";
+        members.forEach(function (m) {
+          var locked = m.role === "owner" && !canOwner;
+          var sel = roleSelect(m.role, function () {
+            api("workspaces/" + ws.slug + "/members/" + m.user_id, { method: "PUT", body: { role: sel.value } })
+              .then(function () { toast("Rolle geändert"); }).catch(function (e) { onError(e); load(); });
+          }, locked);
+          listEl.appendChild(h("div", { class: "team-row" },
+            h("div", { class: "team-who" }, h("b", { text: m.email }),
+              h("span", { class: "muted small", text: m.disabled ? "gesperrt" : m.last_login_at ? "zuletzt angemeldet " + new Date(m.last_login_at).toLocaleDateString("de-DE") : "noch nicht angemeldet" })),
+            sel,
+            locked ? null : h("button", { class: "linklike danger", type: "button", text: "Entfernen", onclick: function () {
+              if (!window.confirm(m.email + " aus dem Team entfernen? Der Zugriff endet sofort.")) return;
+              api("workspaces/" + ws.slug + "/members/" + m.user_id, { method: "DELETE" })
+                .then(function () { toast("Entfernt"); return load(); }).catch(onError);
+            } })));
+        });
+        if (!members.length) listEl.appendChild(h("p", { class: "muted", text: "Noch niemand im Team." }));
+      }).catch(onError);
+    }
+    var email = h("input", { type: "email", id: "tm-mail", required: true, placeholder: "name@email.de", autocomplete: "off" });
+    var help = h("p", { class: "muted small", text: ROLE_HELP.editor });
+    var role = roleSelect("editor", function () { help.textContent = ROLE_HELP[role.value]; }, false);
+    var add = h("button", { class: "btn primary", type: "submit", text: "Einladen" });
+    var modal = modalBox("Team von " + ws.name, h("div", null,
+      listEl,
+      h("form", { class: "team-add", onsubmit: function (e) {
+        e.preventDefault(); add.disabled = true;
+        api("workspaces/" + ws.slug + "/members", { method: "POST", body: { email: email.value, role: role.value } })
+          .then(function () { toast("Eingeladen"); email.value = ""; return load(); })
+          .catch(onError).then(function () { add.disabled = false; });
+      } },
+        h("label", { for: "tm-mail", text: "Person einladen" }),
+        h("div", { class: "team-add-row" }, email, role, add),
+        help,
+        h("p", { class: "muted small", text: "Die Person öffnet " + location.origin + "/admin, gibt ihre E-Mail-Adresse ein und bekommt einen Anmelde-Code. Ein Passwort gibt es nicht." })),
+      h("div", { class: "modal-actions" }, h("button", { class: "btn", type: "button", text: "Schließen", onclick: function () { modal.close(); } }))));
+    load();
+  }
+
   // Workspace-Einstellungen: Name und (optional) eigene Rechtstexte für den Seitenfuß
   function openSettings(ws) {
     var I = ws.imprint || {};
