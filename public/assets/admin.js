@@ -196,7 +196,7 @@
     channels: "M4 9h16M4 15h16M10 3L8 21M16 3l-2 18", export: "M12 20V9m0 0l-4 4m4-4l4 4M5 4h14",
     team: "M16 20v-1.5a3.5 3.5 0 00-3.5-3.5h-5A3.5 3.5 0 004 18.5V20M10 12a3.5 3.5 0 100-7 3.5 3.5 0 000 7zM20 20v-1.5a3.5 3.5 0 00-2.5-3.35M15 5.2a3.5 3.5 0 010 6.6",
     settings: "M4 7h9M17 7h3M4 17h3M11 17h9M15 5a2 2 0 100 4 2 2 0 000-4zM9 15a2 2 0 100 4 2 2 0 000-4z",
-    chevron: "M6 9l6 6 6-6", grid: "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z", list: "M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01",
+    chart: "M4 20V10M10 20V4M16 20v-7M22 20H2", chevron: "M6 9l6 6 6-6", grid: "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z", list: "M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01",
   };
   function navIcon(name, size) {
     var ns = "http://www.w3.org/2000/svg", svg = document.createElementNS(ns, "svg");
@@ -256,6 +256,7 @@
         var base = "#/w/" + ctx.slug;
         sections = h("nav", { class: "ws-sections", "aria-label": "Bereiche von " + ctx.name },
           h("p", { class: "nav-label", text: "Links" }),
+          item("chart", "Dashboard", { href: base + "/stats", on: ctx.section === "stats" }),
           item("links", "Alle Links", { href: base, on: ctx.section === "links", badge: active ? count(active) : null }),
           isEd ? item("plus", "Neuer Link", { href: base + "/new", on: ctx.section === "new" }) : null,
           isEd ? item("import", "Sammel-Import", { href: base + "/import", on: ctx.section === "import" }) : null,
@@ -1334,6 +1335,88 @@
     return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2] < 0.06;
   }
 
+  // ---------- Dashboard ----------
+  function delta(cur, prev) {
+    if (!prev) return cur ? h("small", { class: "delta up", text: "neu" }) : null;
+    var d = Math.round(((cur - prev) / prev) * 100);
+    return h("small", { class: "delta " + (d > 0 ? "up" : d < 0 ? "down" : ""), text: (d > 0 ? "▲ " : d < 0 ? "▼ " : "") + Math.abs(d) + " %" });
+  }
+  function kpiTile(label, value, cur, prev, noDelta) {
+    return h("div", { class: "tile" }, h("span", { text: label }), h("div", { class: "tile-row" }, h("b", { text: value }), noDelta ? null : delta(cur, prev)));
+  }
+  // Liniendiagramm (SVG, ohne Bibliothek): Besuche grau, Klicks schwarz; Tooltip je Tag
+  function lineChart(daily) {
+    var ns = "http://www.w3.org/2000/svg", W = 820, H = 240, L = 40, R = 10, T = 12, B = 28;
+    var svg = document.createElementNS(ns, "svg");
+    svg.setAttribute("viewBox", "0 0 " + W + " " + H); svg.setAttribute("class", "chart"); svg.setAttribute("role", "img");
+    svg.setAttribute("aria-label", "Besuche und Klicks pro Tag");
+    var max = Math.max(4, Math.max.apply(null, daily.map(function (d) { return Math.max(d.visits, d.clicks); })));
+    var step = Math.pow(10, Math.floor(Math.log10(max / 4))), nice = [1, 2, 5, 10].filter(function (m) { return m * step * 4 >= max; })[0] * step;
+    var top = nice * 4, n = daily.length;
+    var x = function (i) { return L + (n === 1 ? (W - L - R) / 2 : (i * (W - L - R)) / (n - 1)); };
+    var y = function (v) { return T + (H - T - B) * (1 - v / top); };
+    function el(tag, attrs, text) { var e = document.createElementNS(ns, tag); Object.keys(attrs).forEach(function (k) { e.setAttribute(k, attrs[k]); }); if (text != null) e.textContent = text; svg.appendChild(e); return e; }
+    for (var g = 0; g <= 4; g++) {
+      var gv = (nice * g);
+      el("line", { x1: L, x2: W - R, y1: y(gv), y2: y(gv), stroke: "#ececec" });
+      el("text", { x: L - 8, y: y(gv) + 4, "text-anchor": "end", "font-size": 11, fill: "#8a8a8a" }, fmt(gv));
+    }
+    var fmtDay = function (s) { var p = s.split("-"); return p[2] + "." + p[1] + "."; };
+    [0, Math.floor((n - 1) / 2), n - 1].forEach(function (i, k) {
+      if (k && i === 0) return;
+      el("text", { x: x(i), y: H - 8, "text-anchor": k === 0 ? "start" : k === 2 ? "end" : "middle", "font-size": 11, fill: "#8a8a8a" }, fmtDay(daily[i].day));
+    });
+    function line(key, color, w) {
+      var pts = daily.map(function (d, i) { return x(i).toFixed(1) + "," + y(d[key]).toFixed(1); }).join(" ");
+      el("polyline", { points: pts, fill: "none", stroke: color, "stroke-width": w, "stroke-linejoin": "round", "stroke-linecap": "round" });
+    }
+    line("visits", "#b5b5b5", 2); line("clicks", "#0a0a0a", 2.4);
+    var bw = Math.max(4, (W - L - R) / Math.max(n - 1, 1));
+    daily.forEach(function (d, i) {
+      var r = el("rect", { x: x(i) - bw / 2, y: T, width: bw, height: H - T - B, fill: "transparent", class: "hit" });
+      var t = document.createElementNS(ns, "title"); t.textContent = fmtDay(d.day) + " · " + fmt(d.visits) + " Besuche · " + fmt(d.clicks) + " Klicks"; r.appendChild(t);
+    });
+    return svg;
+  }
+  function barList(items, labelFn, valueKey, unit) {
+    var max = Math.max.apply(null, items.map(function (i) { return i[valueKey]; }).concat([1]));
+    if (!items.length) return h("p", { class: "muted small", text: "Noch keine Daten." });
+    return h("div", { class: "bars2" }, items.map(function (i) {
+      return h("div", { class: "bar2" },
+        h("span", { class: "bar2-label" }, labelFn(i)),
+        h("span", { class: "bar2-track" }, h("i", { style: "width:" + Math.max(2, Math.round((i[valueKey] / max) * 100)) + "%" })),
+        h("b", { text: fmt(i[valueKey]) + (unit || "") }));
+    }));
+  }
+  function viewStats(slug, days) {
+    days = [7, 30, 90].indexOf(days) >= 0 ? days : 30;
+    return Promise.all([api("workspaces/" + encodeURIComponent(slug)), api("workspaces/" + encodeURIComponent(slug) + "/stats?days=" + days)]).then(function (res) {
+      var ws = res[0], st = res[1], t = st.totals, pv = st.previous;
+      var tabs = h("div", { class: "tabs" }, [7, 30, 90].map(function (d) {
+        return h("a", { class: "tab" + (d === days ? " active" : ""), href: "#/w/" + ws.slug + "/stats/" + d, text: d + " Tage" });
+      }));
+      var empty = !t.visits && !t.clicks && !pv.visits && !pv.clicks;
+      return shell(ws.slug, [
+        h("header", { class: "page-head" },
+          h("div", null, h("h1", { text: "Dashboard" }), h("p", { class: "muted", text: ws.name + " · letzte " + days + " Tage, Änderung gegenüber den " + days + " Tagen davor" })), tabs),
+        h("div", { class: "stat-tiles" },
+          kpiTile("Besuche", fmt(t.visits), t.visits, pv.visits), kpiTile("Klicks", fmt(t.clicks), t.clicks, pv.clicks),
+          kpiTile("Klickquote", rate(t.clicks, t.visits), 0, 0, true), kpiTile("Spotify-Klicks", fmt(t.spotify_clicks), t.spotify_clicks, pv.spotify_clicks)),
+        h("section", { class: "page-card" },
+          h("div", { class: "chart-head" }, h("h2", { text: "Verlauf" }),
+            h("span", { class: "legend" }, h("i", { class: "k" }), " Klicks ", h("i", { class: "g" }), " Besuche")),
+          empty ? h("p", { class: "muted", text: "Im gewählten Zeitraum gab es noch keine Besuche. Sobald Links geteilt werden, erscheint hier der Verlauf." }) : lineChart(st.daily)),
+        h("div", { class: "dash-grid" },
+          h("section", { class: "page-card" }, h("h2", { text: "Top-Links" }),
+            barList(st.links, function (l) { return h("a", { href: "#/l/" + l.id, text: l.title || l.slug }); }, "clicks", " Klicks")),
+          h("section", { class: "page-card" }, h("h2", { text: "Dienste (30 Tage)" }),
+            barList(st.services, function (x) { return (SVC[x.service] || {}).label || x.service; }, "clicks")),
+          h("section", { class: "page-card" }, h("h2", { text: "Kanäle (30 Tage)" }),
+            barList(st.channels, function (c) { return c.name; }, "visits", " Besuche"))),
+      ], { slug: ws.slug, name: ws.name, role: ws.my_role, section: "stats" });
+    });
+  }
+
   // Eigene Seiten im Workspace: /settings, /team, /channels, /export, /import
   var WS_PAGES = { settings: openSettings, team: openTeam, channels: openChannels, export: openExport, import: openImport };
   function viewWsPage(slug, section) {
@@ -1357,6 +1440,7 @@
     var p = hash.split("/").filter(Boolean);
     var job;
     if (p[0] === "w" && p[1] && p[2] === "new") job = viewEditor(null, decodeURIComponent(p[1]));
+    else if (p[0] === "w" && p[1] && p[2] === "stats") job = viewStats(decodeURIComponent(p[1]), parseInt(p[3], 10));
     else if (p[0] === "w" && p[1] && WS_PAGES[p[2]]) job = viewWsPage(decodeURIComponent(p[1]), p[2]);
     else if (p[0] === "w" && p[1]) job = viewWorkspace(decodeURIComponent(p[1]));
     else if (p[0] === "l" && p[1]) job = viewEditor(p[1]);

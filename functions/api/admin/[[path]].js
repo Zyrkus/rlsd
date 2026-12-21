@@ -96,6 +96,7 @@ export async function onRequest(context) {
         const deny = (min) => (can(access, ws.id, min) ? null : fail(403, "Dafür fehlt dir die Berechtigung."));
         if (parts.length === 2 && method === "GET") return await getWorkspace(env, parts[1], roleIn(access, ws.id));
         if (parts.length === 2 && method === "PUT") return deny("admin") || (await updateWorkspace(env, parts[1], await request.json()));
+        if (parts.length === 3 && parts[2] === "stats" && method === "GET") return await statsWorkspace(env, ws, url.searchParams);
         if (parts.length === 3 && parts[2] === "export" && method === "GET") return deny("editor") || (await exportWorkspace(env, parts[1], url.searchParams));
         if (parts.length === 3 && parts[2] === "channels" && method === "POST") return deny("admin") || (await addChannel(env, parts[1], await request.json()));
         if (parts.length === 4 && parts[2] === "channels" && parts[3] === "defaults" && method === "POST") return deny("admin") || (await addDefaultChannels(env, parts[1]));
@@ -375,6 +376,67 @@ async function addDefaultChannels(env, wsSlug) {
   }));
   if (rows.length) await insert(env, "channels", rows);
   return json({ added: rows.length });
+}
+
+// Auswertung für das Dashboard: Verlauf pro Tag, Vergleich mit dem Zeitraum davor, Top-Links, Dienste und Kanäle.
+// Nutzt nur vorhandene Ansichten (keine neue Migration nötig). Dienste/Kanäle gibt es dort nur für 30 Tage.
+async function selectAll(env, table, query) {
+  const out = [];
+  for (let page = 0; page < 30; page++) {
+    const rows = await select(env, table, `${query}&limit=1000&offset=${page * 1000}`);
+    out.push(...rows);
+    if (rows.length < 1000) break;
+  }
+  return out;
+}
+
+export async function statsWorkspace(env, ws, params) {
+  const days = [7, 30, 90].includes(Number(params.get("days"))) ? Number(params.get("days")) : 30;
+  const links = await select(env, "links", `select=id,slug,title,artist,cover_url&workspace_id=eq.${ws.id}`);
+  const empty = { days, daily: [], totals: { visits: 0, clicks: 0, spotify_clicks: 0 }, previous: { visits: 0, clicks: 0, spotify_clicks: 0 }, links: [], services: [], channels: [] };
+  if (!links.length) return json(empty);
+  const ids = links.map((l) => l.id).join(",");
+  const DAY = 864e5;
+  const dayStr = (t) => new Date(t).toISOString().slice(0, 10);
+  const today = Date.now();
+  const since = dayStr(today - (days * 2 - 1) * DAY);
+  const cut = dayStr(today - (days - 1) * DAY); // erster Tag des aktuellen Zeitraums
+  const rows = await selectAll(env, "link_stats_daily", `select=link_id,day,visits,clicks,spotify_clicks&link_id=in.(${ids})&day=gte.${since}&order=day.asc,link_id.asc`);
+
+  const byDay = new Map();
+  for (let i = days - 1; i >= 0; i--) byDay.set(dayStr(today - i * DAY), { day: dayStr(today - i * DAY), visits: 0, clicks: 0, spotify_clicks: 0 });
+  const totals = { visits: 0, clicks: 0, spotify_clicks: 0 };
+  const previous = { visits: 0, clicks: 0, spotify_clicks: 0 };
+  const perLink = new Map(links.map((l) => [l.id, { ...l, visits: 0, clicks: 0 }]));
+  for (const r of rows) {
+    const v = Number(r.visits) || 0, c = Number(r.clicks) || 0, sp = Number(r.spotify_clicks) || 0;
+    if (r.day >= cut) {
+      const d = byDay.get(r.day);
+      if (d) { d.visits += v; d.clicks += c; d.spotify_clicks += sp; }
+      totals.visits += v; totals.clicks += c; totals.spotify_clicks += sp;
+      const pl = perLink.get(r.link_id); if (pl) { pl.visits += v; pl.clicks += c; }
+    } else {
+      previous.visits += v; previous.clicks += c; previous.spotify_clicks += sp;
+    }
+  }
+  const topLinks = [...perLink.values()].filter((l) => l.clicks || l.visits).sort((a, b) => b.clicks - a.clicks || b.visits - a.visits).slice(0, 10);
+
+  const svc = await selectAll(env, "link_clicks_by_service_30d", `select=service,clicks&link_id=in.(${ids})`).catch(() => []);
+  const svcSum = {};
+  for (const r of svc) svcSum[r.service] = (svcSum[r.service] || 0) + (Number(r.clicks) || 0);
+  const services = Object.entries(svcSum).map(([service, clicks]) => ({ service, clicks })).sort((a, b) => b.clicks - a.clicks);
+
+  const ch = await selectAll(env, "link_channels_30d", `select=channel_code,visits,clicks&link_id=in.(${ids})`).catch(() => []);
+  const chNames = Object.fromEntries((await select(env, "channels", `select=code,name&workspace_id=eq.${ws.id}`).catch(() => [])).map((c) => [c.code, c.name]));
+  const chSum = {};
+  for (const r of ch) {
+    const k = r.channel_code || "";
+    chSum[k] = chSum[k] || { code: k, name: k ? chNames[k] || k : "Direkt / ohne Kanal", visits: 0, clicks: 0 };
+    chSum[k].visits += Number(r.visits) || 0; chSum[k].clicks += Number(r.clicks) || 0;
+  }
+  const channels = Object.values(chSum).sort((a, b) => b.visits - a.visits);
+
+  return json({ days, daily: [...byDay.values()], totals, previous, links: topLinks, services, channels });
 }
 
 async function getWorkspace(env, slug, myRole) {
