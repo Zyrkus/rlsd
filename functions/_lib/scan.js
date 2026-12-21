@@ -35,6 +35,19 @@ async function request(url, opts = {}) {
 const getJson = async (url, opts) => (await request(url, { ...opts, headers: { Accept: "application/json", ...(opts?.headers || {}) } }))?.json().catch(() => null) ?? null;
 const getText = async (url) => (await request(url))?.text().catch(() => null) ?? null;
 
+// Apple blockt Cloudflare-Adressen. Deshalb läuft iTunes (Lookup/Suche) wenn möglich über die Supabase-Funktion
+// "itunes-proxy" (nur Lookup/Search, Zugriff mit dem Service-Schlüssel); schlägt das fehl, direkt versuchen.
+async function itunes(env, path, params) {
+  const qs = new URLSearchParams(params).toString();
+  if (env?.SUPABASE_URL && env?.SUPABASE_SERVICE_KEY) {
+    const j = await getJson(`${env.SUPABASE_URL}/functions/v1/itunes-proxy?path=${path}&${qs}`, {
+      headers: { Authorization: `Bearer ${env.SUPABASE_SERVICE_KEY}` },
+    });
+    if (j) return j;
+  }
+  return getJson(`https://itunes.apple.com/${path}?${qs}`);
+}
+
 export const norm = (s) =>
   String(s || "")
     .toLowerCase()
@@ -371,7 +384,7 @@ export async function scan(input, { env = {}, country = "de", artistHint = null,
     } else if (input.service === "apple_music") {
       const id = /[?&]i=(\d+)/.exec(input.value)?.[1] || /\/(\d+)(?:\?|$)/.exec(input.value)?.[1];
       if (id) {
-        const j = await getJson(`https://itunes.apple.com/lookup?id=${id}&country=${country}`);
+        const j = await itunes(env, "lookup", { id, country });
         const r = j?.results?.[0];
         if (r) {
           used("Apple Music");
@@ -446,16 +459,14 @@ export async function scan(input, { env = {}, country = "de", artistHint = null,
     let apple = null;
     if (out.upc) {
       for (const c of [...new Set([country, "us"])]) {
-        const j = await getJson(`https://itunes.apple.com/lookup?upc=${out.upc}&entity=album&country=${c}`);
+        const j = await itunes(env, "lookup", { upc: out.upc, entity: "album", country: c });
         apple = j?.results?.find((x) => x.collectionViewUrl);
         if (apple) break;
       }
     }
     if (!apple && out.title && out.artist) {
       const entity = isRelease ? "album" : "song";
-      const j = await getJson(
-        `https://itunes.apple.com/search?term=${encodeURIComponent(`${firstArtist(out.artist)} ${out.title}`)}&entity=${entity}&country=${country}&limit=10`
-      );
+      const j = await itunes(env, "search", { term: `${firstArtist(out.artist)} ${out.title}`, entity, country, limit: 10 });
       apple = j?.results?.find(
         (x) => norm(x.artistName).includes(norm(firstArtist(out.artist))) && norm(x.trackName || x.collectionName) === norm(out.title)
       );
