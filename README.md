@@ -17,7 +17,11 @@ Labels und Artists sind Workspaces im Tool. Treegarten ist nur der erste Test-Wo
 - Reihenfolge der Dienste, länderspezifische Ziele (z. B. eigener Spotify-Link für AT)
 - Besuchs- und Klick-Tracking ohne IP-Speicherung, Bots werden ignoriert
 - Consent-Banner; Meta Pixel und Conversions API nur nach Zustimmung (aktiv, sobald Pixel-ID gesetzt ist)
-- UTM-Parameter und fbclid werden bis zum Klick durchgereicht
+- UTM-Parameter, fbclid und ttclid werden bis zum Klick durchgereicht
+- Eindeutige Besucher (täglich wechselnder anonymer Code, ohne Cookie), Quellen-Erkennung (Meta Ads, Instagram, TikTok …), Kanal-Kürzel (`/song/ig`)
+- Pixel je Workspace unter **Tracking**: Meta Pixel + Conversions API und TikTok Pixel + Events API (nur nach Zustimmung, Browser + Server mit gleicher Ereignis-ID),
+  Ampel, Testknopf, Bot- und Rechenzentrums-Filter; Zugriffstokens verschlüsselt (Schlüssel aus `TRACKING_SECRET`, sonst `ADMIN_SESSION_SECRET`)
+- Aufräumjob (pg_cron, 03:15 UTC): Besucher-Code, fbclid, Herkunft nach 90 Tagen entfernt (`supabase/011_tracking.sql`)
 
 ---
 
