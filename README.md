@@ -50,6 +50,23 @@ Privates Repository `rlsd` mit diesem Ordner.
 Sobald der Name feststeht: Cloudflare Pages → **Custom domains** → RLSD-Domain eintragen,
 dann `PUBLIC_BASE_URL` in `wrangler.toml` setzen. Bis dahin läuft alles unter `rlsd.pages.dev`.
 
+### 4b. Kurz-URLs und eigene Domains der Workspaces
+- `supabase/009_kurzlinks_domains.sql` ausführen (Kurzcodes für alle Links, Tabelle `workspace_domains`).
+- **Kurz-URL:** Jeder Link hat einen 6-stelligen Kurzcode: `https://rlsd.pages.dev/s/abc234` (mit Kanal: `/s/abc234/01`). Der Code lässt sich im Link
+  unter „Teilen & QR-Codes“ ändern, der alte bleibt als Alias gültig (gedruckte QR-Codes laufen nie ins Leere).
+- **Eigene Kurzdomain (optional):** Domain in Cloudflare Pages als Custom Domain eintragen und `SHORT_HOST = "kurz.domain"` in `wrangler.toml` setzen.
+  Dann gilt `kurz.domain/abc234` (und `/abc234/01`). Kopier-Links und QR-Codes nutzen sie automatisch.
+- **Eigene Domain pro Workspace** (Pakete Label Pro und Enterprise, bis zu 3 pro Workspace): im Workspace unter **Domain** eine Subdomain eintragen
+  (z. B. `link.deinlabel.de`), beim Domain-Anbieter einen CNAME auf `CNAME_TARGET` (Standard: Host von `PUBLIC_BASE_URL`, sonst `rlsd.pages.dev`) anlegen
+  und „Prüfen“ klicken. Danach gilt `link.deinlabel.de/songname`, `/songname/01` und `/s/abc234` – ohne Workspace-Präfix, nur Links dieses Workspace.
+  Status: *Wartet auf DNS* → *DNS ok* → *Aktiv*.
+  - Ohne weitere Einrichtung schaltet der Betreiber die Domain nach „DNS ok“ von Hand frei, nachdem er sie in Cloudflare Pages → Custom domains hinzugefügt hat.
+  - Automatisch: Secrets `CF_API_TOKEN` (Rechte: Pages bearbeiten), `CF_ACCOUNT_ID` und optional `CF_PAGES_PROJECT` (Standard `rlsd`) setzen.
+    Dann legt RLSD die Domain beim Hinzufügen selbst in Pages an und schaltet sie frei, sobald Cloudflare das Zertifikat ausgestellt hat.
+  - Die DNS-Prüfung läuft über Cloudflare DNS-over-HTTPS (kostenlos, kein Schlüssel).
+  - Pages erlaubt nur eine begrenzte Zahl eigener Domains pro Projekt (Stand Dezember 2026 vor dem Hochskalieren in der Cloudflare-Doku prüfen).
+- Sicherheit: Eine Domain gehört genau einem Workspace; eine nie eingerichtete (nur „wartet“) Domain blockiert andere höchstens 24 Stunden.
+
 ### 5. Vor dem öffentlichen Start
 Betreiber ist die **ZYRKUS GmbH** – die Angaben stehen in `wrangler.toml` (`OPERATOR_*`, wie bei Playli Submit),
 daraus entstehen `/impressum` und `/datenschutz`. Die Datenschutzseite ist ein Entwurf: vor dem Start rechtlich prüfen lassen.
@@ -80,10 +97,10 @@ Die Graph-API-Version in `wrangler.toml` (`META_API_VERSION`) vorher auf die akt
 
 ## Aufbau
 ```
-functions/[[path]].js            Hauptseite, Landingpages, /go/-Klickweiterleitung
+functions/[[path]].js            Hauptseite, Landingpages, Kurz-URLs (/s/…), Kundendomains, /go/-Klickweiterleitung
 functions/admin/[[path]].js      Admin-Oberfläche (Shell)
 functions/api/admin/[[path]].js  Admin-API (Login, Workspaces, Links, Scanner, Statistik)
-functions/_lib/                  Rendering, Supabase, Tracking, Dienste, Login, Scanner
+functions/_lib/                  Rendering, Supabase, Tracking, Dienste, Login, Scanner, Domains/Kurzcodes (domains.js)
 public/assets/                   styles.css (Landingpage), site.css (Hauptseite), admin.css/admin.js, app.js (Consent, Pixel)
 supabase/001_init.sql            Datenbank-Schema (002_admin.sql = Update für alte Installationen)
 functions/_lib/rescan.js         Nachziehen: Zeitplan und Lauf

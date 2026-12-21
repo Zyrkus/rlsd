@@ -4,10 +4,13 @@
 //   /{slug}                    Landingpage im DEFAULT_WORKSPACE
 //   /{workspace}/{slug}/{nn}   Kanal-Link (nn = zweistelliger Kanal-Code, z. B. 01 = Instagram)
 //   /{slug}/{nn}               Kanal-Link im DEFAULT_WORKSPACE (falls es keinen Workspace {slug} gibt)
+//   /s/{code}[/{nn}]          Kurz-URL (Kurzcode des Links, optional mit Kanal)
+//   Eigene Domain eines Workspace (workspace_domains): /{slug}, /{slug}/{nn}, /s/{code} – ohne Workspace-Präfix
 //   /go/{linkId}/{service}     Klick-Tracking + Weiterleitung zum Dienst
 //   /go/{linkId}/custom/{id}   Klick auf einen eigenen Button (Bio, Tickets, Merch …)
 // /admin und /api/admin haben eigene, spezifischere Routen.
-import { loadLink, loadReleases, loadWorkspaceLegal, insert, select } from "./_lib/supabase.js";
+import { loadLink, loadLinkByShort, loadReleases, loadWorkspaceLegal, insert, select } from "./_lib/supabase.js";
+import { workspaceForHost, SHORT } from "./_lib/domains.js";
 import { renderLanding, renderNotFound, renderHome, renderLegal, renderWorkspaceLegal } from "./_lib/render.js";
 import { hasConsent, deviceType, referrerHost, sendCapiEvent, getCookie } from "./_lib/tracking.js";
 import { pickDestinations } from "./_lib/services.js";
@@ -24,7 +27,23 @@ export async function onRequestGet(context) {
   const parts = url.pathname.split("/").filter(Boolean).map((p) => decodeURIComponent(p).toLowerCase());
   const brand = env.BRAND_NAME || "Links";
 
+  // Läuft die Anfrage über eine eigene Domain eines Workspace? (nur dann gibt es einen DB-Zugriff)
+  let hostWs = null;
+  try {
+    hostWs = await workspaceForHost(env, url.host);
+  } catch (err) {
+    console.error(err);
+    return new Response("Vorübergehender Fehler. Bitte gleich nochmal versuchen.", { status: 503 });
+  }
+  const customHost = !!hostWs;
+  // Eigene Kurzdomain (SHORT_HOST): /{code} und /{code}/{nn} sind Kurz-URLs
+  if (env.SHORT_HOST && url.host.toLowerCase() === env.SHORT_HOST.toLowerCase() && parts.length >= 1 && parts.length <= 2 &&
+      !["go", "img", "s", "impressum", "datenschutz"].includes(parts[0])) {
+    parts.unshift("s");
+  }
+
   if (parts.length === 0) {
+    if (customHost) return notFound(brand);
     return new Response(renderHome({ brand, contactEmail: env.CONTACT_EMAIL, operator: env.OPERATOR_NAME }), { headers: htmlHeaders(300) });
   }
   if (parts[0] === "go") return handleClick(context, url, parts);
@@ -32,6 +51,11 @@ export async function onRequestGet(context) {
   if (url.pathname.startsWith("/img/")) {
     const [, , sig, encoded] = url.pathname.split("/");
     return handleImage(env, sig, encoded);
+  }
+
+  // Impressum / Datenschutz auf einer Kundendomain: Rechtstexte des Workspace, falls dort angelegt
+  if (customHost && parts.length === 1 && (parts[0] === "impressum" || parts[0] === "datenschutz") && hostWs.imprint?.name) {
+    return new Response(renderWorkspaceLegal(parts[0], hostWs, env, brand), { headers: htmlHeaders(300) });
   }
 
   // Impressum / Datenschutz: eigene Seiten aus den Betreiberdaten, oder Weiterleitung auf IMPRINT_URL / PRIVACY_URL
@@ -50,22 +74,31 @@ export async function onRequestGet(context) {
 
   // Mögliche Deutungen der Adresse, in dieser Reihenfolge probieren
   const candidates = [];
-  if (parts.length === 1) candidates.push([env.DEFAULT_WORKSPACE, parts[0], null]);
+  const defaultWs = customHost ? hostWs.slug : env.DEFAULT_WORKSPACE;
+  if (parts.length === 1) candidates.push([defaultWs, parts[0], null]);
   if (parts.length === 2) {
-    candidates.push([parts[0], parts[1], null]);
-    if (CODE.test(parts[1])) candidates.push([env.DEFAULT_WORKSPACE, parts[0], parts[1]]);
+    // Auf einer Kundendomain ist nur der eigene Workspace erreichbar
+    if (!customHost || parts[0] === hostWs.slug) candidates.push([parts[0], parts[1], null]);
+    if (CODE.test(parts[1])) candidates.push([defaultWs, parts[0], parts[1]]);
   }
-  if (parts.length === 3 && CODE.test(parts[2])) candidates.push([parts[0], parts[1], parts[2]]);
+  if (parts.length === 3 && CODE.test(parts[2]) && (!customHost || parts[0] === hostWs.slug)) candidates.push([parts[0], parts[1], parts[2]]);
 
   let link = null;
   let channel = null;
   try {
-    for (const [ws, sl, code] of candidates) {
-      if (!SLUG.test(ws || "") || !SLUG.test(sl || "")) continue;
-      link = await loadLink(env, ws, sl);
-      if (link) {
-        channel = code;
-        break;
+    if (parts[0] === "s" && (parts.length === 2 || (parts.length === 3 && CODE.test(parts[2]))) && SHORT.test(parts[1])) {
+      // Kurz-URL: /s/{code} oder /s/{code}/{nn}
+      link = await loadLinkByShort(env, parts[1]);
+      if (link && customHost && link.workspace_id !== hostWs.id) link = null;
+      if (link && parts[2]) channel = parts[2];
+    } else {
+      for (const [ws, sl, code] of candidates) {
+        if (!SLUG.test(ws || "") || !SLUG.test(sl || "")) continue;
+        link = await loadLink(env, ws, sl);
+        if (link) {
+          channel = code;
+          break;
+        }
       }
     }
   } catch (err) {

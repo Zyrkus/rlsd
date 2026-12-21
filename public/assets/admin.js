@@ -101,9 +101,18 @@
       return res.json().catch(function () { return {}; }).then(function (data) {
         if (res.status === 401 && path.indexOf("login") !== 0) { renderLogin(); var e0 = new Error("auth"); e0.silent = true; throw e0; }
         if (!res.ok) { var e = new Error(data.error || "Fehler " + res.status); e.field = data.field; throw e; }
+        noteDomains(data);
         return data;
       });
     });
+  }
+  // Aktive eigene Domain je Workspace (Kopier-Links und QR-Codes nutzen sie statt der Haupt-Adresse)
+  var WS_BASE = {};
+  function noteDomains(d) {
+    var w = d && d.workspace_domains ? d : d && d.workspaces && d.workspaces.workspace_domains ? d.workspaces : null;
+    if (!w || !w.slug) return;
+    var act = w.workspace_domains.filter(function (x) { return x.status === "active"; })[0];
+    if (act) WS_BASE[w.slug] = "https://" + act.host; else delete WS_BASE[w.slug];
   }
   function onError(err) { if (!err.silent) toast(err.message || "Fehler", "err"); }
 
@@ -113,7 +122,15 @@
       function () { window.prompt("Link kopieren:", text); }
     );
   }
-  function publicUrl(ws, slug) { return ME.baseUrl.replace(/\/$/, "") + "/" + ws + "/" + slug; }
+  function publicUrl(ws, slug) {
+    // Auf der eigenen Domain eines Workspace gibt es keinen Workspace-Präfix
+    if (WS_BASE[ws]) return WS_BASE[ws] + "/" + slug;
+    return ME.baseUrl.replace(/\/$/, "") + "/" + ws + "/" + slug;
+  }
+  function shortUrl(ws, code) {
+    if (WS_BASE[ws]) return WS_BASE[ws] + "/s/" + code;
+    return ME.shortBase + code;
+  }
 
   var TYPES = [
     ["release", "Release"], ["prerelease", "Pre-Release"], ["playlist", "Playlist"], ["bio", "Bio"],
@@ -195,6 +212,7 @@
     links: "M4 6h16M4 12h16M4 18h16", plus: "M12 5v14M5 12h14", import: "M12 4v11m0 0l-4-4m4 4l4-4M5 20h14",
     channels: "M4 9h16M4 15h16M10 3L8 21M16 3l-2 18", export: "M12 20V9m0 0l-4 4m4-4l4 4M5 4h14",
     team: "M16 20v-1.5a3.5 3.5 0 00-3.5-3.5h-5A3.5 3.5 0 004 18.5V20M10 12a3.5 3.5 0 100-7 3.5 3.5 0 000 7zM20 20v-1.5a3.5 3.5 0 00-2.5-3.35M15 5.2a3.5 3.5 0 010 6.6",
+    domains: "M12 3a9 9 0 100 18 9 9 0 000-18zM3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.300 6.300-3.800 9c-2.500-2.700-3.800-5.700-3.800-9s1.300-6.300 3.800-9z",
     settings: "M4 7h9M17 7h3M4 17h3M11 17h9M15 5a2 2 0 100 4 2 2 0 000-4zM9 15a2 2 0 100 4 2 2 0 000-4z",
     chart: "M4 20V10M10 20V4M16 20v-7M22 20H2", chevron: "M6 9l6 6 6-6", grid: "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z", list: "M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01",
   };
@@ -263,6 +281,7 @@
           (isEd || isAd) ? h("p", { class: "nav-label", text: "Workspace" }) : null,
           isAd ? item("channels", "Kanäle", { href: base + "/channels", on: ctx.section === "channels" }) : null,
           isEd ? item("export", "Export", { href: base + "/export", on: ctx.section === "export" }) : null,
+          isAd ? item("domains", "Domain", { href: base + "/domains", on: ctx.section === "domains" }) : null,
           isAd ? item("team", "Team", { href: base + "/team", on: ctx.section === "team" }) : null,
           isAd ? item("settings", "Einstellungen", { href: base + "/settings", on: ctx.section === "settings" }) : null);
       }
@@ -765,6 +784,56 @@
           api("workspaces/" + ws.slug + "/channels/defaults", { method: "POST" }).then(function (r) { toast(r.added + " Kanäle angelegt"); return reload(); }).catch(onError);
         } }),
         h("button", { class: "btn primary", type: "button", text: "Fertig", onclick: function () { closeTop(); } }))));
+  }
+
+  // Eigene Domain: Kunden zeigen ihre Links unter link.deinlabel.de
+  function openDomains(ws) {
+    var allowed = ws.plan === "label_pro" || ws.plan === "enterprise" || ME.user.operator;
+    var list = h("div", { class: "ch-list" });
+    var STATUS = { pending: "Wartet auf DNS", dns_ok: "DNS ok – wird freigeschaltet", active: "Aktiv" };
+    function draw() {
+      list.innerHTML = "";
+      var doms = ws.workspace_domains || [];
+      doms.forEach(function (d) {
+        var msg = h("small", { class: "muted", text: STATUS[d.status] || d.status });
+        list.appendChild(h("div", { class: "ch-row" },
+          h("span", { class: "ch-code", text: d.status === "active" ? "✓" : "…" }),
+          h("div", { class: "ch-main" }, h("b", { text: d.host }), msg),
+          d.status !== "active" ? h("button", { type: "button", class: "btn small", text: "Prüfen", onclick: function () {
+            api("workspaces/" + ws.slug + "/domains/" + d.id + "/check", { method: "POST" }).then(function (r) { d.status = r.status; toast(r.message || "Geprüft"); noteDomains(ws); draw(); }).catch(onError);
+          } }) : null,
+          (d.status === "dns_ok" && ME.user.operator) ? h("button", { type: "button", class: "btn small", text: "Freischalten", onclick: function () {
+            api("workspaces/" + ws.slug + "/domains/" + d.id + "/activate", { method: "POST" }).then(function (r) { d.status = r.status; noteDomains(ws); toast(r.message); draw(); }).catch(onError);
+          } }) : null,
+          h("button", { type: "button", class: "icon-btn danger", title: "Domain entfernen", text: "✕", onclick: function () {
+            if (!confirm("Domain " + d.host + " entfernen? Links unter dieser Domain sind danach nicht mehr erreichbar.")) return;
+            api("workspaces/" + ws.slug + "/domains/" + d.id, { method: "DELETE" }).then(function () {
+              ws.workspace_domains = ws.workspace_domains.filter(function (x) { return x.id !== d.id; }); noteDomains(ws); draw();
+            }).catch(onError);
+          } })));
+      });
+      if (!doms.length) list.appendChild(h("p", { class: "muted small", text: "Noch keine eigene Domain." }));
+    }
+    var host = h("input", { placeholder: "link.deinlabel.de" });
+    var help = h("div", { class: "muted small", style: "margin-top:10px" });
+    var add = h("button", { class: "btn primary", type: "button", text: "Hinzufügen" });
+    add.addEventListener("click", function () {
+      api("workspaces/" + ws.slug + "/domains", { method: "POST", body: { host: host.value } }).then(function (r) {
+        ws.workspace_domains = (ws.workspace_domains || []).concat([{ id: r.id, host: r.host, status: r.status }]);
+        host.value = "";
+        help.textContent = "Lege jetzt bei deinem Domain-Anbieter einen CNAME-Eintrag an: " + r.host + " → " + r.target + ". Danach auf „Prüfen“ klicken.";
+        draw();
+      }).catch(onError);
+    });
+    ws.workspace_domains = ws.workspace_domains || [];
+    draw();
+    modalBox("Eigene Domain – " + ws.name, h("div", null,
+      h("p", { class: "muted small", text: "Deine Links erscheinen unter deiner eigenen Adresse, z. B. link.deinlabel.de/songname. Das Tracking läuft dann über deine Domain." }),
+      allowed ? null : h("p", { class: "muted small", text: "Eigene Domains sind im Paket Label Pro enthalten." }),
+      list,
+      allowed ? h("div", { class: "ch-add" }, host, add) : null,
+      help,
+      h("p", { class: "muted small", text: "So geht’s: 1. Subdomain wählen (nicht die Hauptdomain). 2. Beim Domain-Anbieter einen CNAME auf " + ME.domains.cnameTarget + " anlegen. 3. Hier auf „Prüfen“ klicken." + (ME.domains.auto ? "" : " Die Freischaltung übernimmt danach der Betreiber.") })));
   }
 
   function openImport(ws) {
@@ -1412,11 +1481,33 @@
       h("button", { class: "btn small", type: "button", text: "Kopieren", onclick: function () { copy(url); } }),
       h("a", { class: "btn small", href: url, target: "_blank", rel: "noopener", text: "Öffnen ↗" })) : null;
 
+    // Kurz-URL: kürzerer Link für QR-Codes und Social Media; der Code lässt sich ändern, alte Codes bleiben gültig
+    function shortBox() {
+      if (!data.short_code) return null;
+      var isEd = data.my_role === "editor" || data.my_role === "admin" || data.my_role === "owner";
+      var su = shortUrl(ws.slug, data.short_code);
+      var codeEl = h("code", { text: su.replace(/^https?:\/\//, "") });
+      var row = h("div", { class: "ch-row short-row" },
+        h("span", { class: "ch-code", text: "↯" }),
+        h("div", { class: "ch-main" }, h("b", { text: "Kurz-URL" }), codeEl),
+        h("button", { type: "button", class: "icon-btn", title: "Kopieren", text: "⧉", onclick: function () { copy(shortUrl(ws.slug, data.short_code)); } }),
+        h("button", { type: "button", class: "icon-btn", title: "QR-Code", text: "▦", onclick: function () { openQr(shortUrl(ws.slug, data.short_code), (data.title || data.slug) + " – Kurz-URL"); } }),
+        isEd ? h("button", { type: "button", class: "icon-btn", title: "Kurzcode ändern", text: "✎", onclick: function () {
+          var next = window.prompt("Neuer Kurzcode (Kleinbuchstaben, Ziffern, Bindestriche). Der alte Code bleibt gültig.", data.short_code);
+          if (!next || next === data.short_code) return;
+          api("links/" + data.id + "/short", { method: "PUT", body: { short_code: next } })
+            .then(function (r) { data.short_code = r.short_code; codeEl.textContent = shortUrl(ws.slug, r.short_code).replace(/^https?:\/\//, ""); toast("Kurzcode geändert"); })
+            .catch(onError);
+        } }) : null);
+      return row;
+    }
+
     var channels = (ws.channels || []);
     var chName = {}; channels.forEach(function (c) { chName[c.code] = c.name; });
     var sharePanel = url ? h("section", { class: "panel share-panel" },
       h("h2", { text: "Teilen & QR-Codes" }),
       h("p", { class: "muted small", text: "Pro Kanal ein eigener Link – so siehst du, woher die Klicks kommen." }),
+      shortBox(),
       h("div", { class: "ch-list" },
         [{ code: "", name: "Standard-Link" }].concat(channels).map(function (c) {
           var u = url + (c.code ? "/" + c.code : "");
@@ -1473,13 +1564,10 @@
               h("summary", null, h("h2", null, h("span", { class: "step", text: "2" }), "Erweitert"), h("span", { class: "muted small", text: "Link-Adresse, Tags, Fallback" }), urlLine),
               h("div", { class: "fold-body" },
             h("div", { class: "field" }, h("label", { text: "Link-Adresse" }),
-              h("div", { class: "slug-row" }, h("span", { class: "prefix", text: ME.baseUrl.replace(/^https?:\/\//, "") + "/" + ws.slug + "/" }), slugIn, slugState),
-              h("div", { class: "soon-grid" },
-                h("div", { class: "soon-field" }, h("label", null, "Kurz-URL ", h("em", { class: "soon-tag", text: "Bald" })),
-                  h("input", { disabled: true, placeholder: "z. B. rlsd.link/abc12", "aria-label": "Kurz-URL (noch nicht verfügbar)" })),
-                h("div", { class: "soon-field" }, h("label", null, "Eigene Domain ", h("em", { class: "soon-tag", text: "Bald" })),
-                  h("input", { disabled: true, placeholder: "z. B. links.deinlabel.de", "aria-label": "Eigene Domain (noch nicht verfügbar)" }))),
-              h("p", { class: "hint-text", text: "Kurz-URL und eigene Domain folgen. Die Link-Adresse bleibt dann gültig." })),
+              h("div", { class: "slug-row" }, h("span", { class: "prefix", text: WS_BASE[ws.slug] ? WS_BASE[ws.slug].replace(/^https?:\/\//, "") + "/" : ME.baseUrl.replace(/^https?:\/\//, "") + "/" + ws.slug + "/" }), slugIn, slugState),
+              h("p", { class: "hint-text" },
+                data.short_code ? "Kurz-URL: " + shortUrl(ws.slug, data.short_code).replace(/^https?:\/\//, "") + " – ändern, kopieren und als QR-Code laden unter „Teilen & QR-Codes“. " : "Die Kurz-URL wird beim ersten Speichern automatisch vergeben. ",
+                WS_BASE[ws.slug] ? "Der Link läuft über deine eigene Domain " + WS_BASE[ws.slug].replace(/^https?:\/\//, "") + "." : h("span", null, "Eigene Domain: im Workspace unter ", h("a", { href: "#/w/" + ws.slug + "/domains", text: "Domain" }), "."))),
                 field("Tags", tagsIn, "Mit Komma trennen – zum Filtern in der Linkliste."),
                 field("Fallback-URL", fallbackIn, "Ziel, wenn im Land des Besuchers kein Dienst eingetragen ist."),
                 h("label", { class: "check" }, returning, h("span", { text: "Wiederkehrende Besucher direkt zu ihrem zuletzt gewählten Dienst weiterleiten" }))))),
@@ -1831,7 +1919,7 @@
   }
 
   // Eigene Seiten im Workspace: /settings, /team, /channels, /export, /import
-  var WS_PAGES = { settings: openSettings, team: openTeam, channels: openChannels, export: openExport, import: openImport };
+  var WS_PAGES = { settings: openSettings, team: openTeam, channels: openChannels, domains: openDomains, export: openExport, import: openImport };
   function viewWsPage(slug, section) {
     return api("workspaces/" + encodeURIComponent(slug)).then(function (ws) {
       var rank = ROLE_RANK[ws.my_role] || 0;

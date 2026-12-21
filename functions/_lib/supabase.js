@@ -49,6 +49,18 @@ export async function loadLink(env, workspaceSlug, linkSlug) {
   return rows[0] || null;
 }
 
+// Link über den Kurzcode (aktueller Code oder früherer Code aus link_short_aliases)
+export async function loadLinkByShort(env, code) {
+  const sel =
+    `select=id,slug,type,title,artist,cover_url,release_date,theme,fallback_url,og_title,og_description,og_image,settings,workspace_id,workspaces!inner(slug,name,legal_name,imprint_url,privacy_url,imprint),link_destinations(id,service,label,url,country,position),link_shows(id,starts_on,title,venue,ticket_url,action_text,visible)`;
+  let rows = await select(env, "links", `${sel}&short_code=eq.${encodeURIComponent(code)}&status=eq.published&limit=1`);
+  if (rows[0]) return rows[0];
+  const al = await select(env, "link_short_aliases", `select=link_id&code=eq.${encodeURIComponent(code)}&limit=1`);
+  if (!al[0]) return null;
+  rows = await select(env, "links", `${sel}&id=eq.${al[0].link_id}&status=eq.published&limit=1`);
+  return rows[0] || null;
+}
+
 // Neueste veröffentlichte Releases eines Workspace (für Bio-Seiten)
 export async function loadReleases(env, workspaceId, excludeId, limit = 6) {
   return select(

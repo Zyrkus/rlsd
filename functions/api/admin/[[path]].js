@@ -10,10 +10,15 @@ import { scan, detectInput, serviceFromUrl } from "../../_lib/scan.js";
 import { scanCache } from "../../_lib/scan-cache.js";
 import { nextRescan } from "../../_lib/rescan.js";
 import { SERVICES, GROUPS } from "../../_lib/services.js";
+import { validateCustomHost, validateShortCode, checkDns, cnameTarget, pagesEnabled, pagesAddDomain, pagesGetDomain, pagesRemoveDomain, clearHostCache } from "../../_lib/domains.js";
 
 const SLUG = /^[a-z0-9][a-z0-9-]{0,79}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-const RESERVED = new Set(["admin", "api", "go", "img", "assets", "impressum", "datenschutz", "robots-txt", "favicon-ico"]);
+const RESERVED = new Set(["admin", "api", "go", "img", "assets", "impressum", "datenschutz", "robots-txt", "favicon-ico", "s"]);
+// Link-Adressen, die mit festen Routen des Tools kollidieren würden
+const RESERVED_LINK_SLUGS = new Set(["admin", "api", "go", "img", "assets", "s"]);
+const DOMAIN_PLANS = new Set(["label_pro", "enterprise"]);
+const MAX_DOMAINS = 3;
 const TYPES = ["release", "prerelease", "bio", "playlist", "podcast", "tour", "content"];
 const STATUSES = ["draft", "published", "archived"];
 
@@ -76,6 +81,9 @@ export async function onRequest(context) {
       return json({
         brand: env.BRAND_NAME || "Links",
         baseUrl: env.PUBLIC_BASE_URL || url.origin,
+        // Kurz-URL = shortBase + Kurzcode (eigene Kurzdomain, sonst {baseUrl}/s/)
+        shortBase: env.SHORT_HOST ? "https://" + env.SHORT_HOST.toLowerCase() + "/" : (env.PUBLIC_BASE_URL || url.origin).replace(/\/$/, "") + "/s/",
+        domains: { cnameTarget: cnameTarget(env), auto: pagesEnabled(env) },
         defaultWorkspace: env.DEFAULT_WORKSPACE || null,
         user: { email: access.email, name: access.name || null, operator: access.op },
         services: Object.entries(SERVICES).map(([key, s]) => ({ key, label: s.label, color: s.color, fg: s.fg, ink: s.ink, group: s.group, action: s.action, icon: s.icon })),
@@ -101,6 +109,7 @@ export async function onRequest(context) {
         if (parts.length === 3 && parts[2] === "export" && method === "GET") return deny("editor") || (await exportWorkspace(env, parts[1], url.searchParams));
         if (parts.length === 3 && parts[2] === "channels" && method === "POST") return deny("admin") || (await addChannel(env, parts[1], await request.json()));
         if (parts.length === 4 && parts[2] === "channels" && parts[3] === "defaults" && method === "POST") return deny("admin") || (await addDefaultChannels(env, parts[1]));
+        if (parts[2] === "domains") return deny("admin") || (await domainsRoute(env, access, ws, parts.slice(3), method, request));
         if (parts[2] === "members") {
           const d = deny("admin");
           if (d) return d;
@@ -120,12 +129,13 @@ export async function onRequest(context) {
         if (!UUID.test(body.workspace_id || "") || !can(access, body.workspace_id, "editor")) return fail(403, "Dafür fehlt dir die Berechtigung.");
         return await saveLink(env, null, body);
       }
-      if ((parts.length === 2 || (parts.length === 3 && parts[2] === "dismiss-suggestion")) && UUID.test(parts[1])) {
+      if ((parts.length === 2 || (parts.length === 3 && (parts[2] === "dismiss-suggestion" || parts[2] === "short"))) && UUID.test(parts[1])) {
         const wsId = await workspaceOf(env, "links", parts[1]);
         if (!wsId || !can(access, wsId, "viewer")) return fail(404, "Link nicht gefunden.");
         if (method === "GET") return await getLink(env, parts[1], roleIn(access, wsId));
         if (!can(access, wsId, "editor")) return fail(403, "Dafür fehlt dir die Berechtigung.");
-        if (method === "PUT") return await saveLink(env, parts[1], await request.json());
+        if (method === "PUT" && parts.length === 2) return await saveLink(env, parts[1], await request.json());
+        if (method === "PUT" && parts[2] === "short") return await setShortCode(env, parts[1], await request.json().catch(() => ({})));
         if (method === "POST" && parts[2] === "dismiss-suggestion") {
           // Vorschlag des Nachzieh-Workers verwerfen (oder nach dem Übernehmen aufräumen)
           const { service } = await request.json();
@@ -192,7 +202,10 @@ export async function onRequest(context) {
     return fail(404, "Unbekannte Route.");
   } catch (err) {
     console.error(err);
-    if (err.status === 409 || /23505/.test(err.detail || "")) return fail(409, "Dieser Slug ist schon vergeben.", "slug");
+    if (err.status === 409 || /23505/.test(err.detail || "")) {
+      if (/short_code/.test(err.detail || "")) return fail(409, "Dieser Kurzcode ist schon vergeben.", "short_code");
+      return fail(409, "Dieser Slug ist schon vergeben.", "slug");
+    }
     return fail(500, "Serverfehler – bitte erneut versuchen. Details stehen im Cloudflare-Log.");
   }
 }
@@ -462,13 +475,13 @@ export async function statsWorkspace(env, ws, params) {
 }
 
 async function getWorkspace(env, slug, myRole) {
-  const [ws] = await select(env, "workspaces", `select=id,slug,name,plan,legal_name,imprint_url,privacy_url,imprint,channels(id,code,name,kind,position)&slug=eq.${encodeURIComponent(slug)}`);
+  const [ws] = await select(env, "workspaces", `select=id,slug,name,plan,legal_name,imprint_url,privacy_url,imprint,channels(id,code,name,kind,position),workspace_domains(id,host,status,checked_at)&slug=eq.${encodeURIComponent(slug)}`);
   if (!ws) return fail(404, "Workspace nicht gefunden.");
   ws.channels = (ws.channels || []).sort((a, b) => a.code.localeCompare(b.code));
   const links = await select(
     env,
     "links",
-    `select=id,slug,type,title,artist,cover_url,status,release_date,tags,created_at,updated_at&workspace_id=eq.${ws.id}&order=updated_at.desc`
+    `select=id,slug,short_code,type,title,artist,cover_url,status,release_date,tags,created_at,updated_at&workspace_id=eq.${ws.id}&order=updated_at.desc`
   );
   const ids = links.map((l) => l.id);
   const totals = ids.length ? await select(env, "link_totals_30d", `select=*&link_id=in.(${ids.join(",")})`) : [];
@@ -480,7 +493,7 @@ async function getLink(env, id, myRole) {
   const [link] = await select(
     env,
     "links",
-    `select=*,workspaces(id,slug,name,channels(id,code,name,kind)),link_destinations(id,service,label,url,country,position,source),link_shows(id,starts_on,title,venue,ticket_url,action_text,visible)&id=eq.${id}`
+    `select=*,workspaces(id,slug,name,workspace_domains(host,status),channels(id,code,name,kind)),link_destinations(id,service,label,url,country,position,source),link_shows(id,starts_on,title,venue,ticket_url,action_text,visible)&id=eq.${id}`
   );
   if (!link) return fail(404, "Link nicht gefunden.");
   link.link_destinations.sort((a, b) => (a.position ?? 999) - (b.position ?? 999));
@@ -497,6 +510,8 @@ function validateLink(body) {
   const slug = slugify(body.slug);
   if (!SLUG.test(slug)) errors.push(["slug", "Bitte eine Link-Adresse vergeben (Kleinbuchstaben, Zahlen, Bindestriche)."]);
   else if (slug === "impressum" || slug === "datenschutz") errors.push(["slug", `„${slug}“ ist für die Rechtstexte reserviert.`]);
+  else if (RESERVED_LINK_SLUGS.has(slug)) errors.push(["slug", `„${slug}“ ist reserviert.`]);
+
   if (!TYPES.includes(body.type)) errors.push(["type", "Unbekannter Link-Typ."]);
   if (!STATUSES.includes(body.status)) errors.push(["status", "Unbekannter Status."]);
   if (body.type === "prerelease" && !/^\d{4}-\d{2}-\d{2}$/.test(body.release_date || ""))
@@ -607,6 +622,23 @@ async function saveLink(env, id, body) {
   return json(saved, id ? 200 : 201);
 }
 
+// Kurzcode eines Links ändern. Der alte Code bleibt als Alias gültig, damit gedruckte QR-Codes weiter funktionieren.
+async function setShortCode(env, id, body) {
+  const v = validateShortCode(body.short_code);
+  if (v.error) return fail(400, v.error, "short_code");
+  const [cur] = await select(env, "links", `select=short_code&id=eq.${id}`);
+  if (!cur) return fail(404, "Link nicht gefunden.");
+  if (cur.short_code === v.code) return json({ short_code: v.code });
+  const [al] = await select(env, "link_short_aliases", `select=link_id&code=eq.${encodeURIComponent(v.code)}`);
+  if (al && al.link_id !== id) return fail(409, "Dieser Kurzcode ist schon vergeben.", "short_code");
+  const [taken] = await select(env, "links", `select=id&short_code=eq.${encodeURIComponent(v.code)}`);
+  if (taken) return fail(409, "Dieser Kurzcode ist schon vergeben.", "short_code");
+  if (al) await remove(env, "link_short_aliases", `code=eq.${encodeURIComponent(v.code)}`);
+  await update(env, "links", `id=eq.${id}`, { short_code: v.code });
+  await insert(env, "link_short_aliases", [{ code: cur.short_code, link_id: id }]).catch(() => {});
+  return json({ short_code: v.code });
+}
+
 // Nutzerverwaltung über alle Workspaces – nur für Betreiber
 async function usersRoute(env, access, rest, method, request) {
   if (rest.length === 0 && method === "GET") return json(await listAllUsers(env));
@@ -682,5 +714,92 @@ async function usersRoute(env, access, rest, method, request) {
       return json({ ok: true });
     }
   }
+  return fail(404, "Unbekannte Route.");
+}
+
+
+// ---------- Eigene Domains pro Workspace ----------
+async function domainsRoute(env, access, ws, rest, method, request) {
+  const [full] = await select(env, "workspaces", `select=id,plan&id=eq.${ws.id}`);
+  const list = () => select(env, "workspace_domains", `select=id,host,status,checked_at&workspace_id=eq.${ws.id}&order=created_at.asc`);
+
+  if (rest.length === 0 && method === "GET") return json(await list());
+
+  if (rest.length === 0 && method === "POST") {
+    if (!DOMAIN_PLANS.has(full?.plan) && !access.op) return fail(403, "Eigene Domains sind im Paket Label Pro enthalten.");
+    const body = await request.json().catch(() => ({}));
+    const v = validateCustomHost(env, body.host);
+    if (v.error) return fail(400, v.error, "host");
+    const mine = await list();
+    if (mine.length >= MAX_DOMAINS) return fail(400, `Pro Workspace sind höchstens ${MAX_DOMAINS} Domains möglich.`, "host");
+    // Eine noch nicht eingerichtete Domain blockiert niemanden länger als einen Tag
+    const [existing] = await select(env, "workspace_domains", `select=id,status,created_at&host=eq.${encodeURIComponent(v.host)}`);
+    if (existing) {
+      const stale = existing.status === "pending" && Date.now() - new Date(existing.created_at).getTime() > 24 * 3600 * 1000;
+      if (!stale) return fail(409, "Diese Domain ist schon vergeben.", "host");
+      await remove(env, "workspace_domains", `id=eq.${existing.id}`);
+    }
+    const [row] = await insertReturning(env, "workspace_domains", [{ workspace_id: ws.id, host: v.host }]);
+    let pages = null;
+    if (pagesEnabled(env)) {
+      const r = await pagesAddDomain(env, v.host).catch((e) => ({ ok: false, errors: [{ message: String(e.message || e) }] }));
+      pages = r.ok ? "added" : "error";
+      if (!r.ok) console.error("Pages-Domain", v.host, JSON.stringify(r.errors));
+    }
+    return json({ ...row, pages, target: cnameTarget(env) }, 201);
+  }
+
+  const id = rest[0];
+  if (!UUID.test(id || "")) return fail(404, "Domain nicht gefunden.");
+  const [dom] = await select(env, "workspace_domains", `select=id,host,status&id=eq.${id}&workspace_id=eq.${ws.id}`);
+  if (!dom) return fail(404, "Domain nicht gefunden.");
+
+  if (rest.length === 1 && method === "DELETE") {
+    await remove(env, "workspace_domains", `id=eq.${id}`);
+    if (pagesEnabled(env)) await pagesRemoveDomain(env, dom.host).catch(() => {});
+    clearHostCache();
+    return json({ ok: true });
+  }
+
+  if (rest[1] === "check" && method === "POST") {
+    let dns;
+    try {
+      dns = await checkDns(env, dom.host);
+    } catch (e) {
+      return fail(502, "DNS konnte gerade nicht geprüft werden. Bitte gleich nochmal versuchen.");
+    }
+    if (!dns.ok) {
+      await update(env, "workspace_domains", `id=eq.${id}`, { status: "pending", checked_at: new Date().toISOString() });
+      return json({ status: "pending", message: `Noch kein passender DNS-Eintrag gefunden. Bitte einen CNAME von ${dom.host} auf ${cnameTarget(env)} anlegen – das kann bis zu einer Stunde dauern.`, found: dns.found || [] });
+    }
+    let status = "dns_ok";
+    let message = "DNS stimmt.";
+    if (pagesEnabled(env)) {
+      const r = await pagesGetDomain(env, dom.host).catch(() => null);
+      if (r?.ok && r.result?.status === "active") {
+        status = "active";
+        message = "Die Domain ist aktiv.";
+      } else {
+        message = "DNS stimmt. Cloudflare stellt gerade das Zertifikat aus – in ein paar Minuten nochmal prüfen.";
+      }
+    } else {
+      message = "DNS stimmt. Der Betreiber schaltet die Domain jetzt frei.";
+    }
+    await update(env, "workspace_domains", `id=eq.${id}`, {
+      status, checked_at: new Date().toISOString(), ...(status === "active" ? { activated_at: new Date().toISOString() } : {}),
+    });
+    clearHostCache();
+    return json({ status, message });
+  }
+
+  // Manuelle Freischaltung durch den Betreiber (wenn die Domain im Cloudflare-Dashboard hinzugefügt wurde)
+  if (rest[1] === "activate" && method === "POST") {
+    if (!access.op) return fail(403, "Dafür fehlt dir die Berechtigung.");
+    if (dom.status === "pending") return fail(400, "Bitte zuerst den DNS-Eintrag prüfen.");
+    await update(env, "workspace_domains", `id=eq.${id}`, { status: "active", activated_at: new Date().toISOString() });
+    clearHostCache();
+    return json({ status: "active", message: "Die Domain ist aktiv." });
+  }
+
   return fail(404, "Unbekannte Route.");
 }
