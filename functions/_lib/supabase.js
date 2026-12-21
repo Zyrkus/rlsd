@@ -63,3 +63,28 @@ export async function loadWorkspaceLegal(env, slug) {
   const rows = await select(env, "workspaces", `select=slug,name,legal_name,imprint&slug=eq.${encodeURIComponent(slug)}&limit=1`);
   return rows[0] || null;
 }
+
+// Eigene Cover im öffentlichen Storage-Bucket „covers“ ablegen. Der Bucket wird beim ersten Upload automatisch angelegt.
+export async function uploadCover(env, name, bytes, contentType) {
+  const base = (env.SUPABASE_URL || "").trim().replace(/\/+$/, "");
+  const put = () =>
+    fetch(`${base}/storage/v1/object/covers/${name}`, {
+      method: "POST",
+      headers: { ...headers(env), "Content-Type": contentType, "Cache-Control": "max-age=31536000" },
+      body: bytes,
+    });
+  let res = await put();
+  if (res.status === 404 || res.status === 400) {
+    const text = await res.clone().text();
+    if (/bucket/i.test(text)) {
+      await fetch(`${base}/storage/v1/bucket`, {
+        method: "POST",
+        headers: headers(env),
+        body: JSON.stringify({ id: "covers", name: "covers", public: true, file_size_limit: 3_000_000, allowed_mime_types: ["image/jpeg", "image/png", "image/webp"] }),
+      });
+      res = await put();
+    }
+  }
+  if (!res.ok) throw new Error(`Cover-Upload fehlgeschlagen: ${res.status} ${await res.text()}`);
+  return `${base}/storage/v1/object/public/covers/${name}`;
+}

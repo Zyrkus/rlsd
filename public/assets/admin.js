@@ -863,22 +863,70 @@
     }
 
     // ---- Schritt 1: ein Feld für alles. Einfügen genügt, der Scan startet von selbst. ----
-    var sourceIn = h("input", { class: "big-input", placeholder: "Link einfügen – Spotify, Apple Music, Deezer, TIDAL, YouTube … oder UPC / ISRC",
-      value: data.upc || data.isrc || "", autocomplete: "off", spellcheck: false });
+    var CORE = ["spotify", "apple_music", "youtube_music", "deezer", "amazon_music", "tidal", "soundcloud"];
+    var LINK_ICON = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>';
+    var sourceIn = h("input", { class: "src-input", placeholder: "Link, UPC oder ISRC einfügen", "aria-label": "Link, UPC oder ISRC",
+      value: data.upc || data.isrc || "", autocomplete: "off", autocapitalize: "off", spellcheck: "false", inputmode: "url", enterkeyhint: "search" });
     var artistHint = h("input", { placeholder: "Artist (nur nötig, wenn nichts gefunden wird)" });
     var scanBtn = h("button", { class: "btn primary", type: "button", text: "Suchen" });
+    var clearBtn = h("button", { class: "src-clear", type: "button", "aria-label": "Feld leeren", title: "Leeren", text: "×" });
+    var srcHint = h("p", { class: "src-hint" });
     var scanNotes = h("ul", { class: "notes" });
-    var scanResult = h("div", { class: "scan-result" });
-    var lastScanned = "";
-    function looksComplete(v) { return /^https:\/\/\S+\.\S+\/\S+/.test(v) || /^\d{12,14}$/.test(v.replace(/\s/g, "")) || /^[A-Z]{2}[A-Z0-9]{3}\d{7}$/i.test(v.trim()) || /^spotify:/.test(v); }
-    function runScan() {
-      var v = sourceIn.value.trim();
+    var scanResult = h("div", { class: "scan-result", "aria-live": "polite" });
+    var lastScanned = "", scanning = false, scanSeq = 0;
+
+    // Aus Teilen-Texten („Hör mal rein: https://… “) nur den Link ziehen
+    function extractSource(t) {
+      t = String(t || "").trim();
+      var m = t.match(/https?:\/\/[^\s<>"']+/i) || t.match(/spotify:[a-z]+:[A-Za-z0-9]+/);
+      if (m) return m[0].replace(/[.,;:!?)\]]+$/, "").replace(/^http:\/\//i, "https://");
+      return t;
+    }
+    function looksComplete(v) { return /^https:\/\/\S+\.\S+\/\S+/.test(v) || /^\d{12,14}$/.test(v.replace(/[\s-]/g, "")) || /^[A-Z]{2}-?[A-Z0-9]{3}-?\d{2}-?\d{5}$/i.test(v.trim()) || /^spotify:/.test(v); }
+    function setHint(text, kind) { srcHint.textContent = text || ""; srcHint.className = "src-hint" + (kind ? " " + kind : ""); }
+    function updateHint(final) {
+      var v = extractSource(sourceIn.value);
+      srcBox.classList.toggle("has-value", !!sourceIn.value);
+      srcBox.classList.remove("bad");
+      if (!v) { setHint("Spotify, Apple Music, Deezer, TIDAL, YouTube … oder UPC / ISRC"); return; }
+      if (!looksComplete(v)) {
+        if (final) { srcBox.classList.add("bad"); setHint("Das sieht nicht nach einem Link aus. Erwartet: https://… oder UPC / ISRC.", "bad"); }
+        else setHint("");
+        return;
+      }
+      var svc = /^https:/.test(v) ? detectService(v) : (/^spotify:/.test(v) ? "spotify" : null);
+      if (svc && SVC[svc]) setHint(SVC[svc].label + "-Link erkannt – Enter oder „Suchen“", "ok");
+      else if (/^https:/.test(v)) setHint("Link erkannt – Enter oder „Suchen“", "ok");
+      else setHint((/^\d/.test(v) ? "UPC" : "ISRC") + " erkannt – Enter oder „Suchen“", "ok");
+    }
+
+    // Ladeansicht: gleiche Zeilen wie später im Ergebnis, damit nichts springt
+    function drawScanning() {
+      scanResult.innerHTML = "";
+      scanResult.appendChild(h("div", { class: "found-grid" }, CORE.map(function (k) {
+        var info = SVC[k];
+        return h("div", { class: "miss-row pending" },
+          h("span", { class: "badge sm", style: "background:" + info.color + ";color:" + info.fg }, svgIcon(k, 15)),
+          h("b", { text: info.label }),
+          h("span", { class: "muted small scanning", text: "Suche …" }));
+      })));
+    }
+
+    function runScan(again) {
+      var v = extractSource(sourceIn.value);
       if (!v) { sourceIn.focus(); return; }
-      lastScanned = v;
+      if (scanning) return;
+      if (!looksComplete(v)) { updateHint(true); sourceIn.focus(); return; }
+      if (v !== sourceIn.value) sourceIn.value = v;
+      lastScanned = v; scanning = true;
+      var seq = ++scanSeq;
+      updateHint();
       scanBtn.disabled = true; scanBtn.classList.add("loading"); scanBtn.textContent = "Suche …";
-      scanResult.innerHTML = ""; scanResult.appendChild(h("p", { class: "muted small scanning", text: "Suche auf Spotify, Deezer, Apple Music" + (ME.scanner && ME.scanner.tidal ? ", TIDAL" : "") + (ME.scanner && ME.scanner.spotify ? ", Spotify-Suche" : "") + (ME.scanner && ME.scanner.youtube ? ", YouTube Music" : "") + " …" }));
+      scanNotes.innerHTML = "";
+      drawScanning();
       api("scan", { method: "POST", body: { source: v, artist: artistHint.value || state.artist } })
         .then(function (r) {
+          if (seq !== scanSeq) return;
           if (r.title && !state.title) state.title = r.title;
           if (r.artist && !state.artist) state.artist = r.artist;
           if (r.cover && !state.cover_url) state.cover_url = r.cover;
@@ -889,81 +937,144 @@
           if (isNew && future) { state.type = "prerelease"; state.release_date = r.releaseDate; }
           else if (isNew && r.kind === "Playlist") state.type = "playlist";
           if (r.releaseDate && !state.release_date) state.release_date = r.releaseDate;
-          var added = 0;
           r.destinations.forEach(function (d) {
             var existing = state.destinations.find(function (x) { return x.service === d.service && !x.country; });
             if (existing && existing.url) return;
             if (existing) existing.url = d.url; else state.destinations.push({ service: d.service, label: "", url: d.url, country: "", source: "scan", note: d.note });
-            added++;
           });
           if (!slugTouched) state.slug = slugify(state.title || "");
-          scanNotes.innerHTML = "";
-          r.notes.forEach(function (n) { scanNotes.appendChild(h("li", { text: n })); });
+          (r.notes || []).forEach(function (n) { scanNotes.appendChild(h("li", { text: n })); });
           drawScanResult(r);
           syncInputs(); syncType(); drawDests(); refresh(); dirty = true;
         })
-        .catch(function (err) { scanResult.innerHTML = ""; onError(err); })
-        .then(function () { scanBtn.disabled = false; scanBtn.classList.remove("loading"); scanBtn.textContent = "Suchen"; });
+        .catch(function (err) {
+          if (seq !== scanSeq) return;
+          scanResult.innerHTML = "";
+          if (err.silent) return;
+          lastScanned = "";
+          scanResult.appendChild(h("div", { class: "scan-error" },
+            h("span", { text: err.message || "Die Suche hat nicht geklappt." }),
+            h("button", { class: "btn small", type: "button", text: "Nochmal versuchen", onclick: function () { runScan(); } })));
+        })
+        .then(function () {
+          if (seq !== scanSeq) return;
+          scanning = false;
+          scanBtn.disabled = false; scanBtn.classList.remove("loading"); scanBtn.textContent = again ? "Neu suchen" : "Suchen";
+          scanBtn.textContent = lastScanned ? "Neu suchen" : "Suchen";
+        });
     }
-    scanBtn.addEventListener("click", runScan);
-    // Am Handy: Link aus der Zwischenablage holen, ohne lange zu tippen und zu halten
+    scanBtn.addEventListener("click", function () { runScan(); });
+    clearBtn.addEventListener("click", function () {
+      sourceIn.value = ""; lastScanned = ""; updateHint(); sourceIn.focus();
+      scanBtn.textContent = "Suchen";
+    });
+    // Einfügen per Knopf (Handy: kein langes Halten und Tippen nötig)
     var clipBtn = null;
     if (navigator.clipboard && navigator.clipboard.readText) {
-      clipBtn = h("button", { class: "btn ghost clip-btn", type: "button", text: "Aus Zwischenablage" });
+      clipBtn = h("button", { class: "btn ghost src-paste", type: "button", text: "Einfügen" });
       clipBtn.addEventListener("click", function () {
         navigator.clipboard.readText().then(function (t) {
-          t = (t || "").trim();
-          var m = t.match(/https:\/\/\S+/);
-          if (m) t = m[0];
+          t = extractSource(t);
           if (!t) { toast("Zwischenablage ist leer"); return; }
-          sourceIn.value = t; runScan();
-        }).catch(function () { toast("Kein Zugriff auf die Zwischenablage – bitte einfügen"); sourceIn.focus(); });
+          sourceIn.value = t; updateHint(); runScan();
+        }).catch(function () { toast("Kein Zugriff auf die Zwischenablage – bitte direkt ins Feld einfügen"); sourceIn.focus(); });
       });
     }
-    if (isNew && pendingSource) { sourceIn.value = pendingSource; pendingSource = ""; setTimeout(runScan, 0); }
-    sourceIn.addEventListener("paste", function () { setTimeout(function () { if (looksComplete(sourceIn.value.trim())) runScan(); }, 30); });
+    var srcBox = h("div", { class: "src-box" }, h("span", { class: "src-ico", html: LINK_ICON }), sourceIn, clearBtn, clipBtn, scanBtn);
+    sourceIn.addEventListener("input", function () { updateHint(); if (lastScanned && extractSource(sourceIn.value) !== lastScanned) scanBtn.textContent = "Suchen"; });
+    sourceIn.addEventListener("blur", function () { updateHint(true); });
+    // Einfügen ins Feld: ganzer Teilen-Text → nur der Link, dann sofort scannen
+    sourceIn.addEventListener("paste", function (e) {
+      var t = (e.clipboardData && e.clipboardData.getData("text")) || "";
+      var v = extractSource(t);
+      if (!v || !looksComplete(v)) return;
+      e.preventDefault();
+      sourceIn.value = v; updateHint(); runScan();
+    });
     sourceIn.addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); runScan(); } });
-    sourceIn.addEventListener("change", function () { var v = sourceIn.value.trim(); if (v && v !== lastScanned && looksComplete(v)) runScan(); });
+    sourceIn.addEventListener("change", function () { var v = extractSource(sourceIn.value); if (v && v !== lastScanned && looksComplete(v)) runScan(); });
+    updateHint();
+    if (isNew && pendingSource) { sourceIn.value = extractSource(pendingSource); pendingSource = ""; updateHint(); setTimeout(runScan, 0); }
+    else if (isNew && window.matchMedia && matchMedia("(hover:hover)").matches) setTimeout(function () { sourceIn.focus(); }, 60);
 
-    // Ergebnis: pro Hauptdienst ✓ gefunden – oder „Suchen ↗“ + Feld zum Einfügen
+    // Ergebnis: oben gefundene Dienste als Chips, darunter nur das, was noch fehlt
     function drawScanResult(r) {
       scanResult.innerHTML = "";
-      var core = ["spotify", "apple_music", "youtube_music", "deezer", "amazon_music", "tidal", "soundcloud"];
-      var found = 0;
-      var grid = h("div", { class: "found-grid" }, core.map(function (k) {
+      var haveSet = CORE.filter(function (k) { return state.destinations.some(function (d) { return d.service === k && d.url; }); });
+      var missing = CORE.filter(function (k) { return haveSet.indexOf(k) < 0; });
+      scanBtn.textContent = "Neu suchen";
+      scanResult.appendChild(h("div", { class: "res-head" },
+        h("b", { text: haveSet.length + " von " + CORE.length + " Diensten gefunden" }),
+        h("span", { class: "muted small", text: missing.length ? "Fehlende unten ergänzen" : "Alles da" })));
+      scanResult.appendChild(h("div", { class: "res-bar", role: "presentation" }, h("i", { style: "width:" + Math.round(haveSet.length / CORE.length * 100) + "%" })));
+      if (haveSet.length) scanResult.appendChild(h("div", { class: "chips" }, haveSet.map(function (k) {
         var info = SVC[k];
-        var have = state.destinations.some(function (d) { return d.service === k && d.url; });
-        if (have) found++;
-        var miss = (r.missing || []).find(function (m) { return m.service === k; });
-        var row = h("div", { class: "found-row" + (have ? " ok" : "") },
+        return h("span", { class: "found-chip" },
           h("span", { class: "badge sm", style: "background:" + info.color + ";color:" + info.fg }, svgIcon(k, 15)),
-          h("b", { text: info.label }));
-        if (have) row.appendChild(h("span", { class: "found-ok", text: "✓ gefunden" }));
-        else {
-          var paste = h("input", { class: "paste-in", placeholder: "Link einfügen" });
-          paste.addEventListener("input", function () {
-            var u = paste.value.trim();
+          info.label, h("span", { class: "tick", text: "✓" }));
+      })));
+      if (missing.length) {
+        scanResult.appendChild(h("p", { class: "miss-title", text: "Noch offen" }));
+        scanResult.appendChild(h("div", { class: "found-grid" }, missing.map(function (k) {
+          var info = SVC[k];
+          var miss = (r.missing || []).find(function (m) { return m.service === k; });
+          var paste = h("input", { class: "paste-in", placeholder: "Link einfügen", "aria-label": info.label + "-Link", autocomplete: "off", spellcheck: "false" });
+          function take() {
+            var u = extractSource(paste.value);
             if (!/^https:\/\//.test(u)) return;
-            if (detectService(u) && detectService(u) !== k) { toast("Das ist ein " + ((SVC[detectService(u)] || {}).label || "anderer") + "-Link – ich ordne ihn dort zu."); }
-            addOrUpdate(detectService(u) || k, u);
+            var svc = detectService(u);
+            if (svc && svc !== k) toast("Das ist ein " + ((SVC[svc] || {}).label || "anderer") + "-Link – ich ordne ihn dort zu.");
+            addOrUpdate(svc || k, u);
             drawScanResult(r);
-          });
-          if (miss) row.appendChild(h("a", { class: "btn small", href: miss.search, target: "_blank", rel: "noopener", text: "Suchen ↗" }));
-          row.appendChild(paste);
-        }
-        return row;
-      }));
-      scanResult.appendChild(h("div", { class: "found-head" },
-        h("b", { text: found + " von " + core.length + " Hauptdiensten" }),
-        h("span", { class: "muted small", text: found < core.length ? "Fehlende: „Suchen ↗“ öffnet die Suche, Link kopieren, hier einfügen." : "Alles da." })));
-      scanResult.appendChild(grid);
+          }
+          paste.addEventListener("paste", function () { setTimeout(take, 30); });
+          paste.addEventListener("change", take);
+          paste.addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); take(); } });
+          return h("div", { class: "miss-row" },
+            h("span", { class: "badge sm", style: "background:" + info.color + ";color:" + info.fg }, svgIcon(k, 15)),
+            h("b", { text: info.label }),
+            miss ? h("a", { class: "btn small", href: miss.search, target: "_blank", rel: "noopener", text: "Suchen ↗" }) : h("span"),
+            paste);
+        })));
+        scanResult.appendChild(h("p", { class: "muted tiny", text: "„Suchen ↗“ öffnet die Suche beim Dienst – Link kopieren und hier einfügen." }));
+      }
       if (r.sources && r.sources.length) scanResult.appendChild(h("p", { class: "muted tiny", text: "Quellen: " + r.sources.join(", ") + (r.upc ? " · UPC " + r.upc : "") + (r.label ? " · " + r.label : "") }));
     }
 
     var titleIn = bind(h("input", { maxlength: 200, placeholder: "Songtitel, Playlist-Name …" }), "title", autoSlug);
     var artistIn = bind(h("input", { maxlength: 200, placeholder: "Artist" }), "artist", autoSlug);
     var coverIn = bind(h("input", { placeholder: "https://…" }), "cover_url", function () { setThumb(); });
-    var coverThumb = h("div", { class: "cover-thumb" });
+    var coverThumb = h("div", { class: "cover-thumb", title: "Bild hierher ziehen" });
+    // Manueller Upload: Quadrat zuschneiden, auf max. 1200 px verkleinern, als JPEG speichern
+    var coverFile = h("input", { type: "file", accept: "image/jpeg,image/png,image/webp", class: "sr", tabindex: "-1" });
+    var coverUpBtn = h("button", { class: "btn small", type: "button", text: "Bild hochladen" });
+    function uploadCoverFile(file) {
+      if (!file) return;
+      if (!/^image\/(jpeg|png|webp)$/.test(file.type)) { toast("Bitte JPEG, PNG oder WebP wählen", "err"); return; }
+      coverUpBtn.disabled = true; coverUpBtn.textContent = "Lade hoch …";
+      var img = new Image(), objUrl = URL.createObjectURL(file);
+      img.onload = function () {
+        URL.revokeObjectURL(objUrl);
+        var side = Math.min(img.width, img.height), out = Math.min(1200, side);
+        var cv = document.createElement("canvas"); cv.width = cv.height = out;
+        cv.getContext("2d").drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, out, out);
+        cv.toBlob(function (blob) {
+          if (!blob) { coverUpBtn.disabled = false; coverUpBtn.textContent = "Bild hochladen"; toast("Bild konnte nicht gelesen werden", "err"); return; }
+          fetch("/api/admin/cover", { method: "POST", headers: { "Content-Type": "image/jpeg" }, body: blob, credentials: "same-origin" })
+            .then(function (res) { return res.json().catch(function () { return {}; }).then(function (d) { if (!res.ok) throw new Error(d.error || "Upload fehlgeschlagen"); return d; }); })
+            .then(function (d) { state.cover_url = d.url; coverIn.value = d.url; setThumb(); dirty = true; refresh(); toast("Cover hochgeladen"); })
+            .catch(onError)
+            .then(function () { coverUpBtn.disabled = false; coverUpBtn.textContent = "Bild hochladen"; coverFile.value = ""; });
+        }, "image/jpeg", 0.9);
+      };
+      img.onerror = function () { URL.revokeObjectURL(objUrl); coverUpBtn.disabled = false; coverUpBtn.textContent = "Bild hochladen"; toast("Bild konnte nicht gelesen werden", "err"); };
+      img.src = objUrl;
+    }
+    coverUpBtn.addEventListener("click", function () { coverFile.click(); });
+    coverFile.addEventListener("change", function () { uploadCoverFile(coverFile.files[0]); });
+    coverThumb.addEventListener("dragover", function (e) { e.preventDefault(); coverThumb.classList.add("drop"); });
+    coverThumb.addEventListener("dragleave", function () { coverThumb.classList.remove("drop"); });
+    coverThumb.addEventListener("drop", function (e) { e.preventDefault(); coverThumb.classList.remove("drop"); uploadCoverFile(e.dataTransfer.files[0]); });
     function setThumb() { coverThumb.style.backgroundImage = /^https:\/\//.test(state.cover_url) ? "url(\"" + state.cover_url.replace(/["\\]/g, "") + "\")" : ""; }
     setThumb();
     var dateIn = bind(h("input", { type: "date" }), "release_date");
@@ -1285,16 +1396,22 @@
           h("section", { class: "panel" },
             h("h2", null, h("span", { class: "step", text: "1" }), "Link einfügen"),
             h("p", { class: "muted small", text: "Einfach einfügen – Titel, Cover, Artist und alle auffindbaren Dienste kommen automatisch." }),
-            h("div", { class: "scan-row" }, sourceIn, scanBtn, clipBtn), scanResult, scanNotes,
+            srcBox, srcHint, scanResult, scanNotes,
             h("details", { class: "more" }, h("summary", { text: "Nichts gefunden? Artist angeben" }), artistHint)),
           h("section", { class: "panel" },
             h("h2", null, h("span", { class: "step", text: "2" }), "Details"),
             field("Art des Links", typeSeg),
             h("div", { class: "grid2" }, field("Titel", titleIn), field("Artist", artistIn)),
-            h("div", { class: "cover-field" }, coverThumb, field("Cover-URL", coverIn, "Wird beim Scannen automatisch gesetzt.")),
+            h("div", { class: "cover-field" }, coverThumb, h("div", { class: "cover-edit" }, field("Cover-URL", coverIn, "Wird beim Scannen automatisch gesetzt – oder eigenes Bild hochladen (JPEG, PNG, WebP; wird quadratisch zugeschnitten)."), coverUpBtn, coverFile)),
             dateWrap,
             h("div", { class: "field" }, h("label", { text: "Link-Adresse" }),
-              h("div", { class: "slug-row" }, h("span", { class: "prefix", text: ME.baseUrl.replace(/^https?:\/\//, "") + "/" + ws.slug + "/" }), slugIn, slugState)),
+              h("div", { class: "slug-row" }, h("span", { class: "prefix", text: ME.baseUrl.replace(/^https?:\/\//, "") + "/" + ws.slug + "/" }), slugIn, slugState),
+              h("div", { class: "soon-grid" },
+                h("div", { class: "soon-field" }, h("label", null, "Kurz-URL ", h("em", { class: "soon-tag", text: "Bald" })),
+                  h("input", { disabled: true, placeholder: "z. B. rlsd.link/abc12", "aria-label": "Kurz-URL (noch nicht verfügbar)" })),
+                h("div", { class: "soon-field" }, h("label", null, "Eigene Domain ", h("em", { class: "soon-tag", text: "Bald" })),
+                  h("input", { disabled: true, placeholder: "z. B. links.deinlabel.de", "aria-label": "Eigene Domain (noch nicht verfügbar)" }))),
+              h("p", { class: "hint-text", text: "Kurz-URL und eigene Domain folgen. Die Link-Adresse oben bleibt dann gültig." })),
             h("details", { class: "more" }, h("summary", { text: "Codes (UPC / ISRC)" }), h("div", { class: "grid2" }, field("UPC", upcIn), field("ISRC", isrcIn)))),
           h("section", { class: "panel" },
             h("h2", null, h("span", { class: "step", text: "3" }), "Dienste & Buttons"),

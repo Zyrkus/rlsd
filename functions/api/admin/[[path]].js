@@ -1,5 +1,5 @@
 // Admin-API für Workspaces und Links. Alle Routen außer /login verlangen eine gültige Session.
-import { select, insertReturning, update, remove, insert } from "../../_lib/supabase.js";
+import { select, insertReturning, update, remove, insert, uploadCover } from "../../_lib/supabase.js";
 import { checkPassword, sessionCookie, clearCookie, readSession, sameOrigin } from "../../_lib/auth.js";
 import {
   ROLES, sendLoginCode, verifyLoginCode, loadAccess, roleIn, can, canAnywhere,
@@ -167,6 +167,22 @@ export async function onRequest(context) {
       }
       const result = await scan(input, { env, artistHint: clean(body.artist, 200), cache: scanCache(env) });
       return json({ ...result, input: input.kind, inputService: input.service || null });
+    }
+
+    // Cover manuell hochladen (Rohdaten, JPEG/PNG/WebP bis 3 MB; der Browser verkleinert vorher auf max. 1200 px)
+    if (parts[0] === "cover" && parts.length === 1 && method === "POST") {
+      if (!canAnywhere(access, "editor")) return fail(403, "Dafür fehlt dir die Berechtigung.");
+      const bytes = new Uint8Array(await request.arrayBuffer());
+      if (!bytes.length) return fail(400, "Keine Datei erhalten.");
+      if (bytes.length > 3_000_000) return fail(413, "Das Bild ist zu groß (max. 3 MB).");
+      const is = (...sig) => sig.every((b, i) => bytes[i] === b);
+      const type = is(0xff, 0xd8, 0xff) ? "image/jpeg" : is(0x89, 0x50, 0x4e, 0x47) ? "image/png"
+        : is(0x52, 0x49, 0x46, 0x46) && bytes[8] === 0x57 && bytes[9] === 0x45 ? "image/webp" : null;
+      if (!type) return fail(400, "Bitte ein JPEG-, PNG- oder WebP-Bild hochladen.");
+      const ext = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" }[type];
+      const name = `${crypto.randomUUID()}.${ext}`;
+      const publicUrl = await uploadCover(env, name, bytes, type);
+      return json({ url: publicUrl });
     }
 
     if (parts[0] === "detect" && method === "GET") {
