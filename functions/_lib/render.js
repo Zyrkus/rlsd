@@ -110,6 +110,10 @@ export function renderLanding({ link, country, brand, pixelId, query, channel = 
   const imprintHref = hosted ? `/${wsInfo.slug}/impressum` : extImprint ? wsInfo.imprint_url : "/impressum";
   const privacyHref = hosted ? `/${wsInfo.slug}/datenschutz` : extPrivacy ? wsInfo.privacy_url : "/datenschutz";
   const fromSpotify = /scdn\.co|spotifycdn\.com/.test(link.cover_original || "");
+  const spotifyUrl = (link.link_destinations || []).find((d) => d.service === "spotify" && /^https:\/\/open\.spotify\.com\//.test(d.url || ""))?.url;
+  const spotifyCredit = fromSpotify
+    ? ` · <span class="credit">Cover &amp; Infos: ${spotifyUrl ? `<a href="${esc(spotifyUrl)}" rel="noopener">Spotify</a>` : "Spotify"}</span>`
+    : "";
   const chip = isPrerelease ? "Pre-Release" : TYPE_CHIP[link.type] ?? "";
   const description = link.settings?.description || "";
   const choose = isPrerelease ? "Folge vorab auf" : link.type === "tour" ? "Weitere Links" : "Wähle deinen Dienst";
@@ -168,7 +172,7 @@ ${link.og_image || link.cover_original ? `<meta property="og:image" content="${e
   ${owner ? `<span class="owner">Eine Seite von ${esc(owner)}</span>` : ""}
   <span><a href="${esc(imprintHref)}"${extImprint ? ' rel="noopener"' : ""}>Impressum</a> · <a href="${esc(privacyHref)}"${extPrivacy ? ' rel="noopener"' : ""}>Datenschutz</a> ·
   <button type="button" class="linklike" id="consent-reopen">Cookies</button></span>
-  <span class="powered">Powered by <b>${esc(brand)}</b>${fromSpotify ? " · Cover &amp; Infos: Spotify" : ""}</span>
+  <span class="powered">Powered by <b>${esc(brand)}</b>${spotifyCredit}</span>
 </footer>
 <div id="consent" class="consent" role="dialog" aria-live="polite" hidden>
   <p><b>Kurz gefragt:</b> Dürfen wir messen, über welche Werbung du hierher gekommen bist (Meta Pixel)? Nur mit deiner Zustimmung. <a href="${esc(privacyHref)}">Details</a></p>

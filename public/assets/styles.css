@@ -89,6 +89,9 @@ h1{font-size:1.5rem;line-height:1.2;font-weight:800;letter-spacing:-.02em}
 
 footer{margin-top:22px;color:var(--muted);font-size:.8rem;display:flex;flex-direction:column;gap:6px;align-items:center}
 .powered b{color:var(--ink)}
+.powered .credit{font-size:.72rem;opacity:.75}
+.powered .credit a{text-decoration:none}
+.powered .credit a:hover{text-decoration:underline}
 footer a,.linklike{color:var(--muted);text-decoration:underline;background:none;border:0;font:inherit;cursor:pointer}
 
 .consent{position:fixed;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom));max-width:480px;margin:0 auto;background:#fff;
