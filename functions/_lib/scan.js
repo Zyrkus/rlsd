@@ -265,6 +265,18 @@ async function findYoutubeMusic(env, { artist, title, isRelease }) {
       if (hit) return found(hit);
       if (pl) ytInfo.note = `YouTube Music: Kanal gefunden, aber kein Album „${title}“ darin (${pl.items?.length ?? 0} Playlists)`;
     }
+    // Weg 1b: Album-Listen von Topic-Kanälen liefert die API oft nicht aus – dann ein Titel der Veröffentlichung als Ersatz.
+    // Topic-Videos nennen das Album in der Beschreibung ("Provided to YouTube by … Album-Titel …"), daran erkennen wir die Zugehörigkeit.
+    if (chId) {
+      const vs = await getJson(
+        `https://www.googleapis.com/youtube/v3/search?part=snippet&maxResults=15&type=video&videoCategoryId=10&channelId=${chId}&q=${encodeURIComponent(title)}&key=${key}`
+      );
+      const v = (vs?.items || []).find((x) => norm(x.snippet?.description || "").includes(wantTitle) && wantTitle.length > 3);
+      if (v?.id?.videoId) {
+        ytInfo.note = `YouTube Music: Album-Link nicht auslesbar, stattdessen ein Titel der Veröffentlichung eingetragen („${v.snippet.title}“) – bitte den Album-Link von Hand einfügen`;
+        return { url: `https://music.youtube.com/watch?v=${v.id.videoId}`, fuzzy: true, song: true };
+      }
+    }
     // Weg 2: klassische Playlist-Suche
     const r = await getJson(`${base}&type=playlist`);
     const albums = (r?.items || []).filter((x) => /^OLAK5uy_/.test(x.id?.playlistId || "") && artistOk(x.snippet?.channelTitle));
@@ -486,7 +498,8 @@ export async function scan(input, { env = {}, country = "de", artistHint = null,
     const yt = await findYoutubeMusic(env, { artist: out.artist, title: out.title, isRelease });
     if (yt) {
       used("YouTube Music");
-      add("youtube_music", yt.url, undefined, yt.fuzzy);
+      add("youtube_music", yt.url, yt.song ? "Song-Link statt Album" : undefined, yt.fuzzy);
+      if (yt.song && ytInfo.note) out.notes.push(ytInfo.note);
     } else if (lastError["www.googleapis.com"]) {
       out.notes.push(`YouTube Music: Suche nicht erreichbar (${lastError["www.googleapis.com"]})`);
     } else if (env?.YOUTUBE_API_KEY && ytInfo.note) {
