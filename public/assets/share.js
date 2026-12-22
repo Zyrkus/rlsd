@@ -3,8 +3,8 @@
 (function () {
   "use strict";
   var FORMATS = [
-    // Story: oben und unten liegen Name und Antwortfeld der App, unter dem Titel bleibt Platz für den Link-Sticker
-    { key: "story", label: "Story 9:16", w: 1080, h: 1920, logo: 1680, top: 260, url: 1600, sticker: 240, max: 820 },
+    // Story: Metas Schutzzonen (oben 14 %, unten 20 %, seitlich 6 %), unter dem Titel bleibt Platz für den Link-Sticker
+    { key: "story", label: "Story 9:16", w: 1080, h: 1920, logo: 1502, top: 270, url: 1440, sticker: 200, max: 820 },
     { key: "square", label: "Quadrat 1:1", w: 1080, h: 1080, logo: 1028, top: 56, url: 965, sticker: 0, max: 700 },
   ];
   var BACKGROUNDS = [["color", "Coverfarbe"], ["dark", "Dunkel"], ["light", "Hell"], ["cover", "Cover"], ["image", "Eigenes Foto"]];
@@ -123,17 +123,19 @@
       // Direkt ans Handy-Menü (Instagram, WhatsApp …); der Link liegt dann schon in der Zwischenablage
       var send = canShare ? h("button", { type: "button", class: "btn small primary", text: "Teilen", disabled: true, onclick: function () {
         var file = files[f.key]; if (!file) return;
-        // Story: nur der Link in die Zwischenablage (für den Sticker), Quadrat: Bild mit Kurztext
-        var data = { files: [file] };
-        if (f.sticker) ui.copy(url);
-        else { data.text = message.value; ui.copy(message.value, "Text kopiert"); }
-        navigator.share(data).catch(function (err) { if (err.name !== "AbortError") ui.toast("Teilen ging nicht, bitte herunterladen", "err"); });
+        // Kurztext immer mitgeben. Manche Apps lassen ihn neben einem Bild weg, dann hilft die Zwischenablage
+        // (Story: nur der Link, für den Sticker).
+        if (f.sticker) ui.copy(url, "Link kopiert (für den Sticker)");
+        else ui.copy(message.value, "Text kopiert, falls er fehlt: einfügen");
+        navigator.share({ files: [file], text: message.value }).catch(function (err) { if (err.name !== "AbortError") ui.toast("Teilen ging nicht, bitte herunterladen", "err"); });
       } }) : null;
       var el = h("figure", { class: "sharecard-item " + f.key },
-        h("div", { class: "sharecard-frame" }, canvas, f.sticker ? h("span", { class: "sharecard-sticker", text: "Platz für den Link-Sticker" }) : null),
+        h("div", { class: "sharecard-frame" }, f.sticker ? window.rlsdDraw.zoneBox(h, "fill", 20, canvas) : canvas, f.sticker ? h("span", { class: "sharecard-sticker", text: "Platz für den Link-Sticker" }) : null),
         h("figcaption", null, h("span", { class: "muted small", text: f.label }), h("div", { class: "sharecard-buttons" }, send, save)));
       return { fmt: f, canvas: canvas, buttons: [save, send], el: el };
     });
+
+    var grid = h("div", { class: "sharecard-grid" }, views.map(function (v) { return v.el; }));
 
     // PNGs sofort erzeugen: Teilen muss direkt im Klick passieren
     function draw() {
@@ -197,7 +199,7 @@
       link.status === "published" ? null : h("p", { class: "sharecard-warn", text: "Dieser Link ist noch nicht live. Erst veröffentlichen, dann teilen." }),
       h("div", { class: "share" }, h("code", { text: short }), h("button", { type: "button", class: "btn small", text: "Link kopieren", onclick: function () { ui.copy(url); } })),
       h("div", { class: "sharecard-options" }, h("label", { class: "field" }, h("span", { text: "Zeile über dem Titel" }), badge), looks),
-      h("div", { class: "sharecard-grid" }, views.map(function (v) { return v.el; })),
+      grid, window.rlsdDraw.zoneToggle(h, grid),
       h("div", { class: "field sharecard-text" }, h("span", { class: "sharecard-label", text: "Text zum Mitschicken" }), message,
         h("div", { class: "sharecard-buttons" },
           h("button", { type: "button", class: "btn small", text: "Text kopieren", onclick: function () { ui.copy(message.value, "Text kopiert"); } }),

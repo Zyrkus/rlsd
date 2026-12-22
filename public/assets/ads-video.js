@@ -2,7 +2,8 @@
 // Alles entsteht im Browser (Canvas + MediaRecorder), der Song wird nirgends hochgeladen – nur das fertige Video, wenn man es bewirbt.
 (function () {
   "use strict";
-  var W = 1080, H = 1920, TOP = 250, BOTTOM = 340, BARS = 28;
+  // TOP/BOTTOM: Metas Schutzzonen für Reels (oben 14 %, unten 35 %)
+  var W = 1080, H = 1920, TOP = 270, BOTTOM = 672, BARS = 28;
   var TYPES = ["video/mp4;codecs=avc1.640028,mp4a.40.2", "video/mp4", "video/webm;codecs=vp9,opus", "video/webm"];
 
   var SILENT_TYPES = ["video/mp4;codecs=avc1.640028", "video/mp4", "video/webm;codecs=vp9", "video/webm"];
@@ -19,9 +20,9 @@
     bx.fillStyle = p.bg; bx.fillRect(0, 0, W, H);
     if (o.bg === "blur") D.blurred(bx, art, W, H);
     var tb = D.textBlock(text.getContext("2d"), o, p, W - 140);
-    var size = Math.min(W - 260, H - TOP - BOTTOM - tb.height - 250);
-    var top = TOP + Math.max(20, (H - TOP - BOTTOM - size - 150 - tb.height) / 2);
-    tb.draw(W / 2, top + size + 150);
+    var size = Math.min(W - 260, H - TOP - BOTTOM - tb.height - 150);
+    var top = TOP + 20 + Math.max(0, (H - TOP - BOTTOM - 20 - size - 130 - tb.height) / 2);
+    tb.draw(W / 2, top + size + 130);
     return { bg: bg, text: text, art: art, p: p, size: size, top: top };
   }
 
@@ -32,7 +33,7 @@
     // Langsames Heranzoomen plus leichter Puls im Takt
     var k = 1 + 0.04 * (t / total) + 0.035 * bass, size = s.size * k;
     D.place(x, s.art, (W - size) / 2, s.top + (s.size - size) / 2, size, size);
-    var y = s.top + s.size + 118, step = s.size / BARS;
+    var y = s.top + s.size + 108, step = s.size / BARS;
     x.fillStyle = s.p.btn;
     // Ohne Ton keine Pegelbalken: sie würden nicht zum später gewählten Song passen
     for (var i = 0; !s.silent && i < BARS; i++) {

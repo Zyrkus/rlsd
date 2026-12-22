@@ -5,8 +5,8 @@
   var FORMATS = [
     { key: "feed", label: "Feed 4:5", w: 1080, h: 1350, top: 0, bottom: 0 },
     { key: "square", label: "Quadrat 1:1", w: 1080, h: 1080, top: 0, bottom: 0 },
-    // Story/Reel: oben und unten frei lassen, dort liegen Name und Knöpfe der App
-    { key: "story", label: "Story 9:16", w: 1080, h: 1920, top: 250, bottom: 340 },
+    // Story/Reel: Metas Schutzzonen (oben 14 %, unten 35 %, seitlich 6 %), dort liegen Name, Text und Knöpfe der App
+    { key: "story", label: "Story 9:16", w: 1080, h: 1920, top: 270, bottom: 672 },
   ];
   var LAYOUTS = [["center", "Cover mittig"], ["full", "Bild groß"], ["poster", "Poster"]];
   var BACKGROUNDS = [["color", "Coverfarbe"], ["blur", "Unscharf"], ["dark", "Dunkel"], ["light", "Hell"]];
@@ -117,13 +117,16 @@
     // Fertige Anzeige (z. B. aus Canva): ganz zeigen, Ränder mit dem unscharfen Bild füllen
     if (o.finished && o.photo) { blurred(x, o.photo, W, H); place(x, o.photo, 0, 0, W, H, true); return; }
     var art = o.photo || cover, pad = 56, p = palette(o.bg, art, o.accent);
+    // Rand oben und unten nur ohne Schutzzone, sonst ist der Abstand schon drin
+    var edges = fmt.top ? 0 : 2 * pad;
     x.fillStyle = p.bg; x.fillRect(0, 0, W, H);
     if (o.layout === "full") {
       var t = textBlock(x, o, p, W - 140);
-      var panel = Math.min(H * 0.62, t.height + 2 * pad + fmt.bottom);
+      // Mit Schutzzone endet der Text genau an ihrer Kante, auch wenn er hoch ist
+      var panel = fmt.bottom ? t.height + pad + fmt.bottom : Math.min(H * 0.62, t.height + 2 * pad);
       var ah = H - panel;
-      if (W / ah > 1.6) {
-        // Breite Fläche (Quadrat): Cover ganz zeigen statt stark anzuschneiden
+      if (W / ah > (fmt.top ? 1.1 : 1.6)) {
+        // Breite Fläche (Quadrat, Story mit Schutzzone): Cover ganz zeigen statt anzuschneiden
         x.save(); x.beginPath(); x.rect(0, 0, W, ah); x.clip(); blurred(x, art, W, H); x.restore();
         place(x, art, 0, 0, W, ah, true);
       } else place(x, art, 0, 0, W, ah);
@@ -136,16 +139,16 @@
       // Linksbündig: Cover oben breit, Text darunter
       var tl = textBlock(x, o, p, W - 180, true);
       var room = H - fmt.top - fmt.bottom;
-      var sz = Math.min(W - 180, room - tl.height - 3 * pad);
-      var top = fmt.top + Math.max(pad, (room - sz - pad - tl.height) / 2);
+      var sz = Math.min(W - 180, room - tl.height - (edges ? edges + pad : pad));
+      var top = fmt.top + Math.max(edges ? pad : 0, (room - sz - pad - tl.height) / 2);
       place(x, art, 90, top, sz, sz);
       tl.draw(90, top + sz + pad);
       return;
     }
     var tc = textBlock(x, o, p, W - 140);
     var avail = H - fmt.top - fmt.bottom;
-    var size = Math.min(W - 2 * 90, avail - tc.height - 3 * pad);
-    var y = fmt.top + Math.max(pad, (avail - size - pad - tc.height) / 2);
+    var size = Math.min(W - 2 * 90, avail - tc.height - (edges ? edges + pad : pad));
+    var y = fmt.top + Math.max(edges ? pad : 0, (avail - size - pad - tc.height) / 2);
     place(x, art, (W - size) / 2, y, size, size);
     tc.draw(W / 2, y + size + pad);
   }
@@ -157,7 +160,16 @@
     { name: "Neue Single", layout: "poster", bg: "light", font: "serif", accent: "#14161C", badge: "Neue Single", cta: "Reinhören" },
     { name: "Nachts", layout: "center", bg: "dark", font: "sans", accent: "#FACC15", badge: "Jetzt überall hören", cta: "Jetzt anhören" },
   ];
-  var DRAW = { palette: palette, place: place, blurred: blurred, textBlock: textBlock };
+  // Schutzzone nur in der Vorschau, nie im Bild: rot ist, was die App verdecken kann
+  function zoneBox(h, cls, bottom, children) {
+    return h("div", { class: "zonebox " + cls }, children, h("span", { class: "zone", style: "bottom:" + bottom + "%", "aria-hidden": "true" }));
+  }
+  function zoneToggle(h, target) {
+    var box = h("input", { type: "checkbox" });
+    box.addEventListener("change", function () { target.classList.toggle("zones-on", box.checked); });
+    return h("label", { class: "check" }, box, h("span", { text: "Schutzzone zeigen" }));
+  }
+  var DRAW = { palette: palette, place: place, blurred: blurred, textBlock: textBlock, zoneBox: zoneBox, zoneToggle: zoneToggle };
   // auch für die Teilen-Karte (share.js)
   window.rlsdDraw = DRAW;
 
@@ -382,9 +394,11 @@
       var head = h("div", { class: "ad-head" }, field("Release", linkSel), h("div", { class: "field" }, h("span", { class: "ad-label", text: "Vorlage" }), templates));
       var previews = h("div", { class: "ad-previews" }, FORMATS.map(function (f) {
         canvases[f.key] = h("canvas", { "aria-label": "Vorschau " + f.label });
-        return h("figure", null, canvases[f.key], h("button", { type: "button", class: "btn small", title: f.label + " herunterladen", text: "↓ " + f.label, onclick: function () { download(f); } }));
+        return h("figure", null, f.bottom ? zoneBox(h, "fill", 35, canvases[f.key]) : canvases[f.key], h("button", { type: "button", class: "btn small", title: f.label + " herunterladen", text: "↓ " + f.label, onclick: function () { download(f); } }));
       }));
-      var output = h("div", { class: "ad-output" }, previews, h("div", { class: "ad-actions" },
+      var output = h("div", { class: "ad-output" }, previews);
+      output.appendChild(zoneToggle(h, output));
+      output.appendChild(h("div", { class: "ad-actions" },
         h("button", { type: "button", class: "btn primary", text: "Alle 3 herunterladen", onclick: function () { if (!img) return download(FORMATS[0]); FORMATS.forEach(download); } }),
         nextButton("Weiter zur Kampagne →", "campaign")));
       var icons = h("input", { type: "checkbox" }); icons.checked = design.icons;
@@ -490,7 +504,7 @@
         }).catch(function () { name.textContent = "Diese Datei kann nicht gelesen werden. Nimm MP3, WAV oder M4A."; });
       });
       s.appendChild(h("div", { class: "ad-videobox" },
-        h("div", { class: "ad-vprev" }, videoCanvas, player),
+        h("div", { class: "ad-vprev" }, zoneBox(h, "fit", 35, [videoCanvas, player]), zoneToggle(h, s)),
         h("div", null,
           soundBox, silentHint, songBox,
           h("div", { class: "ad-pair" }, startField, field("Länge", length)),
