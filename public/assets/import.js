@@ -192,7 +192,7 @@
   function linksView(ctx) {
     var h = ctx.h, api = ctx.api, ws = ctx.ws, slugify = ctx.slugify;
     var data = null, map = null;
-    var ta = h("textarea", { rows: 8, placeholder: "Ein Link pro Zeile: alte Link-Adresse, Spotify, Apple Music, Deezer, TIDAL … oder UPC / ISRC\nhttps://open.spotify.com/album/…\nsommer | 882557257768" });
+    var ta = h("textarea", { rows: 8, placeholder: "Deine alten Link-Adressen, eine pro Zeile\nGeht auch: Spotify, Apple Music, Deezer … oder UPC / ISRC" });
     var mapBox = h("div", {});
     var artist = h("input", { placeholder: "Artist (optional, falls der Scan keinen findet)" });
     var live = h("input", { type: "checkbox" });
@@ -262,7 +262,7 @@
     });
 
     return h("div", {},
-      h("p", { class: "muted small", text: "Für jede Zeile wird gescannt und ein Link angelegt (Tag „import“). Bei einer alten Link-Adresse bleiben ihre Dienste und der Name am Ende der Adresse erhalten, der Scan ergänzt den Rest." }),
+      h("p", { class: "muted small", text: "Kopiere deine bisherigen Link-Adressen hier rein, eine pro Zeile. RLSD liest die Dienste aus, sucht fehlende selbst und behält den Namen am Ende der Adresse. Alles wird erst als Entwurf angelegt." }),
       ta, picker, mapBox, artist,
       h("label", { class: "check" }, live, h("span", { text: "Sofort veröffentlichen (sonst als Entwurf)" })),
       log,

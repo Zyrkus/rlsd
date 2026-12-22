@@ -309,7 +309,7 @@
           item("chart", "Dashboard", { href: base + "/stats", on: ctx.section === "stats" }),
           item("links", "Alle Links", { href: base, on: ctx.section === "links", badge: active ? count(active) : null }),
           isEd ? item("plus", "Neuer Link", { href: base + "/new", on: ctx.section === "new" }) : null,
-          isEd ? item("import", "Import", { href: base + "/import", on: ctx.section === "import" }) : null,
+          isEd ? item("import", "Dienst wechseln", { href: base + "/import", on: ctx.section === "import" }) : null,
           (isEd || isAd) ? h("p", { class: "nav-label", text: "Workspace" }) : null,
           isAd ? item("channels", "Kanäle", { sub: true, href: base + "/channels", on: ctx.section === "channels" }) : null,
           ME.user.operator ? item("ads", "Werbung", { sub: true, href: base + "/ads", on: ctx.section === "ads" }) : null,
@@ -729,7 +729,8 @@
             h("div", { class: "empty-art" }),
             h("h3", { text: ws.links.length ? "Keine Links in dieser Ansicht" : "Noch keine Links" }),
             h("p", { class: "muted", text: ws.links.length ? "Filter oder Suche zurücksetzen, um alle Links zu sehen." : "Füge einen Spotify-Link oder eine UPC ein – den Rest erledigt der Scanner." }),
-            isEditor && !ws.links.length ? h("a", { class: "btn primary", href: "#/w/" + ws.slug + "/new", text: "+ Ersten Link anlegen" }) : null));
+            isEditor && !ws.links.length ? h("a", { class: "btn primary", href: "#/w/" + ws.slug + "/new", text: "+ Ersten Link anlegen" }) : null,
+            isEditor && !ws.links.length ? h("p", null, h("a", { href: "#/w/" + ws.slug + "/import", text: "Von einem anderen Dienst wechseln →" })) : null));
           return;
         }
         var lastGroup = null;
@@ -1208,7 +1209,7 @@
   }
 
   function openImport(ws) {
-    modalBox("Import – " + ws.name, RLSDImport.view({ h: h, api: api, toast: toast, ws: ws, slugify: slugify, SVC: SVC, done: function () { workspacesCache = null; } }));
+    modalBox("Dienst wechseln – " + ws.name, RLSDImport.view({ h: h, api: api, toast: toast, ws: ws, slugify: slugify, SVC: SVC, done: function () { workspacesCache = null; } }));
   }
 
   function tile(label, value) { return h("div", { class: "tile" }, h("span", { text: label }), h("b", { text: value })); }
