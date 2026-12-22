@@ -972,7 +972,7 @@
           h("li", null, "Beides unten einfügen und auf „Speichern & prüfen“ klicken. RLSD prüft sofort und schickt ein Testereignis.")),
         field("1. Pixel-ID", mId), field("2. Zugriffstoken", mTok, "Wird verschlüsselt gespeichert und nie wieder angezeigt. Ohne Token läuft nur der Browser-Pixel, mit Token kommen die Ereignisse zusätzlich vom Server."),
         h("details", { class: "track-adv" }, h("summary", { text: "Erweitert" }),
-          field("Klick-Ereignis", ev), field("Test-Code (optional)", mTest, "Mit Test-Code erscheinen Ereignisse nur unter „Test-Ereignisse“ in Meta und zählen nicht für Kampagnen. Danach wieder leeren."))));
+          field("Klick-Ereignis", ev), field("Test-Code (optional)", mTest, "Mit Test-Code erscheinen Ereignisse nur unter „Test-Ereignisse“ in Meta und zählen nicht für Kampagnen. Gilt automatisch nur 2 Stunden, danach laufen echte Ereignisse wieder normal."))));
       body.appendChild(h("section", { class: "panel" }, h("h2", { text: "TikTok (optional)" }),
         field("Pixel-Code", tId), field("Events-API-Token", tTok, "TikTok Events Manager → Web-Ereignisse → Einstellungen → Events API."),
         t.id ? h("div", { class: "modal-actions" }, h("button", { class: "btn", type: "button", text: "Testereignis senden", onclick: function () { runTest("tiktok"); } })) : null));

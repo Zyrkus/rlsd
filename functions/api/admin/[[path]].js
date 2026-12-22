@@ -594,7 +594,7 @@ async function trackingStatus(env, ws) {
   for (const p of PROVIDERS) {
     const r = rows.find((x) => x.provider === p);
     cfg[p] = r
-      ? { id: r.external_id, has_token: !!r.secret_enc, test_code: r.test_code || "", enabled: r.enabled, click_event: r.settings?.click_event || "lead", updated_at: r.updated_at }
+      ? { id: r.external_id, has_token: !!r.secret_enc, test_code: r.test_code && r.settings?.test_until && new Date(r.settings.test_until) > new Date() ? r.test_code : "", enabled: r.enabled, click_event: r.settings?.click_event || "lead", updated_at: r.updated_at }
       : null;
   }
   const globalMeta = !cfg.meta && !!env.META_PIXEL_ID;
@@ -692,7 +692,7 @@ async function saveTracking(env, ws, body, request) {
       continue;
     }
     const id = String(b.id || "").trim();
-    const [old] = await select(env, "integrations", `select=id,secret_enc,external_id&workspace_id=eq.${ws.id}&provider=eq.${p}&link_id=is.null&country=eq.`);
+    const [old] = await select(env, "integrations", `select=id,secret_enc,external_id,test_code,settings&workspace_id=eq.${ws.id}&provider=eq.${p}&link_id=is.null&country=eq.`);
     if (p === "meta" && !META_ID.test(id)) return fail(400, "Meta Pixel-ID: nur Ziffern, z. B. 123456789012345.", "meta_id");
     if (p === "tiktok" && !TT_ID.test(id)) return fail(400, "TikTok Pixel-Code: Buchstaben und Ziffern, z. B. C1AB2CD3EF4GH5IJ6KL7.", "tiktok_id");
     const token = typeof b.token === "string" ? b.token.trim() : "";
@@ -703,7 +703,10 @@ async function saveTracking(env, ws, body, request) {
     if (old && old.external_id !== id && !token) secret = null; // anderes Pixel → altes Token gilt nicht mehr
     const testCode = clean(b.test_code, 40) || null;
     const clickEvent = CLICK_EVENTS.includes(b.click_event) ? b.click_event : "lead";
-    const row = { workspace_id: ws.id, provider: p, external_id: id, secret_enc: secret, test_code: testCode, settings: { click_event: clickEvent }, enabled: b.enabled !== false, updated_at: now };
+    // Test-Codes gelten nur 2 Stunden, danach laufen echte Ereignisse wieder normal (niemand muss ans Löschen denken)
+    const keep = old && old.test_code === testCode && old.settings?.test_until && new Date(old.settings.test_until) > new Date();
+    const testUntil = testCode ? (keep ? old.settings.test_until : new Date(Date.now() + 2 * 3600 * 1000).toISOString()) : null;
+    const row = { workspace_id: ws.id, provider: p, external_id: id, secret_enc: secret, test_code: testCode, settings: { click_event: clickEvent, ...(testUntil ? { test_until: testUntil } : {}) }, enabled: b.enabled !== false, updated_at: now };
     if (old) await update(env, "integrations", `id=eq.${old.id}`, row);
     else await insert(env, "integrations", [{ ...row, country: "" }]);
   }

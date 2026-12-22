@@ -203,7 +203,7 @@ export async function loadTracking(env, workspaceId, { fresh = false } = {}) {
     cfg[r.provider] = {
       id: r.external_id,
       token: await decryptSecret(env, r.secret_enc),
-      testCode: r.test_code || null,
+      testCode: r.test_code && r.settings?.test_until && new Date(r.settings.test_until) > new Date() ? r.test_code : null,
       clickEvent: CLICK_EVENTS.includes(r.settings?.click_event) ? r.settings.click_event : "lead",
     };
   }
