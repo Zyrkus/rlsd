@@ -161,7 +161,7 @@
     var card = h("div", { class: "login-card" },
       h("div", { class: "logo-mark big" }),
       h("h1", { text: app.dataset.brand }),
-      h("p", { class: "muted", text: mode === "code" ? "Wir haben dir einen Code gemailt" : "Bitte anmelden" }));
+      h("p", { class: "muted", text: mode === "code" ? "Wir haben dir einen Code gemailt" : /^#\/s\//.test(location.hash) ? "Zum Teilen einmal anmelden" : "Bitte anmelden" }));
     function busy(btn, on, label) { btn.disabled = on; btn.textContent = on ? "Prüfe …" : label; }
 
     if (mode === "password") {
@@ -2670,12 +2670,18 @@
   }
 
   // ---------- Router ----------
-  // Ziel des QR-Codes im Teilen-Fenster: Workspace zeigen und dort das Fenster zu diesem Link öffnen
+  // Ziel des QR-Codes im Teilen-Fenster: nur die Teilen-Ansicht zu diesem Link, ohne die übrige Verwaltung
   function viewShare(id) {
     return api("links/" + encodeURIComponent(id)).then(function (link) {
       var slug = link.workspaces.slug;
-      history.replaceState(null, "", location.pathname + location.search + "#/w/" + encodeURIComponent(slug));
-      return viewWorkspace(slug).then(function () { openShare(link, linkUrl(slug, link.slug, link.short_code)); });
+      var page = function (title, body) {
+        app.innerHTML = "";
+        app.appendChild(h("main", { class: "share-page" },
+          h("header", null, h("b", { text: app.dataset.brand }), h("a", { href: "#/w/" + encodeURIComponent(slug), text: "Zum Admin" })),
+          h("h1", { text: "Teilen: " + (link.title || link.slug) }), body));
+        return { close: function () {} };
+      };
+      window.rlsdShare.open(link, linkUrl(slug, link.slug, link.short_code), { h: h, modal: page, toast: toast, copy: copy, slugify: slugify });
     });
   }
 
