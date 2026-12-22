@@ -102,7 +102,7 @@ footer a,.linklike{color:var(--muted);text-decoration:underline;background:none;
 .consent-actions{display:flex;gap:10px;margin-top:12px}
 .consent-actions button{flex:1;padding:12px;border-radius:12px;border:1px solid var(--line);font:inherit;font-weight:700;cursor:pointer;
   background:#f1f3f8;color:var(--ink)}
-#consent-accept{background:var(--accent);border-color:var(--accent);color:#fff}
+/* Zustimmen und Ablehnen gleichwertig darstellen (kein Nudging) */
 
 @media (min-width:700px){body{padding-top:56px}.card{padding:24px 24px 26px}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
