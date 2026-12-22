@@ -11,6 +11,7 @@
   var LAYOUTS = [["center", "Cover mittig"], ["full", "Bild groß"], ["poster", "Poster"]];
   var BACKGROUNDS = [["color", "Coverfarbe"], ["blur", "Unscharf"], ["dark", "Dunkel"], ["light", "Hell"]];
   var FONTS = [["sans", "Modern"], ["serif", "Klassisch"]];
+  var SIZES = [[0.85, "Klein"], [1, "Normal"], [1.2, "Groß"]];
   var FAMILY = { sans: "system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif", serif: "Georgia, 'Times New Roman', serif" };
   var SWATCHES = ["#FFFFFF", "#14161C", "#5B5BF7", "#FF4D8D", "#F97316", "#10B981", "#0EA5E9", "#FACC15"];
   var NAMES = { DE: "Deutschland", AT: "Österreich", CH: "Schweiz", NL: "Niederlande", BE: "Belgien", LU: "Luxemburg", FR: "Frankreich", IT: "Italien", ES: "Spanien", PT: "Portugal", PL: "Polen", CZ: "Tschechien", DK: "Dänemark", SE: "Schweden", NO: "Norwegen", FI: "Finnland", IE: "Irland", GB: "Großbritannien", US: "USA" };
@@ -80,6 +81,12 @@
 
   // Textblock (Zeile oben, Titel, Artist, Knopf, Dienst-Logos) vorbereiten: Höhe messen, später zeichnen
   function textBlock(x, o, p, max, left) {
+    // Textgröße: alles gemeinsam vergrößern oder verkleinern, der Umbruch rechnet die neue Breite mit
+    var f = o.textScale || 1;
+    if (f !== 1) {
+      var t = textBlock(x, Object.assign({}, o, { textScale: 1 }), p, max / f, left);
+      return { height: t.height * f, draw: function (ax, y) { x.save(); x.scale(f, f); t.draw(ax / f, y / f); x.restore(); } };
+    }
     var family = FAMILY[o.font] || FAMILY.sans, lines = [];
     var add = function (t, weight, color, gap) { lines.push({ text: t.text, size: t.size, weight: weight, color: color, gap: gap || 0 }); };
     if (o.badge) add(fit(x, o.badge, 600, 38, 28, max, family), 600, p.sub, 12);
@@ -182,7 +189,7 @@
     var path = "workspaces/" + encodeURIComponent(ws.slug) + "/ads";
     var data = null, link = null, img = null, tab = "creative";
     // Design-Wahl je Workspace in diesem Browser merken
-    var PREF = "rlsd.ads." + ws.slug, design = { layout: "center", bg: "color", accent: "", font: "sans", icons: false, video: "cover", bars: false, vbg: "cover", vblur: 2, vdim: 1, vfade: 0 };
+    var PREF = "rlsd.ads." + ws.slug, design = { layout: "center", bg: "color", accent: "", font: "sans", icons: false, video: "cover", bars: false, vbg: "cover", vblur: 2, vdim: 1, vfade: 0, tsize: 1, vsize: 1 };
     try { var saved = JSON.parse(localStorage.getItem(PREF) || "{}"); Object.keys(design).forEach(function (k) { if (typeof saved[k] === typeof design[k]) design[k] = saved[k]; }); } catch (e) { /* egal */ }
     var photo = null, finished = false, credit = null, videoPhoto = null;
     var syncs = [], templateCanvases = [], styleCanvases = [];
@@ -230,11 +237,11 @@
     function videoBg() { return { bg: design.vbg, blur: design.vblur, dim: design.vdim, fade: design.vfade, photo: videoPhoto }; }
     function draw() {
       if (!img || !link) return;
-      var o = { layout: design.layout, bg: design.bg, accent: design.accent, font: design.font, icons: design.icons ? iconsOf(link) : [], photo: photo, finished: finished,
+      var o = { layout: design.layout, bg: design.bg, accent: design.accent, font: design.font, textScale: design.tsize, icons: design.icons ? iconsOf(link) : [], photo: photo, finished: finished,
         badge: badge.value.trim(), title: title.value.trim(), artist: artist.value.trim(), cta: cta.value.trim() };
       FORMATS.forEach(function (f) { render(canvases[f.key], f, img, o); });
       copyPreview();
-      o.video = design.video; o.bars = design.bars; o.services = servicesOf(link); o.videoBg = videoBg();
+      o.video = design.video; o.textScale = design.vsize; o.bars = design.bars; o.services = servicesOf(link); o.videoBg = videoBg();
       if (videoCanvas && !playing && window.rlsdVideo) window.rlsdVideo.still(DRAW, videoCanvas, img, o, silent);
       drawStyles(o);
     }
@@ -249,7 +256,7 @@
       });
     }
     function options() {
-      return { video: design.video, bars: design.bars, services: servicesOf(link), videoBg: videoBg(), layout: "center", bg: design.bg, accent: design.accent, font: design.font, icons: design.icons ? iconsOf(link) : [], photo: photo,
+      return { video: design.video, bars: design.bars, services: servicesOf(link), videoBg: videoBg(), textScale: design.vsize, layout: "center", bg: design.bg, accent: design.accent, font: design.font, icons: design.icons ? iconsOf(link) : [], photo: photo,
         badge: badge.value.trim(), title: title.value.trim(), artist: artist.value.trim(), cta: cta.value.trim() };
     }
     function stopPlaying() { if (playing) playing.stop(); playing = null; }
@@ -427,7 +434,7 @@
       var edit = h("div", { class: "ad-edit" },
         h("div", { class: "ad-grid" }, field("Titel", title), field("Artist", artist), field("Zeile oben", badge), field("Knopftext", cta)),
         h("div", { class: "ad-block" }, h("h3", { text: "Design" }),
-          h("div", { class: "ad-design" }, choice("Layout", "layout", LAYOUTS), choice("Hintergrund", "bg", BACKGROUNDS), choice("Schrift", "font", FONTS), accentField()),
+          h("div", { class: "ad-design" }, choice("Layout", "layout", LAYOUTS), choice("Hintergrund", "bg", BACKGROUNDS), choice("Schrift", "font", FONTS), choice("Textgröße", "tsize", SIZES), accentField()),
           h("label", { class: "check" }, icons, h("span", { text: "Logos der Dienste zeigen" }))),
         imageSection());
       s.appendChild(head);
@@ -533,7 +540,7 @@
       s.appendChild(h("div", { class: "ad-videobox" },
         h("div", { class: "ad-vprev" }, zoneBox(h, "fit", 35, [videoCanvas, player]), zoneToggle(h, s)),
         h("div", null,
-          stylePicker(mode), back, soundBox, silentHint, songBox,
+          stylePicker(mode), back, choice("Textgröße", "vsize", SIZES), soundBox, silentHint, songBox,
           h("div", { class: "ad-pair" }, startField, field("Länge", length)),
           barsBox, rightsBox,
           h("div", { class: "ad-actions" }, record, listen, stop, save, share), status)));
