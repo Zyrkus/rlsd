@@ -7,7 +7,9 @@
     { key: "story", label: "Story 9:16", w: 1080, h: 1920, top: 260, url: 1640, sticker: 250, max: 820 },
     { key: "square", label: "Quadrat 1:1", w: 1080, h: 1080, top: 56, url: 1010, sticker: 0, max: 700 },
   ];
-  var BACKGROUNDS = [["color", "Coverfarbe"], ["blur", "Unscharf"], ["dark", "Dunkel"], ["light", "Hell"]];
+  var BACKGROUNDS = [["color", "Coverfarbe"], ["dark", "Dunkel"], ["light", "Hell"], ["cover", "Cover"], ["image", "Eigenes Foto"]];
+  // Bei Foto-Hintergründen dieselben Regler wie im Link-Editor
+  var EFFECTS = [["blur", "Unschärfe", ["Keine", "Leicht", "Stark"]], ["dim", "Abdunkeln", ["Keine", "Leicht", "Stark"]], ["fade", "Fade", ["Aus", "Nach unten"]]];
   var SANS = "system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif";
 
   function badgeFor(link) {
@@ -18,16 +20,48 @@
     return { release: "Jetzt draußen", prerelease: "Bald", playlist: "Playlist", bio: "Alle Links", podcast: "Podcast", tour: "Live" }[link.type] || "";
   }
 
-  // o: { bg, badge, title, artist, url }
+  // Startwerte: so wie der Hintergrund der Linkseite eingestellt ist
+  function startLook(link) {
+    var t = link.theme || {}, level = function (v, d) { return v === 0 || v === 1 || v === 2 ? v : d; };
+    var own = !!link.share_bg && (t.bg_src === "image" || (!t.bg_src && !!t.bg_image));
+    var src = own ? "image" : t.bg_src === "cover" && link.share_cover ? "cover" : "color";
+    return { bg: src, blur: level(t.bg_blur, src === "image" ? 0 : 2), dim: level(t.bg_dim, 1), fade: t.bg_fade ? 1 : 0 };
+  }
+
+  // Foto formatfüllend, weichgezeichnet durch Verkleinern (ctx.filter gibt es in Safari nicht), abgedunkelt, mit Fade
+  function photoBackground(x, D, img, W, H, look) {
+    x.imageSmoothingQuality = "high";
+    if (look.blur) {
+      var f = look.blur === 2 ? 36 : 9;
+      var small = document.createElement("canvas"); small.width = Math.round(W / f); small.height = Math.round(H / f);
+      D.place(small.getContext("2d"), img, 0, 0, small.width, small.height);
+      var mid = document.createElement("canvas"); mid.width = small.width * 3; mid.height = small.height * 3;
+      var mx = mid.getContext("2d"); mx.imageSmoothingQuality = "high"; mx.drawImage(small, 0, 0, mid.width, mid.height);
+      x.drawImage(mid, -20, -20, W + 40, H + 40);
+    } else D.place(x, img, 0, 0, W, H);
+    x.fillStyle = "rgba(10,12,18," + [0, 0.4, 0.65][look.dim] + ")"; x.fillRect(0, 0, W, H);
+    if (look.fade) {
+      var g = x.createLinearGradient(0, H * 0.35, 0, H);
+      g.addColorStop(0, "rgba(10,12,18,0)"); g.addColorStop(1, "rgba(10,12,18,.92)");
+      x.fillStyle = g; x.fillRect(0, H * 0.35, W, H * 0.65);
+    }
+  }
+
+  // o: { bg, blur, dim, fade, photo, badge, title, artist, url }
   function render(canvas, fmt, cover, o) {
     var D = window.rlsdDraw, W = fmt.w, H = fmt.h;
     canvas.width = W; canvas.height = H;
     var x = canvas.getContext("2d");
-    // Ohne Cover gibt es weder Coverfarbe noch unscharfen Hintergrund
-    var bg = !cover && o.bg !== "light" ? "dark" : o.bg;
+    var back = o.bg === "image" ? o.photo : o.bg === "cover" ? cover : null;
+    // Ohne Cover bzw. Foto bleibt es bei Dunkel
+    var bg = o.bg === "light" ? "light" : o.bg === "color" && cover ? "color" : "dark";
     var p = D.palette(bg, cover, "");
     x.fillStyle = p.bg; x.fillRect(0, 0, W, H);
-    if (bg === "blur") D.blurred(x, cover, W, H);
+    if (back) {
+      photoBackground(x, D, back, W, H, o);
+      // Schatten hält die Schrift auch auf hellen Fotos lesbar
+      x.shadowColor = "rgba(0,0,0,.55)"; x.shadowBlur = 18;
+    }
     var text = D.textBlock(x, { badge: o.badge, title: o.title, artist: o.artist, font: "sans" }, p, W - 140);
     var room = fmt.url - 50 - fmt.sticker - fmt.top, gap = 44;
     var size = Math.min(fmt.max, room - text.height - gap);
@@ -49,10 +83,9 @@
 
   // ui: { h, modal, toast, copy, slugify }. link: Titel, Artist, Typ, share_cover, status.
   function open(link, url, ui) {
-    var h = ui.h, cover = null, files = {}, round = 0;
+    var h = ui.h, cover = null, photo = null, files = {}, round = 0;
     var short = url.replace(/^https?:\/\//, "");
-    var bg = "color";
-    try { var saved = localStorage.getItem("rlsd.share.bg"); if (BACKGROUNDS.some(function (b) { return b[0] === saved; })) bg = saved; } catch (e) { /* egal */ }
+    var look = startLook(link);
     var badge = h("input", { maxlength: 40, placeholder: "z. B. Neue Single" });
     badge.value = badgeFor(link);
     var canShare = false;
@@ -81,7 +114,7 @@
     // PNGs sofort erzeugen: Teilen muss direkt im Klick passieren
     function draw() {
       var mine = ++round;
-      var o = { bg: bg, badge: badge.value.trim(), title: (link.title || link.slug || "").trim(), artist: (link.artist || "").trim(), url: short };
+      var o = { bg: look.bg, blur: look.blur, dim: look.dim, fade: look.fade, photo: photo, badge: badge.value.trim(), title: (link.title || link.slug || "").trim(), artist: (link.artist || "").trim(), url: short };
       files = {};
       views.forEach(function (v) {
         render(v.canvas, v.fmt, cover, o);
@@ -93,15 +126,46 @@
         }, "image/png");
       });
     }
-    var looks = h("div", { class: "segmented", role: "group", "aria-label": "Hintergrund" }, BACKGROUNDS.map(function (b) {
-      return h("button", { type: "button", class: b[0] === bg ? "on" : "", text: b[1], onclick: function (e) {
-        bg = b[0];
-        looks.querySelectorAll("button").forEach(function (x) { x.classList.remove("on"); });
-        e.currentTarget.classList.add("on");
-        try { localStorage.setItem("rlsd.share.bg", bg); } catch (err) { /* egal */ }
-        draw();
-      } });
+    function seg(label, options, current, pick) {
+      var box = h("div", { class: "segmented", role: "group", "aria-label": label }, options.map(function (o) {
+        return h("button", { type: "button", class: o[0] === current ? "on" : "", text: o[1], onclick: function (e) {
+          box.querySelectorAll("button").forEach(function (x) { x.classList.remove("on"); });
+          e.currentTarget.classList.add("on");
+          pick(o[0]);
+        } });
+      }));
+      return box;
+    }
+    // Eigenes Foto bleibt im Browser, es wird nirgends hochgeladen
+    var file = h("input", { type: "file", accept: "image/jpeg,image/png,image/webp", hidden: true });
+    var pickPhoto = h("button", { type: "button", class: "btn small", onclick: function () { file.click(); } });
+    file.addEventListener("change", function () {
+      var f = file.files[0]; if (!f) return;
+      var src = URL.createObjectURL(f);
+      load(src, function (im) { URL.revokeObjectURL(src); photo = im; sync(); draw(); }, "Dieses Bild kann nicht gelesen werden");
+      file.value = "";
+    });
+    var effects = h("div", { class: "sharecard-fx" }, EFFECTS.map(function (f) {
+      return h("div", { class: "field" }, h("span", { text: f[1] }), seg(f[1], f[2].map(function (t, i) { return [i, t]; }), look[f[0]], function (v) { look[f[0]] = v; draw(); }));
     }));
+    function sync() {
+      pickPhoto.hidden = look.bg !== "image";
+      pickPhoto.textContent = photo ? "Anderes Foto wählen" : "Foto wählen";
+      effects.hidden = !(look.bg === "cover" ? link.share_cover : look.bg === "image" && photo);
+    }
+    var looks = h("div", { class: "sharecard-bg" }, h("span", { class: "sharecard-label", text: "Hintergrund" }),
+      seg("Hintergrund", BACKGROUNDS, look.bg, function (v) {
+        look.bg = v; sync(); draw();
+        if (v === "image" && !photo) file.click();
+      }), pickPhoto, file, effects);
+    function load(src, done, fail) {
+      var img = new Image();
+      img.onload = function () { done(img); };
+      img.onerror = function () { ui.toast(fail, "err"); done(null); };
+      // Nur Bilder von der eigenen Adresse lassen sich als PNG speichern (/img)
+      img.crossOrigin = "anonymous";
+      img.src = src;
+    }
     var timer;
     badge.addEventListener("input", function () { files = {}; views.forEach(function (v) { v.buttons.forEach(function (b) { if (b) b.disabled = true; }); }); clearTimeout(timer); timer = setTimeout(draw, 250); });
 
@@ -112,13 +176,10 @@
       h("div", { class: "sharecard-grid" }, views.map(function (v) { return v.el; })),
       h("div", { class: "modal-actions" }, h("button", { type: "button", class: "btn", text: "Schließen", onclick: function () { modal.close(); } }))));
 
-    if (!link.share_cover) { draw(); return; }
-    var img = new Image();
-    img.onload = function () { cover = img; draw(); };
-    img.onerror = function () { ui.toast("Cover konnte nicht geladen werden", "err"); draw(); };
-    // Nur Bilder von der eigenen Adresse lassen sich als PNG speichern (/img)
-    img.crossOrigin = "anonymous";
-    img.src = link.share_cover;
+    sync();
+    if (link.share_bg) load(link.share_bg, function (im) { if (!photo) photo = im; sync(); draw(); }, "Foto der Linkseite konnte nicht geladen werden");
+    if (link.share_cover) load(link.share_cover, function (im) { cover = im; draw(); }, "Cover konnte nicht geladen werden");
+    else draw();
   }
 
   window.rlsdShare = { open: open };
