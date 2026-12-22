@@ -85,6 +85,7 @@ export function sanitizeBlocks(input) {
     } else if (b.kind === "release" && d.auto) {
       // Automatische Liste: die neuesten veröffentlichten Releases des Workspace
       data = { auto: true, count: Math.min(24, Math.max(1, parseInt(d.count, 10) || 6)) };
+      if (typeof d.title === "string") data.title = str(d.title, 60);
     } else if (b.kind === "release") {
       if (!UUID.test(d.link_id || "")) { errors.push([`block-${i}`, `${n}: Bitte ein Release wählen.`]); return; }
       data = { link_id: d.link_id };
@@ -137,7 +138,9 @@ export function renderBlocks(blocks, { goHref, releases = {}, autoReleases = {},
       if (b.kind === "release" && d.auto) {
         const list = autoReleases[b.id] || [];
         if (!list.length) return "";
-        return `<div class="releases block-releases">${list.map((r, n) => `<a class="rel" href="${esc(goHref(b.id, n))}">${
+        // Überschrift: im Editor änderbar (leer = keine), sonst „Playlisten“ wenn nur Playlisten, sonst „Releases“
+        const heading = typeof d.title === "string" ? d.title : list.every((r) => r.type === "playlist") ? "Playlisten" : "Releases";
+        return `${heading ? `<p class="choose block-heading">${esc(heading)}</p>` : ""}<div class="releases block-releases">${list.map((r, n) => `<a class="rel" href="${esc(goHref(b.id, n))}">${
           r.cover_url ? `<img src="${esc(r.cover_url)}" alt="" loading="lazy" width="200" height="200">` : `<span class="rel-ph"></span>`
         }<b>${esc(r.title || r.slug)}</b>${r.artist ? `<small>${esc(r.artist)}</small>` : ""}</a>`).join("")}</div>`;
       }
