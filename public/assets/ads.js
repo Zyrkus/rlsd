@@ -4,7 +4,7 @@
   "use strict";
   var FORMATS = [
     { key: "feed", label: "Feed 4:5", w: 1080, h: 1350, top: 0, bottom: 0 },
-    { key: "square", label: "Quadrat 1:1", w: 1080, h: 1080, top: 0, bottom: 0 },
+    { key: "portrait", label: "Post 3:4", w: 1080, h: 1440, top: 0, bottom: 0 },
     // Story/Reel: Metas Schutzzonen (oben 14 %, unten 35 %, seitlich 6 %), dort liegen Name, Text und Knöpfe der App
     { key: "story", label: "Story 9:16", w: 1080, h: 1920, top: 270, bottom: 672 },
   ];
@@ -133,7 +133,7 @@
       var panel = fmt.bottom ? t.height + pad + fmt.bottom : Math.min(H * 0.62, t.height + 2 * pad);
       var ah = H - panel;
       if (W / ah > (fmt.top ? 1.1 : 1.6)) {
-        // Breite Fläche (Quadrat, Story mit Schutzzone): Cover ganz zeigen statt anzuschneiden
+        // Breite Fläche (z. B. Story mit Schutzzone): Cover ganz zeigen statt anzuschneiden
         x.save(); x.beginPath(); x.rect(0, 0, W, ah); x.clip(); blurred(x, art, W, H); x.restore();
         place(x, art, 0, 0, W, ah, true);
       } else place(x, art, 0, 0, W, ah);
