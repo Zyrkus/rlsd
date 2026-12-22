@@ -106,9 +106,9 @@
     x.fillStyle = "#0a0a0a"; x.beginPath(); x.arc(cx, cy, r, 0, 7); x.fill();
     x.restore();
     x.lineWidth = 2; x.strokeStyle = "rgba(255,255,255,.1)";
-    for (var k = 0.6; k <= 0.98; k += 0.055) { x.beginPath(); x.arc(cx, cy, r * k, 0, 7); x.stroke(); }
-    x.save(); x.beginPath(); x.arc(cx, cy, r * 0.48, 0, 7); x.clip();
-    D.place(x, art, cx - r * 0.48, cy - r * 0.48, r * 0.96, r * 0.96);
+    for (var k = 0.66; k <= 0.98; k += 0.055) { x.beginPath(); x.arc(cx, cy, r * k, 0, 7); x.stroke(); }
+    x.save(); x.beginPath(); x.arc(cx, cy, r * 0.62, 0, 7); x.clip();
+    D.place(x, art, cx - r * 0.62, cy - r * 0.62, r * 1.24, r * 1.24);
     x.restore();
     x.fillStyle = "#0a0a0a"; x.beginPath(); x.arc(cx, cy, r * 0.035, 0, 7); x.fill();
   }
@@ -162,14 +162,10 @@
     } else {
       var t = text(x, D, o, p, W - 130, 0.85), gap = 48;
       var size = Math.min(fmt.max, room - t.height - gap);
-      // Platte schaut rechts hinter der Hülle hervor, beides zusammen steht mittig
-      if (o.style === "vinyl") size = Math.min(size, Math.round((W - 130) / 1.4));
       var y = mid - (size + gap + t.height) / 2;
-      if (o.style === "vinyl") {
-        var left = (W - size * 1.4) / 2;
-        disc(x, D, art, left + size * 0.91, y + size / 2, size * 0.49);
-        sleeve(x, D, art, left, y, size, 18);
-      } else sleeve(x, D, art, (W - size) / 2, y, size, 36);
+      // Vinyl: Platte mittig mit rundem Cover als Etikett, wie im Kurzvideo
+      if (o.style === "vinyl") disc(x, D, art, W / 2, y + size / 2, size / 2);
+      else sleeve(x, D, art, (W - size) / 2, y, size, 36);
       x.save(); shade(); t.draw(W / 2, y + size + gap); x.restore();
     }
     x.save(); shade(); logo(x, W, fmt.logo, p.ink); x.restore();
