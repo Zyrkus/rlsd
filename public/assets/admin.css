@@ -656,3 +656,4 @@ ul.plain li{padding:4px 0}
 /* Am Handy: Symbol-Knöpfe groß genug zum Tippen */
 @media (max-width:820px){.icon-btn,.link-card .icon-btn{width:40px;height:40px}}
 .ad-section [hidden]{display:none!important}
+.ad-videobox .segmented{display:inline-flex;margin-bottom:12px}
