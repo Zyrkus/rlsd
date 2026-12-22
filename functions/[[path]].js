@@ -17,12 +17,14 @@ import {
   hasConsent, deviceType, referrerHost, sendCapiEvent, sendTikTokEvent, combineStatus, getCookie,
   visitorId, detectSource, validSource, loadTracking, metaClickEvent,
 } from "./_lib/tracking.js";
-import { pickDestinations } from "./_lib/services.js";
+import { pickDestinations, SERVICES } from "./_lib/services.js";
 import { proxied, handleImage } from "./_lib/images.js";
 import { isLoggedIn } from "./_lib/auth.js";
 
 const SLUG = /^[a-z0-9][a-z0-9-]{0,79}$/;
 // Kanal-Code: zwei Ziffern (01) oder Kürzel aus 2–12 Kleinbuchstaben/Ziffern (ig, meta, plakat1)
+// Kurzformen für Direktlinks (…/apple statt …/apple_music)
+const DIRECT_ALIAS = { apple: "apple_music", amazon: "amazon_music", ytmusic: "youtube_music", youtubemusic: "youtube_music", "yt-music": "youtube_music" };
 const CODE = /^[a-z0-9]{2,12}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -30,6 +32,15 @@ export async function onRequestGet(context) {
   const { request, env } = context;
   const url = new URL(request.url);
   const parts = url.pathname.split("/").filter(Boolean).map((p) => decodeURIComponent(p).toLowerCase());
+  // Direktlink zu einem Dienst: /{workspace}/{link}/spotify oder mit Kanal /{workspace}/{link}/meta/spotify (auch /s/{code}/spotify)
+  let directService = null;
+  if (parts.length >= 3 && parts.length <= 4) {
+    const last = DIRECT_ALIAS[parts[parts.length - 1]] || parts[parts.length - 1].replace(/-/g, "_");
+    if (SERVICES[last] && last !== "custom") {
+      directService = last;
+      parts.pop();
+    }
+  }
   const brand = env.BRAND_NAME || "Links";
 
   // Läuft die Anfrage über eine eigene Domain eines Workspace? (nur dann gibt es einen DB-Zugriff)
@@ -145,6 +156,13 @@ export async function onRequestGet(context) {
   const hasShows = (link.link_shows || []).some((sh) => sh.visible);
   if (!available.length && !hasShows && link.type !== "bio" && link.fallback_url) {
     return new Response(null, { status: 302, headers: { Location: link.fallback_url, "Cache-Control": "no-store" } });
+  }
+  // Direktlink (…/spotify): ohne Zwischenseite zum Dienst, der Klick wird trotzdem gezählt (Pixel-Ereignisse nur mit früherer Einwilligung)
+  if (directService && available.some((d) => d.service === directService)) {
+    const q = new URLSearchParams(url.search);
+    if (channel) q.set("ch", channel);
+    q.set("src", detectSource(url, request));
+    return new Response(null, { status: 302, headers: { Location: `/go/${link.id}/${directService}?${q.toString()}`, "Cache-Control": "no-store" } });
   }
   // Wiederkehrende Besucher direkt zum zuletzt gewählten Dienst schicken (wenn im Link aktiviert)
   const pref = getCookie(request, "sl_pref");
