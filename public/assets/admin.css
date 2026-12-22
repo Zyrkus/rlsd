@@ -656,3 +656,17 @@ ul.plain li{padding:4px 0}
 /* Am Handy: Symbol-Knöpfe groß genug zum Tippen */
 @media (max-width:820px){.icon-btn,.link-card .icon-btn{width:40px;height:40px}}
 .ad-section [hidden]{display:none!important}
+.ad-videobox .segmented{display:inline-flex;margin-bottom:12px}
+/* Werbung nutzt die ganze Fensterbreite */
+.main:has(.ad-tabs),.page-host:has(.ad-tabs){max-width:none}
+.ad-tabs{max-width:640px}
+.ad-panel[hidden]{display:none!important}
+@media (min-width:1150px){
+  .ad-panel-creative,.ad-panel-campaign,.ad-panel-budget{display:grid;gap:40px;align-items:start}
+  .ad-panel-creative{grid-template-columns:minmax(0,1fr) 380px}
+  .ad-panel-campaign{grid-template-columns:minmax(0,1.6fr) minmax(0,1fr)}
+  .ad-panel-budget{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .ad-previews,.ad-templates{max-width:980px}
+  .ad-panel-creative .ad-videobox{grid-template-columns:minmax(0,1fr)}
+  .ad-panel-creative .ad-videobox>div:first-child{width:260px;margin:0 auto}
+}

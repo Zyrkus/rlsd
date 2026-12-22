@@ -173,7 +173,7 @@
     var photo = null, finished = false, credit = null;
     var syncs = [], templateCanvases = [];
     // Kurzvideo: hochgeladener Song, laufende Wiedergabe und fertige Aufnahme
-    var audio = null, audioContext = null, playing = null, clip = null, videoCanvas = null, onClip = null;
+    var audio = null, audioContext = null, playing = null, clip = null, videoCanvas = null, onClip = null, silent = false;
     var canvases = {}, adPreview = null, fields = {}, panels = {}, tabButtons = {}, onPick = null;
 
     function field(label, input, hint) { return h("label", { class: "field" }, h("span", { class: "ad-label", text: label }), input, hint ? h("span", { class: "hint-text", text: hint }) : null); }
@@ -211,7 +211,7 @@
         badge: badge.value.trim(), title: title.value.trim(), artist: artist.value.trim(), cta: cta.value.trim() };
       FORMATS.forEach(function (f) { render(canvases[f.key], f, img, o); });
       copyPreview();
-      if (videoCanvas && !playing && window.rlsdVideo) window.rlsdVideo.still(DRAW, videoCanvas, img, o);
+      if (videoCanvas && !playing && window.rlsdVideo) window.rlsdVideo.still(DRAW, videoCanvas, img, o, silent);
     }
     function options() {
       return { layout: "center", bg: design.bg, accent: design.accent, font: design.font, icons: design.icons ? iconsOf(link) : [], photo: photo,
@@ -397,37 +397,64 @@
     }
 
     function videoSection() {
-      var s = section("Kurzvideo 9:16", "Bewegtes Cover mit deinem Song. Entsteht im Browser und kostet nichts.");
+      var s = section("Kurzvideo 9:16", "Bewegtes Cover, mit deinem Song oder ohne Ton. Entsteht im Browser und kostet nichts.");
       if (!window.rlsdVideo || !window.rlsdVideo.type()) { s.appendChild(h("p", { class: "muted", text: "Dieser Browser kann keine Videos aufnehmen. Nimm aktuelles Safari oder Chrome." })); return s; }
       videoCanvas = h("canvas", { class: "ad-video", "aria-label": "Vorschau Kurzvideo" });
       var file = h("input", { type: "file", accept: "audio/*", hidden: true }), name = h("p", { class: "muted small", text: "Noch kein Song gewählt." });
-      var start = input("30", { type: "number", min: 0, step: 1, inputmode: "numeric" }), length = h("select", null, [["6", "6 Sekunden"], ["10", "10 Sekunden"], ["15", "15 Sekunden"]].map(function (o) { return h("option", { value: o[0], text: o[1] }); }));
+      var start = input("30", { type: "number", min: 0, step: 1, inputmode: "numeric" }), length = h("select", null, [["6", "6 Sekunden"], ["10", "10 Sekunden"], ["15", "15 Sekunden"], ["30", "30 Sekunden"]].map(function (o) { return h("option", { value: o[0], text: o[1] }); }));
       length.value = "15";
       var rights = h("input", { type: "checkbox" });
       var status = h("p", { class: "muted small", "aria-live": "polite" }), player = h("video", { class: "ad-video", controls: true, playsinline: true, hidden: true });
       var listen = h("button", { type: "button", class: "btn", text: "Vorschau mit Ton", onclick: function () { run(false); } });
       var record = h("button", { type: "button", class: "btn primary", text: "Video erstellen", onclick: function () { run(true); } });
+      var songBox = h("div", null,
+        h("button", { type: "button", class: "btn", text: "Song wählen", onclick: function () { file.click(); } }), file, name);
+      var rightsBox = h("label", { class: "check" }, rights, h("span", { text: "Wir haben die Werberechte an diesem Song." }));
+      var silentHint = h("p", { class: "muted small", text: "Zum selbst Posten: Video in Instagram hochladen und dort den Sound aus der Bibliothek wählen." });
+      var startField = field("Ab Sekunde", start);
+      var soundBox = h("div", { class: "segmented", role: "group", "aria-label": "Ton" }, [[false, "Mit eigenem Song"], [true, "Ohne Ton"]].map(function (o) {
+        return h("button", { type: "button", class: silent === o[0] ? "on" : "", text: o[1], onclick: function (e) {
+          soundBox.querySelectorAll("button").forEach(function (b) { b.classList.remove("on"); });
+          e.currentTarget.classList.add("on");
+          silent = o[0]; dropClip(); mode(); draw();
+        } });
+      }));
       var stop = h("button", { type: "button", class: "btn", text: "Stopp", hidden: true, onclick: function () { stopPlaying(); } });
       var save = h("button", { type: "button", class: "btn", text: "Video herunterladen", hidden: true, onclick: function () {
         var a = h("a", { href: clip.url, download: link.slug + "-video." + (clip.blob.type === "video/mp4" ? "mp4" : "webm") });
         document.body.appendChild(a); a.click(); a.remove();
       } });
+      var share = h("button", { type: "button", class: "btn", text: "Teilen oder aufs Handy sichern", hidden: true, onclick: function () {
+        navigator.share({ files: [clipFile()] }).catch(function () { /* abgebrochen */ });
+      } });
+      function clipFile() { return new File([clip.blob], link.slug + "-video." + (clip.blob.type === "video/mp4" ? "mp4" : "webm"), { type: clip.blob.type }); }
+      function mode() {
+        songBox.hidden = rightsBox.hidden = startField.hidden = silent;
+        silentHint.hidden = !silent;
+        listen.textContent = silent || !audio ? "Vorschau" : "Vorschau mit Ton";
+      }
       // Zeigt je nach Stand Zeichenfläche oder fertiges Video
       onClip = function () {
         player.hidden = save.hidden = !clip; videoCanvas.hidden = !!clip;
+        share.hidden = !(clip && navigator.canShare && navigator.canShare({ files: [clipFile()] }));
         if (clip) player.src = clip.url; else { player.removeAttribute("src"); status.textContent = ""; }
       };
       function running(on) { stop.hidden = !on; listen.disabled = record.disabled = on; }
       function run(rec) {
         if (!img) return toast("Das Cover lädt noch", "err");
-        if (!audio) return toast("Erst einen Song wählen", "err");
-        if (rec && !rights.checked) { rights.focus(); return toast("Bitte die Werberechte am Song bestätigen", "err"); }
-        var from = Math.max(0, Math.min(Number(start.value) || 0, Math.max(0, audio.duration - Number(length.value))));
-        start.value = Math.floor(from);
-        dropClip(); audioContext.resume();
+        var mute = silent || (!rec && !audio);
+        if (!mute && !audio) return toast("Erst einen Song wählen oder „Ohne Ton“ nehmen", "err");
+        if (!silent && rec && !rights.checked) { rights.focus(); return toast("Bitte die Werberechte am Song bestätigen", "err"); }
+        var from = 0;
+        if (!mute) {
+          from = Math.max(0, Math.min(Number(start.value) || 0, Math.max(0, audio.duration - Number(length.value))));
+          start.value = Math.floor(from);
+          audioContext.resume();
+        }
+        dropClip();
         running(true);
         var wanted = link.id;
-        var current = playing = window.rlsdVideo.play(DRAW, videoCanvas, img, options(), audio, {
+        var current = playing = window.rlsdVideo.play(DRAW, videoCanvas, img, options(), mute ? null : audio, {
           context: audioContext, start: from, seconds: Number(length.value), record: rec,
           progress: function (v) { if (rec) status.textContent = "Aufnahme läuft, " + Math.round(v * 100) + " %. Diesen Tab offen lassen."; },
         });
@@ -435,10 +462,10 @@
           running(false);
           if (playing === current) playing = null;
           if (rec && blob && link.id === wanted) {
-            window.rlsdVideo.still(DRAW, videoCanvas, img, options());
+            window.rlsdVideo.still(DRAW, videoCanvas, img, options(), silent);
             clip = { blob: blob, url: URL.createObjectURL(blob), thumb: videoCanvas.toDataURL("image/jpeg", 0.85) };
             onClip();
-            status.textContent = "Fertig, " + (blob.size / 1e6).toFixed(1).replace(".", ",") + " MB" + (blob.type === "video/mp4" ? " (MP4)." : " (WebM).");
+            status.textContent = "Fertig, " + (blob.size / 1e6).toFixed(1).replace(".", ",") + " MB" + (blob.type === "video/mp4" ? " (MP4)." : " (WebM). Instagram nimmt nur MP4: erstelle es dafür in Safari oder aktuellem Chrome.");
           } else if (rec) status.textContent = "Aufnahme abgebrochen.";
           draw();
         });
@@ -446,10 +473,10 @@
       file.addEventListener("change", function () {
         var f = file.files[0]; if (!f) return;
         file.value = "";
-        dropClip(); audio = null; name.textContent = "Lade " + f.name + " …";
+        dropClip(); audio = null; mode(); name.textContent = "Lade " + f.name + " …";
         audioContext = audioContext || new (window.AudioContext || window.webkitAudioContext)();
         f.arrayBuffer().then(function (buf) { return audioContext.decodeAudioData(buf); }).then(function (decoded) {
-          audio = decoded;
+          audio = decoded; mode();
           var sec = Math.floor(decoded.duration % 60);
           name.textContent = f.name + " (" + Math.floor(decoded.duration / 60) + ":" + (sec < 10 ? "0" : "") + sec + ")";
         }).catch(function () { name.textContent = "Diese Datei kann nicht gelesen werden. Nimm MP3, WAV oder M4A."; });
@@ -457,10 +484,11 @@
       s.appendChild(h("div", { class: "ad-videobox" },
         h("div", null, videoCanvas, player),
         h("div", null,
-          h("button", { type: "button", class: "btn", text: "Song wählen", onclick: function () { file.click(); } }), file, name,
-          h("div", { class: "ad-pair" }, field("Ab Sekunde", start), field("Länge", length)),
-          h("label", { class: "check" }, rights, h("span", { text: "Wir haben die Werberechte an diesem Song." })),
-          h("div", { class: "ad-actions" }, record, listen, stop, save), status)));
+          soundBox, silentHint, songBox,
+          h("div", { class: "ad-pair" }, startField, field("Länge", length)),
+          rightsBox,
+          h("div", { class: "ad-actions" }, record, listen, stop, save, share), status)));
+      mode();
       return s;
     }
 
@@ -509,7 +537,9 @@
       });
     }
 
-    function campaignPanel(el) {
+    function campaignPanel(panel) {
+      var el = h("div", null);
+      panel.appendChild(el);
       el.appendChild(accountSection());
       if (!data.account) return;
       var s = section("Kampagne anlegen", "Wird immer pausiert angelegt. Geld fließt erst, wenn du sie im Werbeanzeigenmanager startest.");
@@ -561,7 +591,7 @@
         h("details", { class: "more" }, h("summary", { text: "Weitere Länder" }), h("div", { class: "ad-countries" }, pickBoxes(false)))));
       s.appendChild(btn);
       el.appendChild(s);
-      el.appendChild(listSection());
+      panel.appendChild(h("div", null, listSection()));
     }
 
     function listSection() {
@@ -638,7 +668,7 @@
         return tabButtons[t[0]];
       }));
       root.appendChild(bar);
-      TABS.forEach(function (t) { panels[t[0]] = h("div", { role: "tabpanel" }); root.appendChild(panels[t[0]]); });
+      TABS.forEach(function (t) { panels[t[0]] = h("div", { role: "tabpanel", class: "ad-panel ad-panel-" + t[0] }); root.appendChild(panels[t[0]]); });
       creativePanel(panels.creative);
       if (data.ready) { campaignPanel(panels.campaign); budgetPanel(panels.budget); }
       else [panels.campaign, panels.budget].forEach(function (p) { p.appendChild(h("p", { class: "muted", text: "Dafür fehlt noch die Datenbank-Migration 018." })); });
