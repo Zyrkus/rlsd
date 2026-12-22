@@ -2,6 +2,7 @@
 // Anmeldung per E-Mail-Code über Supabase Auth (kein Passwort), Konten und Rollen in den Tabellen
 // app_users und members. Betreiber (Secret OPERATOR_EMAILS, kommagetrennt) sehen und verwalten alles.
 import { select, insertReturning, update, remove } from "./supabase.js";
+import { loadAccounts } from "./accounts.js";
 
 export const ROLES = ["viewer", "editor", "admin", "owner"];
 const RANK = Object.fromEntries(ROLES.map((r, i) => [r, i + 1]));
@@ -85,7 +86,11 @@ export async function loadAccess(env, session) {
   if (!user && !operator) return null;
   if (operator) return { op: true, email: session.email, uid: session.uid, roles: {} };
   const rows = await select(env, "members", `select=workspace_id,role&user_id=eq.${session.uid}`);
-  return { op: false, email: user.email, name: user.name || null, uid: session.uid, roles: Object.fromEntries(rows.map((r) => [r.workspace_id, r.role])) };
+  const roles = Object.fromEntries(rows.map((r) => [r.workspace_id, r.role]));
+  // Label-Verwalter sind Besitzer aller Workspaces ihres Kontos
+  const accounts = await loadAccounts(env, session.uid);
+  for (const a of accounts) for (const id of a.workspaceIds) roles[id] = "owner";
+  return { op: false, email: user.email, name: user.name || null, uid: session.uid, roles, accounts };
 }
 
 export const roleIn = (access, wsId) => (access.op ? "owner" : access.roles[wsId] || null);

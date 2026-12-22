@@ -289,7 +289,7 @@
       }
       if (list.length > 7) switcher.appendChild(h("input", { class: "ws-find", type: "search", placeholder: "Workspace suchen …", oninput: function (e) { drawList(e.target.value.trim().toLowerCase()); } }));
       switcher.appendChild(listBox);
-      if (ME.user.operator) switcher.appendChild(h("button", { class: "ws-add", type: "button", onclick: openWorkspaceModal, text: "+ Neuer Workspace" }));
+      if (canAddWorkspace()) switcher.appendChild(h("button", { class: "ws-add", type: "button", onclick: openWorkspaceModal, text: "+ Neuer Workspace" }));
 
       // Bereiche des Workspace
       var sections = null, system = null;
@@ -322,7 +322,8 @@
       if (ME.user.operator) {
         system = h("nav", { class: "ws-sections", "aria-label": "System" },
           h("p", { class: "nav-label", text: "System" }),
-          item("team", "Nutzer", { href: "#/users", on: !!ctx && ctx.section === "users" }));
+          item("team", "Nutzer", { href: "#/users", on: !!ctx && ctx.section === "users" }),
+          item("domains", "Label-Konten", { href: "#/accounts", on: !!ctx && ctx.section === "accounts" }));
       }
       var side = h("aside", { class: "side" },
         h("a", { class: "brand", href: "#/" }, h("span", { class: "logo-mark" }), h("span", { text: ME.brand })),
@@ -399,7 +400,7 @@
                 h("div", null, h("h3", { text: w.name }), h("p", { class: "muted", text: "/" + w.slug })),
                 h("span", { class: "count", text: lbl })));
         });
-        if (ME.user.operator && prefs.filter === "all" && !query) {
+        if (canAddWorkspace() && prefs.filter === "all" && !query) {
           listEl.appendChild(h("button", { class: "ws-card add", type: "button", onclick: openWorkspaceModal },
             h("span", { class: "ws-avatar plus", text: "+" }), h("div", null, h("h3", { text: "Neuer Workspace" }),
               h("p", { class: "muted", text: "Für einen Artist, ein Label oder eine Playlist-Marke" }))));
@@ -413,7 +414,10 @@
         pendingSource && list.length ? h("div", { class: "hint" }, h("b", { text: "Link bereit: " }), "Wähle den Workspace – der neue Link startet dann automatisch mit dem Scan.") : null,
         list.length ? null : ME.user.operator
           ? h("div", { class: "hint" }, h("b", { text: "Los geht's: " }), "Lege deinen ersten Workspace an – pro Label, Artist oder Playlist-Marke einen.")
+          : canAddWorkspace() ? h("div", { class: "hint" }, h("b", { text: "Los geht's: " }), "Lege deinen ersten Artist an.")
           : h("div", { class: "hint" }, h("b", { text: "Noch kein Zugang: " }), "Dein Konto ist noch keinem Workspace zugeordnet. Bitte den Besitzer des Workspace, dich im Team einzuladen."),
+        list.length > 1 ? rosterCard() : null,
+        (ME.accounts || []).length ? h("p", { class: "muted small", text: ME.accounts.map(function (a) { return a.name + ": " + a.used + " von " + a.limit + " Artists"; }).join(" · ") }) : null,
         list.length > 1 ? h("div", { class: "list-tools" },
           selectOf("Filtern", [["all", "Alle"], ["with", "Mit Links"], ["empty", "Ohne Links"]], prefs.filter, function (v) { prefs.filter = v; savePrefs(KEY, prefs); draw(); }),
           h("div", { class: "list-controls" },
@@ -423,6 +427,77 @@
         list.length > 1 ? h("div", { class: "result-line" }, countEl) : null,
         listEl,
       ]);
+    });
+  }
+
+  // Neue Workspaces: Betreiber immer, Label-Verwalter solange ein Platz frei ist
+  function freeAccounts() { return (ME.accounts || []).filter(function (a) { return a.used < a.limit; }); }
+  function canAddWorkspace() { return ME.user.operator || freeAccounts().length > 0; }
+
+  // Roster-Übersicht: alle Artists mit Zahlen und offenen Punkten; wird nach dem Seitenaufbau geladen
+  function rosterCard() {
+    var days = 30, box = h("div", null, h("p", { class: "muted", text: "Lade …" }));
+    function delta(cur, prev) {
+      if (!prev) return "";
+      var p = Math.round((cur - prev) / prev * 100);
+      return " (" + (p > 0 ? "+" : "") + p + " %)";
+    }
+    function todo(r) {
+      var out = [];
+      if (!r.imprint) out.push("Impressum fehlt");
+      if (!r.published) out.push("kein Link online");
+      else if (!r.visits && r.previous_visits) out.push("keine Besuche mehr");
+      return out.join(", ");
+    }
+    api("roster?days=" + days).then(function (res) {
+      box.innerHTML = "";
+      var rows = res.rows.slice().sort(function (a, b) { return b.clicks - a.clicks || b.visits - a.visits || cmpText(a.name, b.name); });
+      box.appendChild(h("table", { class: "roster" },
+        h("thead", null, h("tr", null, ["Artist", "Links online", "Besuche", "Klicks", "Offen"].map(function (t) { return h("th", { text: t }); }))),
+        h("tbody", null, rows.map(function (r) {
+          return h("tr", null,
+            h("td", null, h("a", { href: "#/w/" + r.slug + "/stats", text: r.name })),
+            h("td", { text: fmt(r.published) }),
+            h("td", { text: fmt(r.visits) + delta(r.visits, r.previous_visits) }),
+            h("td", { text: fmt(r.clicks) + delta(r.clicks, r.previous_clicks) }),
+            h("td", { class: "muted", text: todo(r) }));
+        }))));
+    }).catch(function (e) { box.innerHTML = ""; box.appendChild(h("p", { class: "muted", text: e.message })); });
+    return h("section", { class: "page-card roster-card" }, h("h2", { text: "Roster · letzte " + days + " Tage" }), box);
+  }
+
+  // ---------- Label-Konten (nur Betreiber) ----------
+  function viewAccounts() {
+    if (!ME.user.operator) { location.hash = "#/"; return Promise.resolve(); }
+    return api("accounts").then(function (data) {
+      var reload = function () { workspacesCache = null; route(); };
+      var send = function (path, method, body) { return api(path, { method: method, body: body }).then(reload).catch(onError); };
+      var name = h("input", { placeholder: "Name des Labels", maxlength: 80, required: true });
+      var limit = h("input", { type: "number", min: 0, max: 1000, value: 10, "aria-label": "Artist-Limit" });
+      var cards = data.accounts.map(function (a) {
+        var base = "accounts/" + a.id;
+        var lim = h("input", { type: "number", min: 0, max: 1000, value: a.limit, "aria-label": "Artist-Limit" });
+        var mail = h("input", { type: "email", placeholder: "E-Mail des Label-Verwalters", required: true });
+        var pick = h("select", { "aria-label": "Workspace zuordnen" }, [h("option", { value: "", text: "Workspace zuordnen …" })].concat(data.free.map(function (w) { return h("option", { value: w.slug, text: w.name }); })));
+        pick.addEventListener("change", function () { if (pick.value) send(base + "/workspaces", "POST", { slug: pick.value }); });
+        var chip = function (text, path) {
+          return h("li", null, h("span", { text: text }), " ", h("button", { type: "button", class: "linklike", text: "Entfernen", onclick: function () { send(path, "DELETE"); } }));
+        };
+        return h("section", { class: "page-card" },
+          h("h2", { text: a.name }),
+          h("p", { class: "muted", text: a.workspaces.length + " von " + a.limit + " Artists" }),
+          h("form", { class: "inline-form", onsubmit: function (e) { e.preventDefault(); send(base, "PUT", { limit: Number(lim.value) }); } }, lim, h("button", { class: "btn small", type: "submit", text: "Limit speichern" })),
+          h("h3", { text: "Verwalter" }),
+          h("ul", { class: "plain" }, a.members.map(function (m) { return chip(m.email, base + "/members/" + m.user_id); })),
+          h("form", { class: "inline-form", onsubmit: function (e) { e.preventDefault(); send(base + "/members", "POST", { email: mail.value }); } }, mail, h("button", { class: "btn small", type: "submit", text: "Einladen" })),
+          h("h3", { text: "Artists" }),
+          h("ul", { class: "plain" }, a.workspaces.map(function (w) { return chip(w.name, base + "/workspaces/" + w.slug); })),
+          pick);
+      });
+      return shell(null, [
+        h("header", { class: "page-head" }, h("div", null, h("h1", { text: "Label-Konten" }), h("p", { class: "muted", text: "Ein Konto fasst die Artists eines Labels zusammen. Verwalter sehen alle und legen bis zum Limit selbst neue an." }))),
+        h("section", { class: "page-card" }, h("form", { class: "inline-form", onsubmit: function (e) { e.preventDefault(); send("accounts", "POST", { name: name.value, limit: Number(limit.value) }); } }, name, limit, h("button", { class: "btn primary", type: "submit", text: "Konto anlegen" }))),
+      ].concat(cards), { section: "accounts" });
     });
   }
 
@@ -439,16 +514,19 @@
     slug.addEventListener("input", function () { slugTouched = true; slug.value = slugify(slug.value); upd(); });
     upd();
     var submit = h("button", { class: "btn primary", type: "submit", text: "Workspace anlegen" });
+    var account = !ME.user.operator && freeAccounts().length > 1 ? h("select", { id: "ws-account" }, freeAccounts().map(function (a) { return h("option", { value: a.id, text: a.name }); })) : null;
     var modal = modalBox("Neuer Workspace", h("form", {
       onsubmit: function (e) {
         e.preventDefault(); submit.disabled = true;
-        api("workspaces", { method: "POST", body: { name: name.value, slug: slug.value } })
+        api("workspaces", { method: "POST", body: { name: name.value, slug: slug.value, account_id: account ? account.value : undefined } })
+          .then(function (ws) { return api("me").then(function (me) { ME.accounts = me.accounts; return ws; }); })
           .then(function (ws) { close(); toast("Workspace „" + ws.name + "“ angelegt"); workspacesCache = null; location.hash = "#/w/" + ws.slug; })
           .catch(onError).then(function () { submit.disabled = false; });
       },
     },
       h("label", { for: "ws-name", text: "Name" }), name,
       h("label", { for: "ws-slug", text: "Kurzname in der Link-Adresse" }), slug, preview,
+      account ? h("label", { for: "ws-account", text: "Label-Konto" }) : null, account,
       h("div", { class: "modal-actions" }, h("button", { class: "btn", type: "button", text: "Abbrechen", onclick: function () { close(); } }), submit)
     ));
     var close = modal.close;
@@ -2589,6 +2667,7 @@
     var job;
     if (p[0] === "w" && p[1] && p[2] === "new") job = (p[3] || pendingSource) ? viewEditor(null, decodeURIComponent(p[1]), p[3]) : viewNewType(decodeURIComponent(p[1]));
     else if (p[0] === "users") job = viewUsers();
+    else if (p[0] === "accounts") job = viewAccounts();
     else if (p[0] === "w" && p[1] && p[2] === "stats") job = viewStats(decodeURIComponent(p[1]), parseInt(p[3], 10));
     else if (p[0] === "w" && p[1] && WS_PAGES[p[2]]) job = viewWsPage(decodeURIComponent(p[1]), p[2]);
     else if (p[0] === "w" && p[1]) job = viewWorkspace(decodeURIComponent(p[1]));
