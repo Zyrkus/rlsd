@@ -116,10 +116,10 @@
   }
   function onError(err) { if (!err.silent) toast(err.message || "Fehler", "err"); }
 
-  function copy(text) {
+  function copy(text, done) {
     (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject()).then(
-      function () { toast("Link kopiert"); },
-      function () { window.prompt("Link kopieren:", text); }
+      function () { toast(done || "Link kopiert"); },
+      function () { window.prompt("Kopieren:", text); }
     );
   }
   function publicUrl(ws, slug) {
