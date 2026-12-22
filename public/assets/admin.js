@@ -529,6 +529,7 @@
       h("label", { for: "ws-name", text: "Name" }), name,
       h("label", { for: "ws-slug", text: "Kurzname in der Link-Adresse" }), slug, preview,
       account ? h("label", { for: "ws-account", text: "Label-Konto" }) : null, account,
+      h("p", { class: "small" }, h("a", { href: "#/umzug", text: "Von einem anderen Dienst wechseln? Workspaces direkt mit Links anlegen →" })),
       h("div", { class: "modal-actions" }, h("button", { class: "btn", type: "button", text: "Abbrechen", onclick: function () { close(); } }), submit)
     ));
     var close = modal.close;
@@ -2637,6 +2638,22 @@
     });
   }
 
+  // Ganze Workspaces aus einem anderen Dienst anlegen
+  function viewMove() {
+    if (!canAddWorkspace()) { location.hash = "#/"; return Promise.resolve(); }
+    return loadWorkspaces(true).then(function (list) {
+      var account = !ME.user.operator && freeAccounts().length > 1 ? h("select", { "aria-label": "Label-Konto" }, freeAccounts().map(function (a) { return h("option", { value: a.id, text: a.name }); })) : null;
+      return shell(null, [
+        h("header", { class: "page-head" }, h("h1", { text: "Dienst wechseln" })),
+        h("section", { class: "page-card" }, account, RLSDImport.newView({
+          h: h, api: api, toast: toast, slugify: slugify, SVC: SVC, workspaces: list.slice(),
+          accountId: function () { return account ? account.value : undefined; },
+          done: function () { workspacesCache = null; api("me").then(function (me) { ME.accounts = me.accounts; }); },
+        })),
+      ], { section: "move" });
+    });
+  }
+
   // ---------- Router ----------
   function route() {
     window.onbeforeunload = null;
@@ -2646,6 +2663,7 @@
     var job;
     if (p[0] === "w" && p[1] && p[2] === "new") job = (p[3] || pendingSource) ? viewEditor(null, decodeURIComponent(p[1]), p[3]) : viewNewType(decodeURIComponent(p[1]));
     else if (p[0] === "users") job = viewUsers();
+    else if (p[0] === "umzug") job = viewMove();
     else if (p[0] === "accounts") job = viewAccounts();
     else if (p[0] === "w" && p[1] && p[2] === "stats") job = viewStats(decodeURIComponent(p[1]), parseInt(p[3], 10));
     else if (p[0] === "w" && p[1] && WS_PAGES[p[2]]) job = viewWsPage(decodeURIComponent(p[1]), p[2]);
