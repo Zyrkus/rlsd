@@ -158,6 +158,8 @@
     { name: "Nachts", layout: "center", bg: "dark", font: "sans", accent: "#FACC15", badge: "Jetzt überall hören", cta: "Jetzt anhören" },
   ];
   var DRAW = { palette: palette, place: place, blurred: blurred, textBlock: textBlock };
+  // auch für die Teilen-Karte (share.js)
+  window.rlsdDraw = DRAW;
 
   var STATUS = { ACTIVE: "Läuft", PAUSED: "Pausiert", ARCHIVED: "Archiviert", DELETED: "Gelöscht", IN_PROCESS: "Wird geprüft", WITH_ISSUES: "Problem bei Meta" };
   var MAIN_COUNTRIES = ["DE", "AT", "CH"];

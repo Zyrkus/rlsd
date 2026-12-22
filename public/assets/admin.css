@@ -679,3 +679,21 @@ ul.plain li{padding:4px 0}
   .ad-panel-budget{grid-template-columns:repeat(2,minmax(0,1fr))}
   .ad-previews,.ad-templates{max-width:980px}
 }
+
+/* Teilen-Karte */
+.modal:has(.sharecard){max-width:680px}
+.sharecard{display:grid;gap:14px}
+.sharecard .share code{flex:1;min-width:0;max-width:none}
+.sharecard-warn{margin:0;padding:10px 12px;border-radius:10px;background:#fef9c3;font-size:.88rem}
+.sharecard-options{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end}
+.sharecard-options .field{flex:1 1 200px;margin:0}
+.sharecard-grid{display:grid;grid-template-columns:minmax(0,9fr) minmax(0,16fr);gap:16px;align-items:start}
+.sharecard-item{margin:0;display:grid;gap:8px;min-width:0}
+.sharecard-frame{position:relative}
+.sharecard-frame canvas{display:block;width:100%;height:auto;border-radius:10px;border:1px solid var(--line)}
+/* nur in der Vorschau, nicht im Bild */
+.sharecard-sticker{position:absolute;left:14%;right:14%;top:72%;height:9%;display:grid;place-items:center;text-align:center;border:1px dashed rgba(127,127,127,.8);border-radius:8px;font-size:.68rem;color:#8a8a8a}
+.sharecard-item figcaption{display:flex;flex-wrap:wrap;gap:6px;align-items:center;justify-content:space-between}
+.sharecard-buttons{display:flex;gap:6px}
+@media (max-width:560px){.sharecard-grid{grid-template-columns:1fr}.sharecard-item.story{max-width:260px;justify-self:center}}
+@media (max-width:560px){.card-meta .row-actions{flex-wrap:wrap;justify-content:flex-end}}
