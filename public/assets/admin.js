@@ -2035,7 +2035,7 @@
         }).join("") + "</nav>" : "");
     } else {
       var cover = s.cover_url ? '<img class="cover" src="' + esc(s.cover_url) + '" alt="">' : '<div class="cover cover-fallback"></div>';
-      head = '<div class="cover-wrap">' + cover + (chip ? '<span class="chip">' + chip + "</span>" : "") + "</div>" +
+      head = '<div class="cover-wrap">' + cover + "</div>" + (chip ? '<p class="chip-row"><span class="chip">' + chip + "</span></p>" : "") +
         "<h1>" + esc(s.title || "Titel") + "</h1>" + (s.artist ? '<p class="artist">' + esc(s.artist) + "</p>" : "");
     }
     var bgUrl = s.bg_src === "image" ? s.bg_image : s.bg_src === "cover" ? s.cover_url : "";

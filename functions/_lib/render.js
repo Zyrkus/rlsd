@@ -138,8 +138,8 @@ export function renderLanding({ link, country, brand, pixelId, tiktokId = null, 
         ? `<img class="cover" src="${cover}" alt="Cover: ${esc(title)}" width="640" height="640" fetchpriority="high">`
         : `<div class="cover cover-fallback" aria-hidden="true"></div>`
     }
-    ${chip ? `<span class="chip">${esc(chip)}</span>` : ""}
   </div>
+  ${chip ? `<p class="chip-row"><span class="chip">${esc(chip)}</span></p>` : ""}
   <h1>${esc(link.title || brand)}</h1>
   ${link.artist ? `<p class="artist">${esc(link.artist)}</p>` : ""}
   ${
