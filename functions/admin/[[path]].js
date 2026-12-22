@@ -11,14 +11,14 @@ export async function onRequestGet({ env, request }) {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#5B5BF7">
+<meta name="theme-color" content="#0a0a0a">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="${brand}">
 <link rel="manifest" href="/admin/manifest.webmanifest">
-<link rel="apple-touch-icon" href="/assets/app-icon-180.png">
-<link rel="icon" type="image/png" sizes="192x192" href="/assets/app-icon-192.png">
+<link rel="apple-touch-icon" href="/assets/app-icon-180.png?v=2">
+<link rel="icon" type="image/png" sizes="192x192" href="/assets/app-icon-192.png?v=2">
 <meta name="robots" content="noindex,nofollow">
 <title>Admin – ${brand}</title>
 <link rel="stylesheet" href="/assets/admin.css?v=${V}">
@@ -54,13 +54,13 @@ function manifest(env) {
     start_url: "/admin",
     scope: "/admin",
     display: "standalone",
-    background_color: "#fbfbfe",
-    theme_color: "#5B5BF7",
+    background_color: "#fafafa",
+    theme_color: "#0a0a0a",
     lang: "de",
     icons: [
-      { src: "/assets/app-icon-192.png", sizes: "192x192", type: "image/png" },
-      { src: "/assets/app-icon-512.png", sizes: "512x512", type: "image/png" },
-      { src: "/assets/app-icon-512-maskable.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
+      { src: "/assets/app-icon-192.png?v=2", sizes: "192x192", type: "image/png" },
+      { src: "/assets/app-icon-512.png?v=2", sizes: "512x512", type: "image/png" },
+      { src: "/assets/app-icon-512-maskable.png?v=2", sizes: "512x512", type: "image/png", purpose: "maskable" },
     ],
   };
   return new Response(JSON.stringify(body), {
