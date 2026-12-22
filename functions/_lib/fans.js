@@ -47,6 +47,9 @@ export async function handleSignup(context, linkId, blockId) {
   if (!validFanEmail(email)) return reply(false, "Bitte eine gültige E-Mail-Adresse eingeben.");
   if (!(form.consent === true || form.consent === "on" || form.consent === "1" || form.consent === "true")) return reply(false, "Bitte stimme dem Erhalt der E-Mails zu (Häkchen setzen).");
 
+  // Ohne Mail-Dienst gibt es keine Bestätigung: dann gar nicht erst eintragen (der Eintrag würde nach 14 Tagen verfallen)
+  if (!mailConfigured(env)) return reply(false, "Die Anmeldung ist gerade nicht möglich. Bitte später noch einmal versuchen.", 503);
+
   const [b] = await select(env, "link_blocks", `select=id,kind,visible,link_id,links!inner(id,slug,status,workspace_id,workspaces!inner(id,slug,name,legal_name,imprint))&id=eq.${blockId}&link_id=eq.${linkId}&limit=1`).catch(() => []);
   if (!b || b.kind !== "email_signup" || b.visible === false || b.links.status !== "published") return reply(false, "Diese Anmeldung ist nicht verfügbar.", 404);
   const ws = b.links.workspaces;
@@ -74,7 +77,7 @@ export async function handleSignup(context, linkId, blockId) {
   // Bestätigungs-Mail (nur bei offenen Eintragungen, höchstens alle 2 Minuten)
   let mailed = false;
   const recentlyMailed = fan.mail_sent_at && Date.now() - new Date(fan.mail_sent_at).getTime() < 120e3;
-  if (fan.status === "pending" && !recentlyMailed && mailConfigured(env)) {
+  if (fan.status === "pending" && !recentlyMailed) {
     const link = `${url.origin}/go/confirm/${fan.token}`;
     const r = await sendMail(env, {
       to: email,
@@ -85,7 +88,7 @@ export async function handleSignup(context, linkId, blockId) {
     if (r.ok) await update(env, "fans", `token=eq.${fan.token}`, { mail_sent_at: new Date().toISOString() }).catch(() => {});
   }
   // Gleiche Antwort, egal ob die Adresse schon bekannt war (verrät nichts über vorhandene Adressen)
-  return reply(true, mailed || fan.status === "pending" && mailConfigured(env)
+  return reply(true, mailed || fan.status === "pending"
     ? "Fast geschafft: Wir haben dir eine E-Mail geschickt. Bitte bestätige dort deine Adresse."
     : "Danke, du bist vorgemerkt.");
 }

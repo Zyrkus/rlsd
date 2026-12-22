@@ -900,7 +900,7 @@
       api("workspaces/" + ws.slug + "/fans?status=" + (status === "all" ? "" : status) + "&q=" + encodeURIComponent(q)).then(function (r) {
         info.innerHTML = "";
         info.appendChild(h("p", null, h("b", { text: fmt(r.counts.confirmed) }), " bestätigt · ", fmt(r.counts.pending), " unbestätigt · ", fmt(r.counts.unsubscribed), " abgemeldet"));
-        if (!r.mail_ready) info.appendChild(h("p", { class: "tag", text: "Bestätigungs-Mails sind noch nicht eingerichtet (Mail-Dienst fehlt). Neue Eintragungen bleiben „unbestätigt“ und werden nach 14 Tagen gelöscht. Sobald der Mail-Dienst läuft, schickt RLSD die Bestätigung automatisch." }));
+        if (!r.mail_ready) info.appendChild(h("p", { class: "tag", text: "Bestätigungs-Mails sind noch nicht eingerichtet (Mail-Dienst fehlt). Bis dahin ist der Block „E-Mail-Liste“ auf deinen Seiten ausgeblendet und nimmt keine Eintragungen an." }));
         listHost.innerHTML = "";
         if (!r.fans.length) { listHost.appendChild(h("p", { class: "muted", text: "Noch keine Eintragungen. Füge in einer Bio-Seite den Block „E-Mail-Liste“ hinzu." })); return; }
         r.fans.forEach(function (f) {
@@ -1807,7 +1807,7 @@
       if (b.kind === "text") return h("div", { class: "block-fields" }, textIn(d, "text", "Text", 600, true));
       if (b.kind === "email_signup") {
         return h("div", { class: "block-fields" }, textIn(d, "title", "Überschrift, z. B. Bleib auf dem Laufenden", 80), textIn(d, "text", "Optionaler Text, z. B. Neue Releases direkt ins Postfach", 200), textIn(d, "button", "Beschriftung des Knopfs", 24),
-          h("p", { class: "muted tiny", text: "Die Einwilligung (mit Link zur Datenschutzerklärung) und die Bestätigungs-Mail (Double-Opt-in) laufen automatisch. Die Fans findest du links unter „Fans“." }));
+          h("p", { class: "muted tiny", text: "Der Block erscheint erst, wenn der Mail-Versand eingerichtet ist. Die Einwilligung (mit Link zur Datenschutzerklärung) und die Bestätigungs-Mail (Double-Opt-in) laufen automatisch. Die Fans findest du links unter „Fans“." }));
       }
       if (b.kind === "video") {
         var vu = h("input", { placeholder: "YouTube, Vimeo, Spotify, SoundCloud, Apple Music oder Deezer-Link" });
