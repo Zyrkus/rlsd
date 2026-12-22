@@ -13,6 +13,7 @@ import { scanCache } from "../../_lib/scan-cache.js";
 import { nextRescan, runRescan } from "../../_lib/rescan.js";
 import * as ads from "../../_lib/ads.js";
 import { proxied } from "../../_lib/images.js";
+import { shareToken, SHARE_MINUTES } from "../../_lib/share-token.js";
 import { SERVICES, GROUPS } from "../../_lib/services.js";
 import { mailConfigured } from "../../_lib/mail.js";
 import { sanitizeBlocks } from "../../_lib/blocks.js";
@@ -177,9 +178,10 @@ export async function onRequest(context) {
         if (!UUID.test(body.workspace_id || "") || !can(access, body.workspace_id, "editor")) return fail(403, "Dafür fehlt dir die Berechtigung.");
         return await saveLink(env, null, body, access);
       }
-      if ((parts.length === 2 || (parts.length === 3 && (parts[2] === "dismiss-suggestion" || parts[2] === "short"))) && UUID.test(parts[1])) {
+      if ((parts.length === 2 || (parts.length === 3 && (parts[2] === "dismiss-suggestion" || parts[2] === "short" || parts[2] === "share-token"))) && UUID.test(parts[1])) {
         const wsId = await workspaceOf(env, "links", parts[1]);
         if (!wsId || !can(access, wsId, "viewer")) return fail(404, "Link nicht gefunden.");
+        if (method === "GET" && parts[2] === "share-token") return json({ token: await shareToken(env, parts[1]), minutes: SHARE_MINUTES });
         if (method === "GET") return await getLink(env, parts[1], roleIn(access, wsId));
         if (!can(access, wsId, "editor")) return fail(403, "Dafür fehlt dir die Berechtigung.");
         if (method === "PUT" && parts.length === 2) return await saveLink(env, parts[1], await request.json(), access);
