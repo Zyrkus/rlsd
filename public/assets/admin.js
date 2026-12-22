@@ -1952,17 +1952,21 @@
         var chSel = h("select", null, [{ code: "", name: "Standard-Link" }].concat(channels).map(function (c) { return h("option", { value: c.code, text: c.name }); }));
         var camp = h("input", { placeholder: "Kampagnenname, z. B. winter-release", maxlength: "60" });
         var out = h("code", { class: "camp-out" });
+        var svcs = (data.link_destinations || []).filter(function (d) { return d.url && !d.country && d.service !== "custom"; }).map(function (d) { return d.service; });
+        svcs = svcs.filter(function (x, i) { return svcs.indexOf(x) === i; });
+        var goSel = h("select", null, h("option", { value: "", text: "Ziel: Zwischenseite (Standard)" }),
+          svcs.map(function (k) { return h("option", { value: k, text: "Direkt zu " + ((SVC[k] || {}).label || k) }); }));
         function build() {
           var name = camp.value.toLowerCase().replace(/[^a-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60);
-          var u = url + (chSel.value ? "/" + chSel.value : "") + (name ? "?utm_campaign=" + encodeURIComponent(name) : "");
+          var u = url + (chSel.value ? "/" + chSel.value : "") + (goSel.value ? "/" + goSel.value : "") + (name ? "?utm_campaign=" + encodeURIComponent(name) : "");
           out.textContent = u.replace(/^https?:\/\//, "");
           return u;
         }
-        chSel.addEventListener("change", build); camp.addEventListener("input", build); build();
+        chSel.addEventListener("change", build); goSel.addEventListener("change", build); camp.addEventListener("input", build); build();
         return h("div", { class: "camp-box" },
           h("h3", { text: "Kampagnen-Link bauen" }),
-          h("p", { class: "muted small", text: "Wähle den Kanal und gib der Kampagne einen Namen. Im Dashboard erscheint sie unter „Kampagnen“." }),
-          h("div", { class: "camp-row" }, chSel, camp),
+          h("p", { class: "muted small", text: "Wähle Kanal und Ziel und gib der Kampagne einen Namen. „Direkt zu …“ überspringt die Zwischenseite, dann sendet RLSD nur nach früherer Zustimmung Ereignisse an Meta/TikTok. Für Anzeigen die Zwischenseite wählen." }),
+          h("div", { class: "camp-row" }, chSel, goSel, camp),
           h("div", { class: "camp-result" }, out,
             h("button", { type: "button", class: "icon-btn", title: "Kopieren", text: "⧉", onclick: function () { copy(build()); } })));
       })(),
