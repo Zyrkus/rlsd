@@ -27,6 +27,9 @@ export function mainHost(env) {
 // Hosts, die nie als Kundendomain eingetragen werden dürfen
 export function isReservedHost(env, host) {
   if (host === mainHost(env)) return true;
+  // Die eigene Kurzdomain samt Subdomains (www.rlsd.me …) gehört dem Betreiber
+  const own = String(env.SHORT_HOST || "").toLowerCase();
+  if (own && (host === own || host.endsWith("." + own))) return true;
   if (/(^|\.)(pages\.dev|workers\.dev|localhost|local|internal|test|example)$/.test(host)) return true;
   if (/^\d+(\.\d+){3}$/.test(host)) return true;
   return false;

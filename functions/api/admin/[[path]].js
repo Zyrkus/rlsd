@@ -16,7 +16,7 @@ import { proxied } from "../../_lib/images.js";
 import { SERVICES, GROUPS } from "../../_lib/services.js";
 import { mailConfigured } from "../../_lib/mail.js";
 import { sanitizeBlocks } from "../../_lib/blocks.js";
-import { validateCustomHost, validateShortCode, checkDns, cnameTarget, pagesEnabled, pagesAddDomain, pagesGetDomain, pagesRemoveDomain, clearHostCache } from "../../_lib/domains.js";
+import { SHORT, validateCustomHost, validateShortCode, checkDns, cnameTarget, pagesEnabled, pagesAddDomain, pagesGetDomain, pagesRemoveDomain, clearHostCache } from "../../_lib/domains.js";
 
 const SLUG = /^[a-z0-9][a-z0-9-]{0,79}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -85,8 +85,11 @@ export async function onRequest(context) {
     }
     if (parts[0] === "login" && parts[1] === "verify" && method === "POST") {
       const body = await request.json().catch(() => ({}));
+      const key = await loginKey(env, request);
+      if (await loginBlocked(env, key)) return fail(429, "Zu viele Fehlversuche. Bitte in 15 Minuten noch einmal versuchen.", "code");
       const who = await verifyLoginCode(env, body.email, body.code);
       if (!who) {
+        await noteLoginFailure(env, key);
         await new Promise((r) => setTimeout(r, 600));
         return fail(401, "Der Code ist falsch oder abgelaufen.", "code");
       }
@@ -332,7 +335,7 @@ async function createWorkspace(env, body, access) {
   if (!SLUG.test(slug)) return fail(400, "Kurzname: nur Kleinbuchstaben, Zahlen und Bindestriche.", "slug");
   if (RESERVED.has(slug)) return fail(400, `„${slug}“ ist reserviert.`, "slug");
   const [alias] = await select(env, "workspace_slug_aliases", `select=workspace_id&slug=eq.${slug}&limit=1`);
-  if (alias) return fail(409, `Die URL „${slug}“ ist schon vergeben.`, "slug");
+  if (alias || (await isShortCode(env, slug))) return fail(409, `Die URL „${slug}“ ist schon vergeben.`, "slug");
   const [ws] = await insertReturning(env, "workspaces", [{ name, slug, ...(account ? { account_id: account.id } : {}) }]);
   return json(ws, 201);
 }
@@ -456,7 +459,7 @@ async function updateWorkspace(env, slug, body) {
     if (newSlug !== ws.slug) {
       const [taken] = await select(env, "workspaces", `select=id&slug=eq.${newSlug}&limit=1`);
       const [alias] = await select(env, "workspace_slug_aliases", `select=workspace_id&slug=eq.${newSlug}&limit=1`);
-      if (taken || (alias && alias.workspace_id !== ws.id)) return fail(409, `Die URL „${newSlug}“ ist schon vergeben.`, "slug");
+      if (taken || (alias && alias.workspace_id !== ws.id) || (await isShortCode(env, newSlug))) return fail(409, `Die URL „${newSlug}“ ist schon vergeben.`, "slug");
     }
   }
   // Impressum hier anlegen (für Kunden ohne eigene Website)
@@ -540,18 +543,23 @@ async function exportWorkspace(env, slug, params) {
   const kind = params.get("kind") === "visits" ? "visits" : "clicks";
   const days = Math.min(Math.max(parseInt(params.get("days") || "90", 10) || 90, 1), 730);
   const since = new Date(Date.now() - days * 864e5).toISOString();
-  const links = await select(env, "links", `select=id,slug,title,artist&workspace_id=eq.${ws.id}`);
+  const links = await selectAll(env, "links", `select=id,slug,title,artist&workspace_id=eq.${ws.id}&order=id.asc`);
   const byId = Object.fromEntries(links.map((l) => [l.id, l]));
   const cols =
     kind === "visits"
       ? ["ts", "link_id", "channel_code", "country", "device", "referrer_host", "utm_source", "utm_medium", "utm_campaign", "utm_content", "consent"]
       : ["ts", "link_id", "service", "channel_code", "country", "device", "utm_campaign", "utm_content", "consent"];
-  let rows = [];
-  // In Blöcken laden, damit große Kataloge nicht an der Zeilengrenze der Datenbank scheitern
-  for (let i = 0; i < links.length; i += 80) {
-    const ids = links.slice(i, i + 80).map((l) => l.id).join(",");
-    const part = await select(env, kind, `select=${cols.join(",")}&link_id=in.(${ids})&ts=gte.${encodeURIComponent(since)}&order=ts.desc&limit=50000`);
-    rows = rows.concat(part);
+  // Die Datenbank liefert höchstens 1000 Zeilen je Anfrage, Cloudflare erlaubt nur begrenzt viele Anfragen:
+  // blätternd laden, höchstens 40 Seiten. Wird es mehr, sagt die Datei das in der letzten Zeile.
+  let rows = [], budget = 40, cut = false;
+  for (const part of chunks(links.map((l) => l.id), 200)) {
+    for (let offset = 0; ; offset += 1000) {
+      if (budget-- <= 0) { cut = true; break; }
+      const page = await select(env, kind, `select=${cols.join(",")}&link_id=in.(${part.join(",")})&ts=gte.${encodeURIComponent(since)}&order=ts.desc,id.desc&limit=1000&offset=${offset}`);
+      rows = rows.concat(page);
+      if (page.length < 1000) break;
+    }
+    if (cut) break;
   }
   rows.sort((a, b) => (a.ts < b.ts ? 1 : -1));
   const head =
@@ -572,6 +580,7 @@ async function exportWorkspace(env, slug, params) {
         : [r.service, r.channel_code, r.country, r.device, r.utm_campaign, r.utm_content, r.consent ? "ja" : "nein"];
     return base.concat(rest).map(cell).join(";");
   });
+  if (cut) lines.push("Liste gekürzt: zu viele Zeilen. Bitte einen kürzeren Zeitraum wählen.");
   const csv = "\uFEFF" + [head.join(";")].concat(lines).join("\r\n");
   const file = `${ws.slug}-${kind === "visits" ? "besuche" : "klicks"}-${days}-tage.csv`;
   return new Response(csv, {
@@ -588,7 +597,7 @@ async function fansRoute(env, ws, rest, method, params) {
     const filter = `workspace_id=eq.${ws.id}${status ? `&status=eq.${status}` : ""}${q ? `&email=ilike.*${q}*` : ""}`;
     const rows = await select(env, "fans", `select=id,email,status,created_at,confirmed_at,link_id,channel_code&${filter}&order=created_at.desc&limit=200`);
     const counts = { pending: 0, confirmed: 0, unsubscribed: 0 };
-    const all = await select(env, "fans", `select=status&workspace_id=eq.${ws.id}&limit=100000`);
+    const all = await selectAll(env, "fans", `select=status&workspace_id=eq.${ws.id}&order=id.asc`);
     for (const f of all) counts[f.status] = (counts[f.status] || 0) + 1;
     const ids = [...new Set(rows.map((r) => r.link_id).filter(Boolean))];
     const links = ids.length ? await select(env, "links", `select=id,title,slug&id=in.(${ids.join(",")})`) : [];
@@ -604,9 +613,10 @@ async function fansRoute(env, ws, rest, method, params) {
 
 async function exportFans(env, ws, params) {
   const only = params.get("status") === "all" ? "" : "&status=eq.confirmed";
-  const rows = await select(env, "fans", `select=email,status,created_at,confirmed_at,unsubscribed_at,link_id,channel_code,country,consent_text&workspace_id=eq.${ws.id}${only}&order=created_at.desc&limit=100000`);
+  const rows = await selectAll(env, "fans", `select=email,status,created_at,confirmed_at,unsubscribed_at,link_id,channel_code,country,consent_text&workspace_id=eq.${ws.id}${only}&order=created_at.desc,id.asc`);
   const ids = [...new Set(rows.map((r) => r.link_id).filter(Boolean))];
-  const links = ids.length ? await select(env, "links", `select=id,slug&id=in.(${ids.join(",")})`) : [];
+  const links = [];
+  for (const part of chunks(ids, 200)) links.push(...(await select(env, "links", `select=id,slug&id=in.(${part.join(",")})`)));
   const byId = Object.fromEntries(links.map((l) => [l.id, l.slug]));
   const cell = (v) => {
     let t = v === null || v === undefined ? "" : String(v);
@@ -668,6 +678,8 @@ async function addDefaultChannels(env, wsSlug) {
 
 // Auswertung für das Dashboard: Verlauf pro Tag, Vergleich mit dem Zeitraum davor, Top-Links, Dienste und Kanäle.
 // Nutzt nur vorhandene Ansichten (keine neue Migration nötig). Dienste/Kanäle gibt es dort nur für 30 Tage.
+const chunks = (list, n) => Array.from({ length: Math.ceil(list.length / n) }, (_, i) => list.slice(i * n, i * n + n));
+
 async function selectAll(env, table, query) {
   const out = [];
   for (let page = 0; page < 30; page++) {
@@ -714,7 +726,7 @@ export function shapeBreakdown(br, channels = []) {
 // Besucher, Quellen, Kampagnen, Länder, Geräte, Dienste und Server-Ereignisse – über die Datenbankfunktion rlsd_breakdown.
 export async function statsWorkspace(env, ws, params) {
   const days = [7, 30, 90].includes(Number(params.get("days"))) ? Number(params.get("days")) : 30;
-  const links = await select(env, "links", `select=id,slug,title,artist,cover_url&workspace_id=eq.${ws.id}`);
+  const links = await selectAll(env, "links", `select=id,slug,title,artist,cover_url&workspace_id=eq.${ws.id}&order=id.asc`);
   const zero = { visits: 0, visitors: 0, clicks: 0, clickers: 0, spotify_clicks: 0, consent_visits: 0 };
   const empty = { days, daily: [], totals: zero, previous: zero, links: [], services: [], channels: [], sources: [], campaigns: [], countries: [], devices: [], referrers: [], server_events: [] };
   if (!links.length) return json(empty);
@@ -990,13 +1002,13 @@ async function getWorkspace(env, slug, myRole) {
   const [ws] = await select(env, "workspaces", `select=id,slug,name,plan,logo_url,legal_name,imprint_url,privacy_url,imprint,channels(id,code,name,kind,position),workspace_domains(id,host,status,checked_at)&slug=eq.${encodeURIComponent(slug)}`);
   if (!ws) return fail(404, "Workspace nicht gefunden.");
   ws.channels = (ws.channels || []).sort((a, b) => a.code.localeCompare(b.code));
-  const links = await select(
+  const links = await selectAll(
     env,
     "links",
-    `select=id,slug,short_code,type,title,artist,cover_url,status,release_date,tags,scan_missing,scan_found,last_scan_at,created_at,updated_at,link_destinations(service,country)&workspace_id=eq.${ws.id}&order=updated_at.desc`
+    `select=id,slug,short_code,type,title,artist,cover_url,status,release_date,tags,scan_missing,scan_found,last_scan_at,created_at,updated_at,link_destinations(service,country)&workspace_id=eq.${ws.id}&order=updated_at.desc,id.asc`
   );
-  const ids = links.map((l) => l.id);
-  const totals = ids.length ? await select(env, "link_totals_30d", `select=*&link_id=in.(${ids.join(",")})`) : [];
+  const totals = [];
+  for (const part of chunks(links.map((l) => l.id), 200)) totals.push(...(await select(env, "link_totals_30d", `select=*&link_id=in.(${part.join(",")})`)));
   const byId = Object.fromEntries(totals.map((t) => [t.link_id, t]));
   return json({ ...ws, my_role: myRole, links: links.map((l) => ({ ...l, stats: byId[l.id] || { visits: 0, clicks: 0, spotify_clicks: 0 } })) });
 }
@@ -1030,6 +1042,9 @@ async function getLink(env, id, myRole) {
   return json({ ...link, my_role: myRole, stats: { ...(totals || { visits: 0, clicks: 0, spotify_clicks: 0 }), byService, byChannel, detail } });
 }
 
+// 2026-02-30 sieht wie ein Datum aus, die Datenbank lehnt es aber ab – dann wären beim Speichern Daten verloren
+const isDay = (v) => /^\d{4}-\d{2}-\d{2}$/.test(v || "") && !Number.isNaN(Date.parse(v)) && new Date(v + "T00:00:00Z").toISOString().slice(0, 10) === v;
+
 function validateLink(body) {
   const errors = [];
   const slug = slugify(body.slug);
@@ -1039,7 +1054,7 @@ function validateLink(body) {
 
   if (!TYPES.includes(body.type)) errors.push(["type", "Unbekannter Link-Typ."]);
   if (!STATUSES.includes(body.status)) errors.push(["status", "Unbekannter Status."]);
-  if (body.type === "prerelease" && !/^\d{4}-\d{2}-\d{2}$/.test(body.release_date || ""))
+  if (body.type === "prerelease" && !isDay(body.release_date))
     errors.push(["release_date", "Für einen Pre-Release bitte das Release-Datum angeben."]);
   if (body.cover_url && !/^https:\/\//.test(body.cover_url)) errors.push(["cover_url", "Cover-URL muss mit https:// beginnen."]);
   const accent = /^#[0-9a-fA-F]{6}$/.test(body.theme?.accent || "") ? body.theme.accent : null;
@@ -1084,7 +1099,7 @@ function validateLink(body) {
   const shows = [];
   (Array.isArray(body.shows) ? body.shows : []).forEach((sh, i) => {
     if (!sh || (!sh.title && !sh.starts_on && !sh.ticket_url)) return;
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(sh.starts_on || "")) errors.push([`show-${i}`, `Show ${i + 1}: Bitte ein Datum angeben.`]);
+    if (!isDay(sh.starts_on)) errors.push([`show-${i}`, `Show ${i + 1}: Bitte ein Datum angeben.`]);
     if (!clean(sh.title)) errors.push([`show-${i}`, `Show ${i + 1}: Bitte Stadt oder Titel angeben.`]);
     if (sh.ticket_url && !/^https:\/\/\S+$/.test(sh.ticket_url)) errors.push([`show-${i}`, `Show ${i + 1}: Ticket-URL muss mit https:// beginnen.`]);
     shows.push({
@@ -1104,7 +1119,7 @@ function validateLink(body) {
     title: clean(body.title, 200),
     artist: clean(body.artist, 200),
     cover_url: clean(body.cover_url, 500),
-    release_date: /^\d{4}-\d{2}-\d{2}$/.test(body.release_date || "") ? body.release_date : null,
+    release_date: isDay(body.release_date) ? body.release_date : null,
     upc: clean(body.upc, 20),
     isrc: clean(body.isrc, 20),
     theme: { ...(accent ? { accent } : {}), style, scheme, ...(bgSrc !== "default" ? { bg_src: bgSrc, bg_dim: bgDim, bg_blur: bgBlur, bg_fade: bgFade } : {}), ...(bgImage ? { bg_image: bgImage } : {}) },
@@ -1155,10 +1170,28 @@ async function saveLink(env, id, body, access) {
     await insert(env, "link_shows", shows.map((sh) => ({ ...sh, link_id: saved.id })));
   }
   if (blockCheck) {
+    if (blockCheck.blocks.length) {
+      const foreign = await select(env, "link_blocks", `select=id&id=in.(${blockCheck.blocks.map((b) => b.id).join(",")})&link_id=neq.${saved.id}`);
+      const used = new Set(foreign.map((r) => r.id));
+      for (const b of blockCheck.blocks) if (used.has(b.id)) b.id = crypto.randomUUID();
+    }
     await remove(env, "link_blocks", `link_id=eq.${saved.id}`);
     if (blockCheck.blocks.length && link.type === "bio") await insert(env, "link_blocks", blockCheck.blocks.map((b) => ({ ...b, link_id: saved.id })));
   }
   return json(saved, id ? 200 : 201);
+}
+
+async function isWorkspaceSlug(env, value) {
+  const [ws] = await select(env, "workspaces", `select=id&slug=eq.${value}&limit=1`);
+  const [alias] = await select(env, "workspace_slug_aliases", `select=workspace_id&slug=eq.${value}&limit=1`);
+  return !!(ws || alias);
+}
+
+async function isShortCode(env, value) {
+  if (!SHORT.test(value)) return false;
+  const [link] = await select(env, "links", `select=id&short_code=eq.${value}&limit=1`);
+  const [alias] = await select(env, "link_short_aliases", `select=link_id&code=eq.${value}&limit=1`);
+  return !!(link || alias);
 }
 
 // Kurzcode eines Links ändern. Der alte Code bleibt als Alias gültig, damit gedruckte QR-Codes weiter funktionieren.
@@ -1172,6 +1205,7 @@ async function setShortCode(env, id, body) {
   if (al && al.link_id !== id) return fail(409, "Dieser Kurzcode ist schon vergeben.", "short_code");
   const [taken] = await select(env, "links", `select=id&short_code=eq.${encodeURIComponent(v.code)}`);
   if (taken) return fail(409, "Dieser Kurzcode ist schon vergeben.", "short_code");
+  if (await isWorkspaceSlug(env, v.code)) return fail(409, "Dieser Kurzcode ist schon vergeben.", "short_code");
   if (al) await remove(env, "link_short_aliases", `code=eq.${encodeURIComponent(v.code)}`);
   await update(env, "links", `id=eq.${id}`, { short_code: v.code });
   await insert(env, "link_short_aliases", [{ code: cur.short_code, link_id: id }]).catch(() => {});
