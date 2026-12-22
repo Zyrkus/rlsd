@@ -558,7 +558,11 @@
   }
 
   function openShare(link, url) {
-    window.rlsdShare.open(link, url, { h: h, modal: modalBox, toast: toast, copy: copy, slugify: slugify });
+    // Ziel des QR-Codes: kurz gültige Teilen-Seite ohne Anmeldung
+    var phoneLink = link.id ? function () {
+      return api("links/" + link.id + "/share-token").then(function (d) { return location.origin + "/assets/teilen#" + d.token; });
+    } : null;
+    window.rlsdShare.open(link, url, { h: h, modal: modalBox, toast: toast, copy: copy, slugify: slugify, phoneLink: phoneLink });
   }
 
   // ---------- Workspace ----------
@@ -670,7 +674,7 @@
       }
       function actions(l, url) {
         return [
-          h("button", { class: "btn small", type: "button", text: "Teilen", title: "Story- und Quadrat-Bild zum Link", onclick: function () { openShare(l, url); } }),
+          h("button", { class: "btn small", type: "button", text: "Teilen", title: "Story- und Beitragsbild zum Link", onclick: function () { openShare(l, url); } }),
           h("button", { class: "icon-btn", type: "button", title: "Link kopieren", "aria-label": "Link kopieren", text: "⧉", onclick: function () { copy(url); } }),
           h("a", { class: "icon-btn", href: url, target: "_blank", rel: "noopener", title: "Öffnen", "aria-label": "Öffnen", text: "↗" }),
         ].concat(isEditor && (l.type === "release" || l.type === "prerelease") ? [
@@ -2670,15 +2674,6 @@
   }
 
   // ---------- Router ----------
-  // Ziel des QR-Codes im Teilen-Fenster: Workspace zeigen und dort das Fenster zu diesem Link öffnen
-  function viewShare(id) {
-    return api("links/" + encodeURIComponent(id)).then(function (link) {
-      var slug = link.workspaces.slug;
-      history.replaceState(null, "", location.pathname + location.search + "#/w/" + encodeURIComponent(slug));
-      return viewWorkspace(slug).then(function () { openShare(link, linkUrl(slug, link.slug, link.short_code)); });
-    });
-  }
-
   function route() {
     window.onbeforeunload = null;
     document.querySelectorAll(".overlay").forEach(function (o) { o.remove(); });
@@ -2692,7 +2687,6 @@
     else if (p[0] === "w" && p[1] && WS_PAGES[p[2]]) job = viewWsPage(decodeURIComponent(p[1]), p[2]);
     else if (p[0] === "w" && p[1]) job = viewWorkspace(decodeURIComponent(p[1]));
     else if (p[0] === "l" && p[1]) job = viewEditor(p[1]);
-    else if (p[0] === "s" && p[1]) job = viewShare(p[1]);
     else job = viewHome();
     job.then(function () { window.scrollTo(0, 0); }).catch(function (err) {
       onError(err);

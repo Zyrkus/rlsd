@@ -1,11 +1,11 @@
-// Teilen-Karte: fertiges Story- und Quadrat-Bild zu jedem Link, unten klein der Schriftzug RLSD. Die Adresse steht nicht im Bild, sie geht als Text mit.
+// Teilen-Karte: fertiges Story-Bild (9:16) und Beitragsbild (3:4) zu jedem Link, unten klein der Schriftzug RLSD. Die Adresse steht nicht im Bild, sie geht als Text mit.
 // Alles entsteht im Browser (Zeichenhilfen aus ads.js), es geht nichts an fremde Dienste.
 (function () {
   "use strict";
   var FORMATS = [
     // Story: Metas Schutzzonen (oben 14 %, unten 20 %, seitlich 6 %), unter dem Titel bleibt Platz für den Link-Sticker
     { key: "story", label: "Story 9:16", w: 1080, h: 1920, logo: 1500, top: 270, sticker: 170, max: 820 },
-    { key: "square", label: "Quadrat 1:1", w: 1080, h: 1080, logo: 1018, top: 56, sticker: 0, max: 700 },
+    { key: "post", label: "Beitrag 3:4", w: 1080, h: 1440, logo: 1360, top: 90, sticker: 0, max: 880 },
   ];
   var BACKGROUNDS = [["color", "Coverfarbe"], ["dark", "Dunkel"], ["light", "Hell"], ["cover", "Cover"], ["image", "Eigenes Foto"]];
   // Bei Foto-Hintergründen dieselben Regler wie im Link-Editor
@@ -225,15 +225,20 @@
       ].map(function (t) { return h("li", { text: t }); })),
       h("p", { class: "muted small", text: "Nur über den Sticker ist der Link in der Story antippbar." }));
 
-    // Am Rechner: per QR-Code dieses Fenster am Handy öffnen und von dort posten.
-    // Der Code enthält nur die Adresse, angemeldet werden muss man am Handy selbst.
+    // Am Rechner: per QR-Code die Bilder am Handy holen und von dort posten.
+    // Der Code führt auf eine Seite nur für diesen Link, ohne Anmeldung und nur kurz gültig.
     var phone = null;
-    if (link.id && typeof qrcode === "function" && window.matchMedia("(pointer: fine)").matches) {
-      var qr = qrcode(0, "M"); qr.addData(location.origin + "/admin#/s/" + link.id); qr.make();
-      var code = h("div", { class: "sharecard-qr" });
-      code.innerHTML = qr.createSvgTag({ cellSize: 4, margin: 2, scalable: true }); // SVG aus der Bibliothek, Inhalt = eigene Adresse
-      phone = h("div", { class: "sharecard-phone" }, code, h("div", null, h("b", { text: "Am Handy posten" }),
-        h("p", { class: "muted small", text: "Mit der Handy-Kamera scannen, dann öffnet sich dieses Fenster dort. Beim ersten Mal einmal mit E-Mail-Code anmelden." })));
+    if (ui.phoneLink && link.status === "published" && typeof qrcode === "function" && window.matchMedia("(pointer: fine)").matches) {
+      phone = h("div", { class: "sharecard-phone", hidden: true });
+      ui.phoneLink().then(function (address) {
+        var qr = qrcode(0, "M"); qr.addData(address); qr.make();
+        var code = h("div", { class: "sharecard-qr" });
+        code.innerHTML = qr.createSvgTag({ cellSize: 4, margin: 2, scalable: true }); // SVG aus der Bibliothek, Inhalt = eigene Adresse
+        phone.appendChild(code);
+        phone.appendChild(h("div", null, h("b", { text: "Am Handy posten" }),
+          h("p", { class: "muted small", text: "Mit der Handy-Kamera scannen. Dort öffnen sich nur die Teilen-Bilder zu diesem Link, ohne Anmeldung. Der Code gilt 30 Minuten." })));
+        phone.hidden = false;
+      }).catch(function () { /* ohne QR-Code weiter */ });
     }
     var grid = h("div", { class: "sharecard-grid" }, views.map(function (v) { return v.el; }));
 
