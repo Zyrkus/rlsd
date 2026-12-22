@@ -1,11 +1,11 @@
-// Teilen-Karte: fertiges Story- und Quadrat-Bild zu jedem Link, unten klein die Kurzadresse.
+// Teilen-Karte: fertiges Story- und Quadrat-Bild zu jedem Link, unten die Kurzadresse und das kleine RLSD-Zeichen.
 // Alles entsteht im Browser (Zeichenhilfen aus ads.js), es geht nichts an fremde Dienste.
 (function () {
   "use strict";
   var FORMATS = [
     // Story: oben und unten liegen Name und Antwortfeld der App, unter dem Titel bleibt Platz für den Link-Sticker
-    { key: "story", label: "Story 9:16", w: 1080, h: 1920, top: 260, url: 1640, sticker: 250, max: 820 },
-    { key: "square", label: "Quadrat 1:1", w: 1080, h: 1080, top: 56, url: 1010, sticker: 0, max: 700 },
+    { key: "story", label: "Story 9:16", w: 1080, h: 1920, logo: 1680, top: 260, url: 1600, sticker: 240, max: 820 },
+    { key: "square", label: "Quadrat 1:1", w: 1080, h: 1080, logo: 1028, top: 56, url: 965, sticker: 0, max: 700 },
   ];
   var BACKGROUNDS = [["color", "Coverfarbe"], ["dark", "Dunkel"], ["light", "Hell"], ["cover", "Cover"], ["image", "Eigenes Foto"]];
   // Bei Foto-Hintergründen dieselben Regler wie im Link-Editor
@@ -18,6 +18,24 @@
       if (link.release_date > today) return "Ab " + link.release_date.slice(8, 10) + "." + link.release_date.slice(5, 7) + ".";
     }
     return { release: "Jetzt draußen", prerelease: "Bald", playlist: "Playlist", bio: "Alle Links", podcast: "Podcast", tour: "Live" }[link.type] || "";
+  }
+
+  // Kurztext zum Mitschicken (WhatsApp, Nachricht, Post); der Link steht darunter
+  function textFor(link, url) {
+    var badge = badgeFor(link), name = [link.artist, link.title || link.slug].filter(Boolean).join(" – ");
+    if (link.type === "playlist" || link.type === "bio") name = link.title || link.slug || "";
+    var age = link.release_date ? (Date.now() - new Date(link.release_date).getTime()) / 86400000 : 0;
+    var lead = badge === "Jetzt draußen" ? (age > 30 ? "Jetzt anhören" : "Neu draußen") : badge === "Bald" ? "Bald da" : badge;
+    return (lead ? lead + ": " : "") + name + "\n" + url;
+  }
+
+  // Kleines Zeichen: flaches Quadrat und Schriftzug, wie im Tool
+  function logo(x, W, y, color) {
+    var s = 28, gap = 11;
+    x.font = "800 30px " + SANS;
+    var left = (W - s - gap - x.measureText("RLSD").width) / 2;
+    x.fillStyle = color; x.beginPath(); x.roundRect(left, y - s / 2, s, s, 9); x.fill();
+    x.textAlign = "left"; x.textBaseline = "middle"; x.fillText("RLSD", left + s + gap, y + 1);
   }
 
   // Startwerte: so wie der Hintergrund der Linkseite eingestellt ist
@@ -79,6 +97,7 @@
     while (fs > 22 && x.measureText(o.url).width > W - 140) { fs -= 2; x.font = "600 " + fs + "px " + SANS; }
     x.fillStyle = p.sub; x.textAlign = "center"; x.textBaseline = "middle";
     x.fillText(o.url, W / 2, fmt.url);
+    logo(x, W, fmt.logo, p.ink);
   }
 
   // ui: { h, modal, toast, copy, slugify }. link: Titel, Artist, Typ, share_cover, status.
@@ -88,6 +107,8 @@
     var look = startLook(link);
     var badge = h("input", { maxlength: 40, placeholder: "z. B. Neue Single" });
     badge.value = badgeFor(link);
+    var message = h("textarea", { rows: 3, maxlength: 500, "aria-label": "Text zum Mitschicken" });
+    message.value = textFor(link, url);
     var canShare = false;
     try { canShare = !!navigator.canShare && navigator.canShare({ files: [new File([""], "a.png", { type: "image/png" })] }); } catch (e) { /* kein Datei-Teilen */ }
 
@@ -102,8 +123,11 @@
       // Direkt ans Handy-Menü (Instagram, WhatsApp …); der Link liegt dann schon in der Zwischenablage
       var send = canShare ? h("button", { type: "button", class: "btn small primary", text: "Teilen", disabled: true, onclick: function () {
         var file = files[f.key]; if (!file) return;
-        ui.copy(url);
-        navigator.share({ files: [file] }).catch(function (err) { if (err.name !== "AbortError") ui.toast("Teilen ging nicht, bitte herunterladen", "err"); });
+        // Story: nur der Link in die Zwischenablage (für den Sticker), Quadrat: Bild mit Kurztext
+        var data = { files: [file] };
+        if (f.sticker) ui.copy(url);
+        else { data.text = message.value; ui.copy(message.value, "Text kopiert"); }
+        navigator.share(data).catch(function (err) { if (err.name !== "AbortError") ui.toast("Teilen ging nicht, bitte herunterladen", "err"); });
       } }) : null;
       var el = h("figure", { class: "sharecard-item " + f.key },
         h("div", { class: "sharecard-frame" }, canvas, f.sticker ? h("span", { class: "sharecard-sticker", text: "Platz für den Link-Sticker" }) : null),
@@ -174,6 +198,12 @@
       h("div", { class: "share" }, h("code", { text: short }), h("button", { type: "button", class: "btn small", text: "Link kopieren", onclick: function () { ui.copy(url); } })),
       h("div", { class: "sharecard-options" }, h("label", { class: "field" }, h("span", { text: "Zeile über dem Titel" }), badge), looks),
       h("div", { class: "sharecard-grid" }, views.map(function (v) { return v.el; })),
+      h("div", { class: "field sharecard-text" }, h("span", { class: "sharecard-label", text: "Text zum Mitschicken" }), message,
+        h("div", { class: "sharecard-buttons" },
+          h("button", { type: "button", class: "btn small", text: "Text kopieren", onclick: function () { ui.copy(message.value, "Text kopiert"); } }),
+          navigator.share ? h("button", { type: "button", class: "btn small", text: "Als Nachricht senden", onclick: function () {
+            navigator.share({ text: message.value }).catch(function (err) { if (err.name !== "AbortError") ui.toast("Senden ging nicht, bitte kopieren", "err"); });
+          } }) : null)),
       h("div", { class: "modal-actions" }, h("button", { type: "button", class: "btn", text: "Schließen", onclick: function () { modal.close(); } }))));
 
     sync();

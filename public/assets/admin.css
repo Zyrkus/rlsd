@@ -693,6 +693,8 @@ ul.plain li{padding:4px 0}
 .sharecard-fx{display:flex;flex-wrap:wrap;gap:10px 16px}
 .sharecard-fx[hidden],.sharecard .btn[hidden]{display:none}
 .sharecard-fx .field{margin:0}
+.sharecard-text{display:flex;flex-direction:column;gap:8px;margin:0}
+.sharecard-text textarea{width:100%;resize:vertical}
 .sharecard-grid{display:grid;grid-template-columns:minmax(0,9fr) minmax(0,16fr);gap:16px;align-items:start}
 .sharecard-item{margin:0;display:grid;gap:8px;min-width:0}
 .sharecard-frame{position:relative}
