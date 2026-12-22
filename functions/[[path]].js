@@ -227,7 +227,7 @@ export async function onRequestGet(context) {
     blockReleases,
     autoReleases,
   });
-  return new Response(html, { headers: htmlHeaders(60) });
+  return new Response(html, { headers: htmlHeaders(0, 15) });
 }
 
 async function handleClick(context, url, parts) {
@@ -399,10 +399,12 @@ function notFound(brand) {
   return new Response(renderNotFound(brand), { status: 404, headers: htmlHeaders(30) });
 }
 
-function htmlHeaders(maxAge) {
+// maxAge: Browser, sMaxAge: gemeinsamer Zwischenspeicher (Cloudflare). Landingpages: Browser immer neu fragen, damit
+// Änderungen (z. B. neues Pixel und Cookie-Hinweis) sofort sichtbar sind.
+function htmlHeaders(maxAge, sMaxAge) {
   return {
     "Content-Type": "text/html; charset=utf-8",
-    "Cache-Control": `public, max-age=${maxAge}`,
+    "Cache-Control": `public, max-age=${maxAge}${sMaxAge != null ? `, s-maxage=${sMaxAge}, must-revalidate` : ""}`,
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "strict-origin-when-cross-origin",
   };
