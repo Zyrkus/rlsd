@@ -1013,13 +1013,13 @@ async function getWorkspace(env, slug, myRole) {
   const links = await selectAll(
     env,
     "links",
-    `select=id,slug,short_code,type,title,artist,cover_url,status,release_date,tags,scan_missing,scan_found,last_scan_at,created_at,updated_at,link_destinations(service,country)&workspace_id=eq.${ws.id}&order=updated_at.desc,id.asc`
+    `select=id,slug,short_code,type,title,artist,cover_url,theme,status,release_date,tags,scan_missing,scan_found,last_scan_at,created_at,updated_at,link_destinations(service,country)&workspace_id=eq.${ws.id}&order=updated_at.desc,id.asc`
   );
   const totals = [];
   for (const part of chunks(links.map((l) => l.id), 200)) totals.push(...(await select(env, "link_totals_30d", `select=*&link_id=in.(${part.join(",")})`)));
   const byId = Object.fromEntries(totals.map((t) => [t.link_id, t]));
   // share_cover: Cover über die eigene Adresse, damit die Teilen-Karte es im Browser als Bild speichern kann
-  return json({ ...ws, my_role: myRole, links: await Promise.all(links.map(async (l) => ({ ...l, share_cover: await proxied(env, l.cover_url), stats: byId[l.id] || { visits: 0, clicks: 0, spotify_clicks: 0 } }))) });
+  return json({ ...ws, my_role: myRole, links: await Promise.all(links.map(async (l) => ({ ...l, share_cover: await proxied(env, l.cover_url), share_bg: await proxied(env, l.theme?.bg_image), stats: byId[l.id] || { visits: 0, clicks: 0, spotify_clicks: 0 } }))) });
 }
 
 async function getLink(env, id, myRole) {
@@ -1048,7 +1048,7 @@ async function getLink(env, id, myRole) {
   // Ausführliche Auswertung (Besucher, Quellen, Länder …); fehlt die Datenbankfunktion, bleibt es bei den Summen
   const br = await rpc(env, "rlsd_breakdown", { p_links: [id], p_since: new Date(Date.now() - 30 * 864e5).toISOString() }).catch(() => null);
   const detail = br ? shapeBreakdown(br, link.workspaces?.channels || []) : null;
-  return json({ ...link, share_cover: await proxied(env, link.cover_url), my_role: myRole, stats: { ...(totals || { visits: 0, clicks: 0, spotify_clicks: 0 }), byService, byChannel, detail } });
+  return json({ ...link, share_cover: await proxied(env, link.cover_url), share_bg: await proxied(env, link.theme?.bg_image), my_role: myRole, stats: { ...(totals || { visits: 0, clicks: 0, spotify_clicks: 0 }), byService, byChannel, detail } });
 }
 
 // 2026-02-30 sieht wie ein Datum aus, die Datenbank lehnt es aber ab – dann wären beim Speichern Daten verloren
