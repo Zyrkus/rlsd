@@ -639,13 +639,12 @@ ul.plain li{padding:4px 0}
 .ad-templates button{padding:4px;border:1px solid var(--line);border-radius:10px;background:#fff;cursor:pointer;font:inherit;font-size:.75rem;color:var(--ink);display:grid;gap:4px;align-content:start}
 .ad-templates button:hover,.ad-templates button:focus-visible{border-color:var(--ink)}
 .ad-templates canvas{display:block;width:100%;height:auto;border-radius:6px;background:#eef0f7}
-.ad-videobox{display:grid;grid-template-columns:240px minmax(0,1fr);gap:20px;align-items:start;margin-top:12px}
 .ad-videobox .ad-pair{margin:12px 0}.ad-videobox .field{margin:0}
-.ad-video{display:block;width:100%;aspect-ratio:9/16;border-radius:10px;background:#0d0f14}
+.ad-videobox{margin-top:12px}.ad-videobox .segmented{display:inline-flex;margin-bottom:12px}
+.ad-video{display:block;width:220px;max-width:100%;margin:0 auto;aspect-ratio:9/16;border-radius:10px;background:#0d0f14}
 .ad-video[hidden]{display:none}
 @media (max-width:640px){
   .ad-templates{gap:6px}.ad-templates button{font-size:.66rem;padding:3px}
-  .ad-videobox{grid-template-columns:minmax(0,1fr)}.ad-videobox>div:first-child{width:220px;margin:0 auto}
   .ad-design{grid-template-columns:minmax(0,1fr)}
   .ad-grid,.ad-compose{grid-template-columns:minmax(0,1fr)}
   .ad-compose figure{width:160px;margin:0 auto}
@@ -656,21 +655,27 @@ ul.plain li{padding:4px 0}
 /* Am Handy: Symbol-Knöpfe groß genug zum Tippen */
 @media (max-width:820px){.icon-btn,.link-card .icon-btn{width:40px;height:40px}}
 .ad-section [hidden]{display:none!important}
-.ad-videobox .segmented{display:inline-flex;margin-bottom:12px}
-.ad-studio{display:grid;grid-template-columns:minmax(0,1fr);grid-template-areas:"head" "output" "edit";align-items:start}
-.ad-head{grid-area:head;min-width:0}.ad-head .field{margin:0 0 14px}
-.ad-output{grid-area:output;min-width:0}.ad-output .ad-previews{margin-top:0}
-.ad-edit{grid-area:edit;min-width:0;margin-top:16px}
+.ad-block{margin-top:24px}.ad-block h3{margin:0 0 8px;font-size:1rem}
+.ad-studio{display:flex;flex-direction:column}
+.ad-left,.ad-right{display:contents}
+.ad-studio .ad-section:not(.ad-controls-video){display:contents}
+.ad-studio .ad-section>h2{order:0}.ad-studio .ad-section>p{order:1}.ad-head{order:2}.ad-output{order:3}.ad-edit{order:4}.ad-vprev{order:5;margin-top:32px}.ad-vprev .ad-label{text-align:center}
+@media (max-width:1149px){.ad-controls-video>h2{display:none}.ad-vprev .ad-label{font-size:1.1rem}}
+.ad-head .field{margin:0 0 14px}.ad-output .ad-previews{margin-top:0}.ad-edit{margin-top:16px}
+.ad-controls-video{order:6;display:block!important;margin-top:16px}
 /* Werbung nutzt die ganze Fensterbreite */
 .main:has(.ad-tabs),.page-host:has(.ad-tabs){max-width:none}
 .ad-tabs{max-width:640px}
 .ad-panel[hidden]{display:none!important}
 @media (min-width:1150px){
   .ad-panel-campaign,.ad-panel-budget{display:grid;gap:40px;align-items:start}
-  .ad-studio{grid-template-columns:380px minmax(0,1fr);grid-template-areas:"head output" "edit output";grid-template-rows:auto 1fr;column-gap:40px}
-  .ad-output{position:sticky;top:16px}
+  .ad-studio{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:40px;align-items:start}
+  .ad-left,.ad-right,.ad-studio .ad-section:not(.ad-controls-video){display:block;min-width:0}
+  .ad-right{position:sticky;top:16px}
+  .ad-controls-video{margin-top:32px}
+  .ad-vprev{margin-top:24px}
+  .ad-vprev .ad-video{width:auto;height:clamp(280px,calc(100vh - 470px),560px)}
   .ad-panel-campaign{grid-template-columns:minmax(0,1.6fr) minmax(0,1fr)}
   .ad-panel-budget{grid-template-columns:repeat(2,minmax(0,1fr))}
   .ad-previews,.ad-templates{max-width:980px}
 }
-.ad-videobox>div:last-child{max-width:520px}
