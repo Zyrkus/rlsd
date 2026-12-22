@@ -703,7 +703,7 @@ ul.plain li{padding:4px 0}
 .sharecard-frame{position:relative}
 .sharecard-frame canvas{display:block;width:100%;height:auto;border-radius:10px;border:1px solid var(--line)}
 /* nur in der Vorschau, nicht im Bild */
-.sharecard-sticker{position:absolute;left:14%;right:14%;top:64.5%;height:9.5%;display:grid;place-items:center;text-align:center;border:1px dashed rgba(127,127,127,.8);border-radius:8px;font-size:.68rem;color:#8a8a8a}
+.sharecard-sticker{position:absolute;left:14%;right:14%;top:65.6%;height:8.9%;display:grid;place-items:center;text-align:center;border:1px dashed rgba(127,127,127,.8);border-radius:8px;font-size:.68rem;color:#8a8a8a}
 .sharecard-item figcaption{display:flex;flex-wrap:wrap;gap:6px;align-items:center;justify-content:space-between}
 .sharecard-buttons{display:flex;gap:6px}
 @media (max-width:560px){.sharecard-grid{grid-template-columns:1fr}.sharecard-item.story{max-width:260px;justify-self:center}}
@@ -721,3 +721,8 @@ ul.plain li{padding:4px 0}
 .sharecard-howto summary{cursor:pointer;font-weight:700}
 .sharecard-howto ol{margin:10px 0 6px;padding-left:20px;display:grid;gap:6px}
 .sharecard-howto p{margin:0}
+
+.sharecard-phone{display:flex;gap:14px;align-items:center;border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+.sharecard-phone p{margin:4px 0 0}
+.sharecard-qr{flex:0 0 116px;background:#fff}
+.sharecard-qr svg{display:block;width:100%;height:auto}
