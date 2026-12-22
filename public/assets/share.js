@@ -9,7 +9,8 @@
   ];
   var BACKGROUNDS = [["color", "Coverfarbe"], ["dark", "Dunkel"], ["light", "Hell"], ["cover", "Cover"], ["image", "Eigenes Foto"]];
   // Bei Foto-Hintergründen dieselben Regler wie im Link-Editor
-  var EFFECTS = [["blur", "Unschärfe", ["Keine", "Leicht", "Stark"]], ["dim", "Abdunkeln", ["Keine", "Leicht", "Stark"]], ["fade", "Fade", ["Aus", "Nach unten"]]];
+  var EFFECTS = [["blur", "Unschärfe", ["Keine", "Leicht", "Stark"]], ["dim", "Abdunkeln", ["Keine", "Leicht", "Stark"]], ["fade", "Fade", ["Aus", "Nach unten"]],
+    ["posy", "Position", ["Oben", "Mitte", "Unten"]], ["posx", "Seitlich", ["Links", "Mitte", "Rechts"]]];
   var STYLES = [["cover", "Cover"], ["vinyl", "Vinyl"], ["player", "Player"]];
   var SIZES = [[0.82, "Klein"], [1, "Normal"], [1.22, "Groß"]];
   var SANS = "system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif";
@@ -45,18 +46,29 @@
   function startLook(link) {
     var t = link.theme || {}, level = function (v, d) { return v === 0 || v === 1 || v === 2 ? v : d; };
     if (link.share_bg && (t.bg_src === "image" || (!t.bg_src && !!t.bg_image)))
-      return { bg: "image", blur: level(t.bg_blur, 0), dim: level(t.bg_dim, 1), fade: t.bg_fade ? 1 : 0 };
-    return { bg: link.share_cover ? "cover" : "color", blur: 2, dim: 1, fade: 0 };
+      return { bg: "image", blur: level(t.bg_blur, 0), dim: level(t.bg_dim, 1), fade: t.bg_fade ? 1 : 0, posx: 1, posy: 1 };
+    return { bg: link.share_cover ? "cover" : "color", blur: 2, dim: 1, fade: 0, posx: 1, posy: 1 };
+  }
+
+  // Formatfüllend an die gewählte Stelle setzen (posx/posy: 0 links bzw. oben, 1 Mitte, 2 rechts bzw. unten)
+  function cover3(x, img, W, H, posx, posy) {
+    var iw = img.naturalWidth || img.width, ih = img.naturalHeight || img.height;
+    var k = Math.max(W / iw, H / ih);
+    // Ohne Spielraum in der gewählten Richtung etwas heranzoomen, sonst hätte die Wahl keine Wirkung
+    if (posx !== 1 && iw * k < W * 1.3) k = Math.max(k, W * 1.3 / iw);
+    if (posy !== 1 && ih * k < H * 1.3) k = Math.max(k, H * 1.3 / ih);
+    x.drawImage(img, (W - iw * k) * posx / 2, (H - ih * k) * posy / 2, iw * k, ih * k);
   }
 
   // Foto formatfüllend, weichgezeichnet durch Verkleinern (ctx.filter gibt es in Safari nicht), abgedunkelt, mit Fade
   function photoBackground(x, D, img, W, H, look) {
+    var posx = look.posx == null ? 1 : look.posx, posy = look.posy == null ? 1 : look.posy;
     x.imageSmoothingQuality = "high";
     if (look.blur) {
       var f = look.blur === 2 ? 72 : 12;
       var small = document.createElement("canvas"); small.width = Math.round(W / f); small.height = Math.round(H / f);
       var sm = small.getContext("2d"); sm.imageSmoothingQuality = "high";
-      D.place(sm, img, 0, 0, small.width, small.height);
+      cover3(sm, img, small.width, small.height, posx, posy);
       // In Zweierschritten vergrößern, sonst entstehen Klötze, in denen man noch Buchstaben ahnt
       while (small.width * 2 < W) {
         var next = document.createElement("canvas"); next.width = small.width * 2; next.height = small.height * 2;
@@ -64,7 +76,7 @@
         small = next;
       }
       x.drawImage(small, -30, -30, W + 60, H + 60);
-    } else D.place(x, img, 0, 0, W, H);
+    } else cover3(x, img, W, H, posx, posy);
     x.fillStyle = "rgba(10,12,18," + [0, 0.4, 0.65][look.dim] + ")"; x.fillRect(0, 0, W, H);
     if (look.fade) {
       var g = x.createLinearGradient(0, H * 0.35, 0, H);
@@ -245,7 +257,7 @@
     // PNGs sofort erzeugen: Teilen muss direkt im Klick passieren
     function draw() {
       var mine = ++round;
-      var o = { style: style, textSize: textSize, bg: look.bg, blur: look.blur, dim: look.dim, fade: look.fade, photo: photo, badge: badge.value.trim(), title: (link.title || link.slug || "").trim(), artist: (link.artist || "").trim() };
+      var o = { style: style, textSize: textSize, bg: look.bg, blur: look.blur, dim: look.dim, fade: look.fade, posx: look.posx, posy: look.posy, photo: photo, badge: badge.value.trim(), title: (link.title || link.slug || "").trim(), artist: (link.artist || "").trim() };
       files = {};
       views.forEach(function (v) {
         render(v.canvas, v.fmt, cover, o);

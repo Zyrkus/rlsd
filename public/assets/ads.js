@@ -189,7 +189,7 @@
     var path = "workspaces/" + encodeURIComponent(ws.slug) + "/ads";
     var data = null, link = null, img = null, tab = "creative";
     // Design-Wahl je Workspace in diesem Browser merken
-    var PREF = "rlsd.ads." + ws.slug, design = { layout: "center", bg: "color", accent: "", font: "sans", icons: false, video: "cover", bars: false, vbg: "cover", vblur: 2, vdim: 1, vfade: 0, tsize: 1, vsize: 1 };
+    var PREF = "rlsd.ads." + ws.slug, design = { layout: "center", bg: "color", accent: "", font: "sans", icons: false, video: "cover", bars: false, vbg: "cover", vblur: 2, vdim: 1, vfade: 0, vposx: 1, vposy: 1, tsize: 1, vsize: 1 };
     try { var saved = JSON.parse(localStorage.getItem(PREF) || "{}"); Object.keys(design).forEach(function (k) { if (typeof saved[k] === typeof design[k]) design[k] = saved[k]; }); } catch (e) { /* egal */ }
     var photo = null, finished = false, credit = null, videoPhoto = null;
     var syncs = [], templateCanvases = [], styleCanvases = [];
@@ -234,7 +234,7 @@
         return (seen[k] = true);
       }).slice(0, 3).map(function (k) { return { label: ui.services[k].label, icon: ui.services[k].icon }; });
     }
-    function videoBg() { return { bg: design.vbg, blur: design.vblur, dim: design.vdim, fade: design.vfade, photo: videoPhoto }; }
+    function videoBg() { return { bg: design.vbg, blur: design.vblur, dim: design.vdim, fade: design.vfade, posx: design.vposx, posy: design.vposy, photo: videoPhoto }; }
     function draw() {
       if (!img || !link) return;
       var o = { layout: design.layout, bg: design.bg, accent: design.accent, font: design.font, textScale: design.tsize, icons: design.icons ? iconsOf(link) : [], photo: photo, finished: finished,
