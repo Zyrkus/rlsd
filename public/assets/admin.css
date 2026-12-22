@@ -566,3 +566,8 @@ a.tab{text-decoration:none}
 .camp-row select,.camp-row input{flex:1 1 160px;min-width:0}
 .camp-result{display:flex;align-items:center;gap:8px}
 .camp-out{flex:1;min-width:0;overflow-wrap:anywhere;word-break:break-all}
+
+/* Workspace-Bereiche in der Seitenleiste: kleiner und zurückhaltender */
+.nav-item.sub{padding:5px 10px;font-size:.82rem;font-weight:500;color:#737373;gap:8px}
+.nav-item.sub svg{width:15px;height:15px;color:#a3a3a3}
+.nav-item.sub.active{color:var(--ink);font-weight:600}

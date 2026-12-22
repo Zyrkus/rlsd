@@ -294,7 +294,7 @@
       var sections = null, system = null;
       var item = function (icon, label, opts) {
         opts = opts || {};
-        var attrs = { class: "nav-item" + (opts.on ? " active" : ""), title: label };
+        var attrs = { class: "nav-item" + (opts.on ? " active" : "") + (opts.sub ? " sub" : ""), title: label };
         var kids = [navIcon(icon), h("span", { text: label }), opts.badge != null ? h("em", { text: String(opts.badge) }) : null];
         return opts.href ? h("a", Object.assign({ href: opts.href }, attrs), kids)
           : h("button", Object.assign({ type: "button", onclick: opts.click }, attrs), kids);
@@ -309,12 +309,12 @@
           isEd ? item("plus", "Neuer Link", { href: base + "/new", on: ctx.section === "new" }) : null,
           isEd ? item("import", "Sammel-Import", { href: base + "/import", on: ctx.section === "import" }) : null,
           (isEd || isAd) ? h("p", { class: "nav-label", text: "Workspace" }) : null,
-          isAd ? item("channels", "Kanäle", { href: base + "/channels", on: ctx.section === "channels" }) : null,
-          isAd ? item("tracking", "Tracking", { href: base + "/tracking", on: ctx.section === "tracking" }) : null,
-          isEd ? item("export", "Export", { href: base + "/export", on: ctx.section === "export" }) : null,
-          isAd ? item("domains", "Domain", { href: base + "/domains", on: ctx.section === "domains" }) : null,
-          isAd ? item("team", "Team", { href: base + "/team", on: ctx.section === "team" }) : null,
-          isAd ? item("settings", "Einstellungen", { href: base + "/settings", on: ctx.section === "settings" }) : null);
+          isAd ? item("channels", "Kanäle", { sub: true, href: base + "/channels", on: ctx.section === "channels" }) : null,
+          isAd ? item("tracking", "Tracking", { sub: true, href: base + "/tracking", on: ctx.section === "tracking" }) : null,
+          isEd ? item("export", "Export", { sub: true, href: base + "/export", on: ctx.section === "export" }) : null,
+          isAd ? item("domains", "Domain", { sub: true, href: base + "/domains", on: ctx.section === "domains" }) : null,
+          isAd ? item("team", "Team", { sub: true, href: base + "/team", on: ctx.section === "team" }) : null,
+          isAd ? item("settings", "Einstellungen", { sub: true, href: base + "/settings", on: ctx.section === "settings" }) : null);
       }
 
       if (ME.user.operator) {
