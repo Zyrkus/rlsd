@@ -2174,6 +2174,8 @@
   }
 
   // Vorschau mit denselben Styles wie die echte Landingpage
+  // Version der Oberfläche aus der Adresse dieses Skripts: so lädt die Vorschau immer dasselbe Stylesheet wie die echte Seite
+  var ASSET_V = (function () { var t = document.querySelector('script[src*="admin.js"]'); var m = t && (t.getAttribute("src") || "").match(/v=([\w.-]+)/); return m ? m[1] : String(Date.now()); })();
   function previewHtml(s) {
     var isBio = s.type === "bio";
     var blockMode = isBio && s.blocks && s.blocks.length > 0;
@@ -2238,7 +2240,7 @@
           var r = (s._rel || {})[d.link_id]; if (!r) return "";
           return '<div class="releases block-release"><a class="rel">' + (r.cover_url ? '<img src="' + esc(r.cover_url) + '" alt="">' : '<span class="rel-ph"></span>') + "<b>" + esc(r.title || r.slug) + "</b>" + (r.artist ? "<small>" + esc(r.artist) + "</small>" : "") + "</a></div>";
         }
-        if (b.kind === "email_signup") return '<div class="block-signup"><p class="choose block-heading">' + esc(d.title || "Bleib auf dem Laufenden") + "</p>" + (d.text ? '<p class="bio-text">' + esc(d.text) + "</p>" : "") + '<input class="signup-mail" placeholder="Deine E-Mail-Adresse" disabled><label class="signup-consent"><input type="checkbox" disabled><span>Einwilligung …</span></label><button class="signup-btn" type="button">' + esc(d.button || "Eintragen") + "</button></div>";
+        if (b.kind === "email_signup") return '<div class="block-signup"><p class="choose block-heading">' + esc(d.title || "Bleib auf dem Laufenden") + "</p>" + (d.text ? '<p class="bio-text">' + esc(d.text) + "</p>" : "") + '<input class="signup-mail" placeholder="Deine E-Mail-Adresse" disabled><label class="signup-consent"><input type="checkbox" disabled><span>Ich möchte per E-Mail über neue Veröffentlichungen und Neuigkeiten informiert werden. Ich kann mich jederzeit abmelden. <a href="#">Datenschutz</a></span></label><button class="signup-btn" type="button">' + esc(d.button || "Eintragen") + "</button></div>";
         if (b.kind === "video") return d.url ? '<div class="block-video is-audio"><a class="video-play"><span class="video-btn"></span><span class="video-title">' + esc(d.title || "Abspielen") + "</span></a></div>" : "";
         if (b.kind === "image") return /^https:\/\//.test(d.url || "") ? '<figure class="block-img"><img src="' + esc(d.url) + '" alt=""></figure>' : "";
         return "";
@@ -2246,7 +2248,7 @@
     }
     var releasesHint = isBio && s.show_releases && !blockMode ? '<p class="choose">Neueste Releases</p><p class="sub">Erscheinen hier automatisch</p>' : "";
     return '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
-      '<link rel="stylesheet" href="/assets/styles.css"><style>:root{--accent:' + esc(s.accent) + '}body{padding:18px 12px}.card{animation:none}</style></head>' +
+      '<link rel="stylesheet" href="/assets/styles.css?v=' + ASSET_V + '"><style>:root{--accent:' + esc(s.accent) + '}body{padding:18px 12px}.card{animation:none}</style></head>' +
       '<body class="style-' + esc(s.style) + ' scheme-' + (s.scheme === "light" ? "light" : "dark") + (s.scheme === "glass" ? " scheme-glass" : "") + ' type-' + esc(s.type) + '">' +
       '<div class="backdrop' + (bgUrl ? ' has-photo dim-' + s.bg_dim + ' blur-' + s.bg_blur + ' fade-' + s.bg_fade : '') + '">' + (bgUrl ? '<div class="backdrop-photo" style="background-image:url(\'' + esc(bgUrl) + '\')"></div>' : '') + (s.cover_url && !bgUrl ? '<div class="backdrop-img" style="background-image:url(\'' + esc(s.cover_url) + '\')"></div>' : "") + "</div>" +
       '<main class="card">' + head +
