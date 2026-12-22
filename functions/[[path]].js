@@ -21,6 +21,7 @@ import { pickDestinations, SERVICES } from "./_lib/services.js";
 import { proxied, handleImage } from "./_lib/images.js";
 import { isLoggedIn } from "./_lib/auth.js";
 import { handleSignup, handleConfirm } from "./_lib/fans.js";
+import { mailConfigured } from "./_lib/mail.js";
 
 const SLUG = /^[a-z0-9][a-z0-9-]{0,79}$/;
 // Kanal-Code: zwei Ziffern (01) oder Kürzel aus 2–12 Kleinbuchstaben/Ziffern (ig, meta, plakat1)
@@ -246,6 +247,7 @@ export async function onRequestGet(context) {
     workspaceSlug: link.workspaces?.slug,
     blockReleases,
     autoReleases,
+    signupEnabled: mailConfigured(env),
   });
   // Eigene Aufrufe und Bots bekommen eine Seite ohne Pixel: die darf nie im gemeinsamen Zwischenspeicher landen
   const headers = ownVisit || device === "bot" ? { ...htmlHeaders(0), "Cache-Control": "private, no-store" } : htmlHeaders(0, 15);

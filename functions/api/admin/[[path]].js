@@ -1,7 +1,7 @@
 // Admin-API für Workspaces und Links. Alle Routen außer /login verlangen eine gültige Session.
 import { select, insertReturning, update, remove, insert, uploadCover, rpc, upsert } from "../../_lib/supabase.js";
 import { SOURCES, encryptSecret, loadTracking, clearTrackingCache, sendCapiEvent, sendTikTokEvent, CLICK_EVENTS } from "../../_lib/tracking.js";
-import { checkPassword, sessionCookie, clearCookie, readSession, sameOrigin } from "../../_lib/auth.js";
+import { checkPassword, loginKey, sessionCookie, clearCookie, readSession, sameOrigin } from "../../_lib/auth.js";
 import {
   ROLES, sendLoginCode, verifyLoginCode, loadAccess, roleIn, can, canAnywhere,
   listMembers, addMember, setMemberRole, removeMember, countOwners, normEmail, validEmail,
@@ -32,6 +32,17 @@ const json = (data, status = 200, extra = {}) =>
   });
 const fail = (status, message, field) => json({ error: message, field }, status);
 
+// Höchstens 8 falsche Passwörter je Anschluss in 15 Minuten (Tabelle login_failures, Migration 016).
+// Gespeichert wird nur ein Schlüssel-Hash der IP. Ist die Tabelle nicht erreichbar, bleibt der Notzugang offen.
+const LOGIN_WINDOW = 15 * 60e3;
+const LOGIN_MAX = 8;
+async function loginBlocked(env, key) {
+  const since = new Date(Date.now() - LOGIN_WINDOW).toISOString();
+  const rows = await select(env, "login_failures", `select=id&key=eq.${key}&ts=gte.${encodeURIComponent(since)}&limit=${LOGIN_MAX}`).catch(() => []);
+  return rows.length >= LOGIN_MAX;
+}
+const noteLoginFailure = (env, key) => insert(env, "login_failures", [{ key }]).catch((e) => console.error(e));
+
 export function slugify(s) {
   return String(s || "")
     .toLowerCase()
@@ -53,7 +64,10 @@ export async function onRequest(context) {
     // Betreiber-Passwort (Notzugang)
     if (parts[0] === "login" && parts.length === 1 && method === "POST") {
       const body = await request.json().catch(() => ({}));
+      const who = await loginKey(env, request);
+      if (await loginBlocked(env, who)) return fail(429, "Zu viele Fehlversuche. Bitte in 15 Minuten noch einmal versuchen.");
       if (!(await checkPassword(env, body.password))) {
+        await noteLoginFailure(env, who);
         await new Promise((r) => setTimeout(r, 600)); // bremst Passwort-Raten aus
         return fail(401, "Passwort ist falsch.");
       }
@@ -119,7 +133,7 @@ export async function onRequest(context) {
         if (parts.length === 3 && parts[2] === "stats" && method === "GET") return await statsWorkspace(env, ws, url.searchParams);
         if (parts.length === 3 && parts[2] === "export" && method === "GET") return deny("editor") || (await exportWorkspace(env, parts[1], url.searchParams));
         if (parts.length === 3 && parts[2] === "rescan" && method === "POST") return deny("editor") || (await rescanNow(env, ws, await request.json().catch(() => ({}))));
-        if (parts.length === 3 && parts[2] === "bulk" && method === "POST") return deny("editor") || (await bulkLinks(env, ws, await request.json().catch(() => ({}))));
+        if (parts.length === 3 && parts[2] === "bulk" && method === "POST") return deny("editor") || (await bulkLinks(env, ws, await request.json().catch(() => ({})), access));
         if (parts.length === 3 && parts[2] === "channels" && method === "POST") return deny("admin") || (await addChannel(env, parts[1], await request.json()));
         if (parts.length === 4 && parts[2] === "channels" && parts[3] === "defaults" && method === "POST") return deny("admin") || (await addDefaultChannels(env, parts[1]));
         if (parts[2] === "fans") return deny("editor") || (await fansRoute(env, ws, parts.slice(3), method, url.searchParams));
@@ -142,14 +156,14 @@ export async function onRequest(context) {
       if (parts.length === 1 && method === "POST") {
         const body = await request.json();
         if (!UUID.test(body.workspace_id || "") || !can(access, body.workspace_id, "editor")) return fail(403, "Dafür fehlt dir die Berechtigung.");
-        return await saveLink(env, null, body);
+        return await saveLink(env, null, body, access);
       }
       if ((parts.length === 2 || (parts.length === 3 && (parts[2] === "dismiss-suggestion" || parts[2] === "short"))) && UUID.test(parts[1])) {
         const wsId = await workspaceOf(env, "links", parts[1]);
         if (!wsId || !can(access, wsId, "viewer")) return fail(404, "Link nicht gefunden.");
         if (method === "GET") return await getLink(env, parts[1], roleIn(access, wsId));
         if (!can(access, wsId, "editor")) return fail(403, "Dafür fehlt dir die Berechtigung.");
-        if (method === "PUT" && parts.length === 2) return await saveLink(env, parts[1], await request.json());
+        if (method === "PUT" && parts.length === 2) return await saveLink(env, parts[1], await request.json(), access);
         if (method === "PUT" && parts[2] === "short") return await setShortCode(env, parts[1], await request.json().catch(() => ({})));
         if (method === "POST" && parts[2] === "dismiss-suggestion") {
           // Vorschlag des Nachzieh-Workers verwerfen (oder nach dem Übernehmen aufräumen)
@@ -375,13 +389,21 @@ async function rescanNow(env, ws, body) {
 
 // Mehrfachauswahl: Status setzen oder Tags ergänzen/entfernen
 const BULK_STATUS = { publish: "published", draft: "draft", archive: "archived" };
-async function bulkLinks(env, ws, body) {
+// Kunden veröffentlichen erst, wenn der Workspace ein eigenes Impressum hat (sonst stünde das des Betreibers darunter)
+const NEEDS_IMPRINT = "Bitte zuerst unter „Einstellungen“ ein Impressum hinterlegen. Danach kannst du veröffentlichen.";
+async function hasImprint(env, wsId) {
+  const [w] = await select(env, "workspaces", `select=imprint,imprint_url&id=eq.${wsId}&limit=1`);
+  return !!(w?.imprint?.name || w?.imprint_url);
+}
+
+async function bulkLinks(env, ws, body, access) {
   const ids = (Array.isArray(body.ids) ? body.ids : []).filter((x) => UUID.test(x)).slice(0, 200);
   if (!ids.length) return fail(400, "Keine Links ausgewählt.");
   const rows = await select(env, "links", `select=id,tags&workspace_id=eq.${ws.id}&id=in.(${ids.join(",")})`);
   if (!rows.length) return fail(404, "Link nicht gefunden.");
   const mine = rows.map((r) => r.id).join(",");
   if (BULK_STATUS[body.action]) {
+    if (body.action === "publish" && !access.op && !(await hasImprint(env, ws.id))) return fail(400, NEEDS_IMPRINT, "status");
     await update(env, "links", `id=in.(${mine})`, { status: BULK_STATUS[body.action] });
     return json({ ok: true, changed: rows.length });
   }
@@ -942,12 +964,19 @@ function validateLink(body) {
   return { errors, link, destinations, shows };
 }
 
-async function saveLink(env, id, body) {
+async function saveLink(env, id, body, access) {
   const { errors, link, destinations, shows } = validateLink(body || {});
   // Bio-Blöcke nur ersetzen, wenn der Editor sie mitschickt
   const blockCheck = Array.isArray(body?.blocks) ? sanitizeBlocks(body.blocks) : null;
   if (blockCheck) errors.push(...blockCheck.errors);
   if (errors.length) return json({ error: errors[0][1], field: errors[0][0], errors }, 400);
+
+  // Nur das erstmalige Veröffentlichen prüfen: bereits veröffentlichte Links bleiben bearbeitbar
+  if (link.status === "published" && !access.op) {
+    const [cur] = id ? await select(env, "links", `select=status,workspace_id&id=eq.${id}&limit=1`) : [];
+    const wsId = id ? cur?.workspace_id : body.workspace_id;
+    if (cur?.status !== "published" && UUID.test(wsId || "") && !(await hasImprint(env, wsId))) return fail(400, NEEDS_IMPRINT, "status");
+  }
 
   let saved;
   if (id) {

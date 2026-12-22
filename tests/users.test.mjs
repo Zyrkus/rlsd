@@ -15,6 +15,7 @@ const db = {
   links: [{ id: L1, workspace_id: W1, slug: "a", link_destinations: [], link_shows: [], workspaces: { channels: [] } }, { id: L2, workspace_id: W2, slug: "b", link_destinations: [], link_shows: [], workspaces: { channels: [] } }],
   link_totals_30d: [], link_clicks_by_service_30d: [], link_channels_30d: [],
   channels: [],
+  login_failures: [],
   app_users: [
     { id: U_ED, email: "ed@x.de", disabled: false }, { id: U_VW, email: "vw@x.de", disabled: false },
     { id: U_OW, email: "ow@x.de", disabled: false },
@@ -201,5 +202,29 @@ assert.equal((await call("users/e0000000-0000-4000-8000-0000000000bb", { method:
 r = await call(`users/${U_OW}/code`, { method: "POST", cookie: boss });
 assert.equal(r.status, 200); assert.equal(r.data.code, "654321");
 assert.equal((await call(`users/${U_OW}/code`, { method: "POST", cookie: ed })).status, 403);
+
+// Kunden veröffentlichen erst mit eigenem Impressum, Betreiber immer
+const neu = { workspace_id: W1, slug: "neu", type: "release", status: "published", title: "Neu" };
+db.link_destinations = []; db.link_shows = [];
+db.app_users = db.app_users.filter((u) => u.id !== U_ED).concat({ id: U_ED, email: "ed@x.de", disabled: false });
+db.members = db.members.filter((m) => m.user_id !== U_ED).concat({ workspace_id: W1, user_id: U_ED, role: "editor" });
+const ed2 = await loginAs("ed@x.de");
+let p = await call("links", { method: "POST", cookie: ed2, body: neu });
+assert.equal(p.status, 400); assert.equal(p.data.field, "status");
+db.workspaces[0].imprint = { name: "Eins GmbH" };
+assert.notEqual((await call("links", { method: "POST", cookie: ed2, body: neu })).status, 400);
+
+// Sperre nach falschen Betreiber-Passwörtern
+db.login_failures = Array.from({ length: 8 }, () => ({ key: "k" }));
+const realFilter = db.login_failures;
+const gesperrt = await call("login", { method: "POST", body: { password: env.ADMIN_PASSWORD } });
+assert.equal(gesperrt.status, 200, "fremde Fehlversuche sperren nicht");
+const { loginKey } = await import("../functions/_lib/auth.js");
+const k = await loginKey(env, new Request("https://t.test/"));
+realFilter.forEach((r) => (r.key = k));
+assert.equal((await call("login", { method: "POST", body: { password: env.ADMIN_PASSWORD } })).status, 429);
+db.login_failures = [];
+assert.equal((await call("login", { method: "POST", body: { password: "falsch" } })).status, 401);
+assert.equal(db.login_failures.length, 1);
 
 console.log("users.test.mjs: alle Tests bestanden");

@@ -19,7 +19,7 @@ const safeColor = (c, fallback) => (/^#[0-9a-fA-F]{6}$/.test(c || "") ? c : fall
 // ---------- Landingpage eines Links ----------
 export const STYLES = ["cards", "brand", "minimal", "outline"];
 
-export function renderLanding({ link, country, brand, pixelId, tiktokId = null, clickEvent = "lead", source = null, query, channel = null, releases = [], workspaceSlug = "", blockReleases = {}, autoReleases = {} }) {
+export function renderLanding({ link, country, brand, pixelId, tiktokId = null, clickEvent = "lead", source = null, query, channel = null, releases = [], workspaceSlug = "", blockReleases = {}, autoReleases = {}, signupEnabled = false }) {
   const destinations = pickDestinations(link.link_destinations || [], country);
   const passThrough = new URLSearchParams();
   for (const k of ["utm_source", "utm_medium", "utm_campaign", "utm_content", "fbclid", "ttclid"]) {
@@ -114,7 +114,7 @@ export function renderLanding({ link, country, brand, pixelId, tiktokId = null, 
   const hosted = !!(wsInfo.imprint && wsInfo.imprint.name);
   const imprintHref = hosted ? `/${wsInfo.slug}/impressum` : extImprint ? wsInfo.imprint_url : "/impressum";
   const privacyHref = hosted ? `/${wsInfo.slug}/datenschutz` : extPrivacy ? wsInfo.privacy_url : "/datenschutz";
-  const blocksHtml = blockMode ? renderBlocks(link.link_blocks, { goHref: goBlock, releases: blockReleases, autoReleases, scheme, img: (u) => link.block_img?.[u] || u, signup: { linkId: link.id, privacyHref, sender: owner || brand, channel } }) : "";
+  const blocksHtml = blockMode ? renderBlocks(link.link_blocks, { goHref: goBlock, releases: blockReleases, autoReleases, scheme, img: (u) => link.block_img?.[u] || u, signup: signupEnabled ? { linkId: link.id, privacyHref, sender: owner || brand, channel } : null }) : "";
   const fromSpotify = /scdn\.co|spotifycdn\.com/.test(link.cover_original || "");
   const spotifyUrl = (link.link_destinations || []).find((d) => d.service === "spotify" && /^https:\/\/open\.spotify\.com\//.test(d.url || ""))?.url;
   const spotifyCredit = fromSpotify
@@ -266,7 +266,7 @@ export function renderHome({ brand, contactEmail, operator = "" }) {
     .map((t) => `<li>${esc(t)}</li>`)
     .join("");
   const labels = [
-    "Ein Workspace pro Artist und ein Überblick über das ganze Roster",
+    "Ein Workspace pro Artist, sauber getrennt",
     "Mehrere Teammitglieder, jedes mit eigenem Login",
     "Unbegrenzte Links pro Workspace, Sammel-Import für den Katalog",
     "Eigene Domain, Logo und Design für jeden Workspace",
@@ -279,7 +279,7 @@ export function renderHome({ brand, contactEmail, operator = "" }) {
   const values = [
     ["key", "Daten bei dir, nicht beim Vertrieb", "Jeder Besuch, jeder Klick, jede Kampagne landet in deinem Konto – nach Dienst, Land und Kanal. Labels laden alles als Tabelle herunter.", false],
     ["target", "Sauberes Tracking für deine Anzeigen", "Meta und TikTok bekommen die Klicks zusätzlich direkt vom Server, Bots werden vorher aussortiert. So lernt der Algorithmus von echten Fans.", false],
-    ["mail", "Eigene Fan-Kontakte", "Fans tragen sich auf deiner Release-Seite ein und bestätigen per E-Mail. Die Liste gehört dir – Export oder Anbindung an dein Newsletter-Tool.", true],
+    ["mail", "Eigene Fan-Kontakte", "Fans tragen sich auf deiner Release-Seite ein und bestätigen per E-Mail. Die Liste gehört dir und lässt sich als Tabelle exportieren.", true],
     ["bell", "Release-Info statt Spam", "Am Release-Tag bekommen deine Fans genau eine kurze Nachricht: neuer Song, ein Link. Keine Newsletter-Flut, Abmeldung mit einem Klick.", true],
   ]
     .map(
@@ -319,7 +319,7 @@ export function renderHome({ brand, contactEmail, operator = "" }) {
     .join("");
   const faq = [
     ["Brauche ich Meta oder TikTok, um RLSD zu nutzen?", "Nein. RLSD zählt Besuche und Klicks immer selbst. Pixel und Conversions API brauchst du nur, wenn du Anzeigen schaltest und dem Werbenetzwerk melden willst, welche Klicks etwas gebracht haben."],
-    ["Ist das DSGVO-konform?", "Ja. Die Daten liegen in Frankfurt, IP-Adressen werden nicht gespeichert, und die Pixel senden erst nach Zustimmung im Cookie-Hinweis. Besucher-Kennungen und Herkunftsdaten werden nach 90 Tagen gelöscht. Für deinen Workspace gibt es außerdem ein eigenes Impressum und eine Datenschutzerklärung."],
+    ["Wie geht RLSD mit Datenschutz um?", "Die Daten liegen in Frankfurt, IP-Adressen werden nicht gespeichert, und die Pixel senden erst nach Zustimmung im Cookie-Hinweis. Besucher-Kennungen und Herkunftsdaten werden nach 90 Tagen gelöscht. Für deinen Workspace gibt es außerdem ein eigenes Impressum und eine Datenschutzerklärung."],
     ["Was kostet RLSD?", "Schreib uns kurz. Wir richten deinen Workspace ein und nennen dir ein Paket, das zu deinem Roster passt."],
     ["Kann ich meine bestehenden Links mitnehmen?", "Ja. Mit dem Sammel-Import legst du viele Links auf einmal an, der Scanner ergänzt die Dienste."],
     ["Was passiert, wenn ein Dienst am Release-Tag noch fehlt?", "RLSD sucht automatisch weiter und ergänzt den Dienst, sobald er online ist. Fans sehen immer, was schon verfügbar ist."],
@@ -371,7 +371,7 @@ export function renderHome({ brand, contactEmail, operator = "" }) {
       <a class="btn btn-primary" href="${mail}">Zugang anfragen</a>
       <a class="btn btn-ghost" href="#funktionen">Funktionen ansehen</a>
     </div>
-    <ul class="checks"><li>Deine Daten</li><li>EU-Hosting</li><li>DSGVO-konform</li><li>Eigene Domain</li></ul>
+    <ul class="checks"><li>Deine Daten</li><li>EU-Hosting</li><li>Tracking erst nach Zustimmung</li><li>Eigene Domain</li></ul>
   </div>
   <div class="hero-visual" aria-hidden="true">
     <div class="blob b1"></div><div class="blob b2"></div>

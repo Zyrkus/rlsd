@@ -29,7 +29,7 @@ OPERATOR_VAT = "DE330259675"
 IMPRINT_URL = ""
 PRIVACY_URL = ""
 # Ziel für "Zugang anfragen" auf der Hauptseite (leer = Button führt zum Login)
-CONTACT_EMAIL = ""
+CONTACT_EMAIL = "info@zyrkus.com"
 
 # Geheimnisse NICHT hier eintragen, sondern im Cloudflare-Dashboard unter
 # Pages > Projekt > Settings > Variables and Secrets (Typ "Secret"):

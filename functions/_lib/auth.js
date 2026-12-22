@@ -36,6 +36,11 @@ export async function checkPassword(env, password) {
   return equalBytes(a, b);
 }
 
+// Pseudonymer Schlüssel je Anschluss für die Sperre nach Fehlversuchen
+export async function loginKey(env, request) {
+  return b64url(await hmac(secret(env), "login:" + (request.headers.get("CF-Connecting-IP") || "?")));
+}
+
 // claims: { op: true } für den Passwort-Zugang, { uid, email } für Nutzerkonten
 export async function sessionCookie(env, claims = { op: true }) {
   const payload = b64url(enc.encode(JSON.stringify({ ...claims, exp: Date.now() + SESSION_HOURS * 3600e3 })));

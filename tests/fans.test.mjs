@@ -61,19 +61,18 @@ assert.equal(db.fans.length, 0);
 await call(post({ email: "bot@example.com", consent: true, website: "http://spam" }), LINK, BLOCK);
 assert.equal(db.fans.length, 0, "Honeypot speichert nichts");
 
-// Ohne Mail-Dienst: gespeichert als unbestätigt, keine Mail
+// Ohne Mail-Dienst: keine Eintragung, die später verfallen würde
 let [st, out] = await call(post({ email: "Fan@Example.com", consent: true }), LINK, BLOCK);
+assert.equal(st, 503); assert.ok(!out.ok);
+assert.equal(db.fans.length, 0);
+
+// Mit Mail-Dienst: unbestätigt gespeichert, Bestätigungs-Mail geht raus
+env.RESEND_API_KEY = "re_test"; env.MAIL_FROM = "RLSD <no-reply@rlsd.me>";
+[st, out] = await call(post({ email: "Fan@Example.com", consent: true }), LINK, BLOCK);
 assert.equal(st, 200); assert.ok(out.ok);
-assert.equal(db.fans.length, 1);
 assert.equal(db.fans[0].email, "fan@example.com");
 assert.equal(db.fans[0].status, "pending");
 assert.equal(db.fans[0].consent_text, consentText("Mein Label"));
-assert.equal(mails.length, 0);
-
-// Mit Mail-Dienst: gleiche Adresse bekommt die Bestätigung
-env.RESEND_API_KEY = "re_test"; env.MAIL_FROM = "RLSD <no-reply@rlsd.me>";
-[st, out] = await call(post({ email: "fan@example.com", consent: true }), LINK, BLOCK);
-assert.equal(db.fans.length, 1, "keine Doppel-Eintragung");
 assert.equal(mails.length, 1);
 assert.equal(mails[0].to[0], "fan@example.com");
 const token = db.fans[0].token;
