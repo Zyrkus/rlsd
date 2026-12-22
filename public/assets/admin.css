@@ -700,9 +700,16 @@ ul.plain li{padding:4px 0}
 .sharecard-frame{position:relative}
 .sharecard-frame canvas{display:block;width:100%;height:auto;border-radius:10px;border:1px solid var(--line)}
 /* nur in der Vorschau, nicht im Bild */
-.sharecard-sticker{position:absolute;left:14%;right:14%;top:72%;height:9%;display:grid;place-items:center;text-align:center;border:1px dashed rgba(127,127,127,.8);border-radius:8px;font-size:.68rem;color:#8a8a8a}
+.sharecard-sticker{position:absolute;left:14%;right:14%;top:62.5%;height:9.5%;display:grid;place-items:center;text-align:center;border:1px dashed rgba(127,127,127,.8);border-radius:8px;font-size:.68rem;color:#8a8a8a}
 .sharecard-item figcaption{display:flex;flex-wrap:wrap;gap:6px;align-items:center;justify-content:space-between}
 .sharecard-buttons{display:flex;gap:6px}
 @media (max-width:560px){.sharecard-grid{grid-template-columns:1fr}.sharecard-item.story{max-width:260px;justify-self:center}}
 @media (max-width:560px){.card-meta .row-actions{flex-wrap:wrap;justify-content:flex-end}}
 .sharecard-fx .segmented button{padding:6px 9px;font-size:.82rem}
+
+/* Schutzzone über den 9:16-Vorschauen (Maße: oben 14 %, seitlich 6 %, unten je nach Vorschau) */
+.zonebox{position:relative;overflow:hidden}
+.zonebox.fill{width:100%}
+.zonebox.fit{width:max-content;max-width:100%;margin:0 auto}
+.zone{display:none;position:absolute;left:6%;right:6%;top:14%;border:1px dashed #fff;box-shadow:0 0 0 999px rgba(239,68,68,.35);pointer-events:none}
+.zones-on .zone{display:block}
