@@ -571,3 +571,13 @@ a.tab{text-decoration:none}
 .nav-item.sub{padding:5px 10px;font-size:.82rem;font-weight:500;color:#737373;gap:8px}
 .nav-item.sub svg{width:15px;height:15px;color:#a3a3a3}
 .nav-item.sub.active{color:var(--ink);font-weight:600}
+
+/* Ein/Aus-Schalter */
+.switch{position:relative;display:inline-flex;align-items:center;height:34px;cursor:pointer}
+.switch input{position:absolute;inset:0;width:100%;height:100%;opacity:0;margin:0;cursor:pointer}
+.switch-ui{width:46px;height:28px;border-radius:999px;background:#cbd5e1;position:relative;transition:background .15s}
+.switch-ui::after{content:"";position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.3);transition:transform .15s}
+.switch input:checked+.switch-ui{background:var(--a1,#16a34a)}
+.switch input:checked+.switch-ui::after{transform:translateX(18px)}
+.switch input:focus-visible+.switch-ui{outline:2px solid #2563eb;outline-offset:2px}
+.block-card.off .block-head b{opacity:.5}

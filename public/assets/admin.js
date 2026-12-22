@@ -1780,15 +1780,16 @@
         return rows;
       }
       if (b.kind === "release" && d.auto) {
-        var cnt = h("select", { "aria-label": "Anzahl" }, [3, 6, 9, 12, 24].map(function (n) { return h("option", { value: n, text: n + " neueste Releases", selected: n === (d.count || 6) }); }));
+        var cnt = h("select", { "aria-label": "Anzahl" }, [3, 6, 9, 12, 24].map(function (n) { return h("option", { value: n, text: n + " neueste", selected: n === (d.count || 6) }); }));
         cnt.addEventListener("change", function () { d.count = parseInt(cnt.value, 10); blocksChanged(); });
         var kindSel = h("select", { "aria-label": "Was zeigen" }, [["all", "Releases und Playlisten gemischt"], ["release", "Nur Releases (Singles, Alben)"], ["playlist", "Nur Playlisten"]].map(function (o) { return h("option", { value: o[0], text: o[1], selected: (d.kind || "all") === o[0] }); }));
-        kindSel.addEventListener("change", function () { if (kindSel.value === "all") delete d.kind; else d.kind = kindSel.value; blocksChanged(); });
+        kindSel.addEventListener("change", function () { if (kindSel.value === "all") delete d.kind; else d.kind = kindSel.value; drawBlocks(); blocksChanged(); });
         var ttl = h("input", { placeholder: "Überschrift, z. B. Releases oder Playlisten (leer = keine)", maxlength: 60 });
         ttl.value = typeof d.title === "string" ? d.title : "";
         if (typeof d.title !== "string") ttl.placeholder = "Überschrift (automatisch: Releases bzw. Playlisten)";
         ttl.addEventListener("input", function () { d.title = ttl.value; blocksChanged(); });
-        return h("div", { class: "block-fields" }, kindSel, ttl, cnt, h("p", { class: "muted tiny", text: "Automatisch: neue Releases erscheinen hier von selbst, nichts von Hand anlegen. Klicks werden je Platz gezählt." }));
+        var lab = function (t, el) { return h("label", { class: "field" }, h("span", { text: t }), el); };
+        return h("div", { class: "block-fields" }, lab("Zeigt", kindSel), lab("Überschrift auf der Seite", ttl), lab("Anzahl", cnt), h("p", { class: "muted tiny", text: "Automatisch: neue Releases erscheinen hier von selbst, nichts von Hand anlegen. Klicks werden je Platz gezählt." }));
       }
       if (b.kind === "release") {
         var rsel = h("select", { "aria-label": "Release" }, h("option", { value: "", text: "Lade Releases …" }));
@@ -1823,18 +1824,29 @@
       var thumb = d.url ? h("img", { class: "block-thumb", src: d.url, alt: "" }) : null;
       return h("div", { class: "block-fields" }, h("div", { class: "block-img-row" }, thumb, up, file), textIn(d, "alt", "Bildbeschreibung (für Screenreader)", 120), textIn(d, "href", "Optional: Link beim Antippen, https://…", 1000));
     }
+    // Sprechender Titel je Block (damit man mehrere gleiche Blöcke auseinanderhält)
+    function blockTitle(b) {
+      var d = b.data || {};
+      if (b.kind === "release" && d.auto) return (d.kind === "playlist" ? "Playlisten" : d.kind === "release" ? "Releases" : "Releases & Playlisten") + " (automatisch)";
+      if (b.kind === "release") return "Einzelnes Release";
+      if (b.kind === "email_signup" || b.kind === "heading" || b.kind === "video") return BLOCK_LABEL[b.kind] + (d.title || d.text ? ": " + String(d.title || d.text).slice(0, 24) : "");
+      if (b.kind === "custom_link" && d.label) return "Link: " + String(d.label).slice(0, 24);
+      return BLOCK_LABEL[b.kind] || b.kind;
+    }
     function drawBlocks() {
       blocksWrap.innerHTML = "";
       if (!state.blocks.length) blocksWrap.appendChild(h("p", { class: "muted small", text: "Noch keine Blöcke. Unten Links einfügen oder Blöcke hinzufügen." }));
       state.blocks.forEach(function (b, i) {
         blocksWrap.appendChild(h("div", { class: "block-card" + (b.visible ? "" : " off") },
           h("div", { class: "block-head" },
-            h("b", { text: BLOCK_LABEL[b.kind] || b.kind }),
+            h("b", { text: blockTitle(b) }),
             h("span", { class: "block-clicks", title: "Klicks der letzten 30 Tage", text: b.clicks ? fmt(b.clicks) + " Klicks" : "" }),
             h("span", { class: "block-actions" },
               h("button", { type: "button", class: "icon-btn", title: "Nach oben", text: "↑", disabled: i === 0, onclick: function () { moveBlock(i, -1); } }),
               h("button", { type: "button", class: "icon-btn", title: "Nach unten", text: "↓", disabled: i === state.blocks.length - 1, onclick: function () { moveBlock(i, 1); } }),
-              h("button", { type: "button", class: "icon-btn", title: b.visible ? "Ausblenden" : "Einblenden", text: b.visible ? "Aktiv" : "Aus", onclick: function () { b.visible = !b.visible; drawBlocks(); blocksChanged(); } }),
+              h("label", { class: "switch", title: b.visible ? "Auf der Seite sichtbar – zum Ausblenden antippen" : "Ausgeblendet – zum Einblenden antippen" },
+                h("input", { type: "checkbox", checked: !!b.visible, "aria-label": "Block sichtbar", onchange: function (e) { b.visible = e.target.checked; drawBlocks(); blocksChanged(); } }),
+                h("span", { class: "switch-ui", "aria-hidden": "true" })),
               h("button", { type: "button", class: "icon-btn", title: "Löschen", text: "✕", onclick: function () { state.blocks.splice(i, 1); drawBlocks(); blocksChanged(); } }))),
           blockBody(b)));
       });
