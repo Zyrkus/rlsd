@@ -760,7 +760,7 @@ async function adsRoute(env, ws, rest, method, request, url) {
   const linkUrl = (l) => (env.SHORT_HOST && l.short_code ? `https://${env.SHORT_HOST}/${l.short_code}` : `${(env.PUBLIC_BASE_URL || url.origin).replace(/\/$/, "")}/${ws.slug}/${l.slug}`);
   try {
     if (!rest.length && method === "GET") {
-      const links = await select(env, "links", `select=id,slug,short_code,title,artist,cover_url,type&workspace_id=eq.${ws.id}&status=eq.published&order=created_at.desc&limit=200`);
+      const links = await select(env, "links", `select=id,slug,short_code,title,artist,cover_url,type,theme,link_destinations(service)&workspace_id=eq.${ws.id}&status=eq.published&order=created_at.desc&limit=200`);
       const tracking = await loadTracking(env, ws.id, { fresh: true });
       // Ohne die Tabellen aus Migration 018 läuft der Werbemittel-Generator trotzdem
       let account = null, campaigns = [], entries = [], ready = true;
@@ -778,6 +778,7 @@ async function adsRoute(env, ws, rest, method, request, url) {
         links: await Promise.all(links.filter((l) => l.cover_url).map(async (l) => ({ ...l, url: linkUrl(l), cover: await proxied(env, l.cover_url) }))),
       });
     }
+    if (rest[0] === "stock" && method === "GET") return json(await ads.stockSearch(env, url.searchParams.get("q"), (u) => proxied(env, u)));
     if (!rest.length && method === "PUT") return json(await ads.saveAccount(env, ws, body));
     if (rest[0] === "rules" && method === "PUT") { await ads.saveRules(env, ws, body); return json({ ok: true }); }
     if (rest[0] === "check" && method === "POST") {
