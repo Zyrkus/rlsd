@@ -226,7 +226,7 @@ export async function onRequestGet(context) {
     }
     for (const b of link.link_blocks) {
       if (b.visible === false || b.kind !== "release" || !b.data?.auto) continue;
-      const list = await loadReleases(env, link.workspace_id, link.id, Math.min(24, b.data.count || 6)).catch(() => []);
+      const list = await loadReleases(env, link.workspace_id, link.id, Math.min(24, b.data.count || 6), 0, b.data.kind).catch(() => []);
       autoReleases[b.id] = await Promise.all(list.map(async (r) => ({ ...r, cover_url: await proxied(env, r.cover_url) })));
     }
     link.block_img = {};
@@ -364,7 +364,7 @@ async function blockTarget(env, linkId, blockId, item) {
   else if (b.kind === "video") url = d.url;
   else if (b.kind === "socials") url = (d.items || [])[item ?? 0]?.url;
   else if (b.kind === "release" && d.auto) {
-    const [r] = await loadReleases(env, b.links.workspace_id, b.link_id, 1, Math.min(23, item ?? 0)).catch(() => []);
+    const [r] = await loadReleases(env, b.links.workspace_id, b.link_id, 1, Math.min(23, item ?? 0), d.kind).catch(() => []);
     if (r?.short_code) url = `/s/${r.short_code}`;
   } else if (b.kind === "release") {
     const [r] = await select(env, "links", `select=short_code&id=eq.${encodeURIComponent(d.link_id || "")}&workspace_id=eq.${b.links.workspace_id}&status=eq.published&limit=1`).catch(() => []);

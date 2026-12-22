@@ -62,12 +62,14 @@ export async function loadLinkByShort(env, code) {
 }
 
 // Neueste veröffentlichte Releases eines Workspace (für Bio-Seiten)
-export async function loadReleases(env, workspaceId, excludeId, limit = 6, offset = 0) {
+// kind: "release" (Release, Pre-Release), "playlist" oder leer (alles)
+export const RELEASE_KINDS = { release: "release,prerelease", playlist: "playlist" };
+export async function loadReleases(env, workspaceId, excludeId, limit = 6, offset = 0, kind = "") {
   return select(
     env,
     "links",
     `select=id,slug,short_code,title,artist,cover_url,type&workspace_id=eq.${workspaceId}&status=eq.published` +
-      `&type=in.(release,prerelease,playlist)&id=neq.${excludeId}&order=created_at.desc&limit=${limit}${offset ? `&offset=${offset}` : ""}`
+      `&type=in.(${RELEASE_KINDS[kind] || "release,prerelease,playlist"})&id=neq.${excludeId}&order=created_at.desc&limit=${limit}${offset ? `&offset=${offset}` : ""}`
   );
 }
 

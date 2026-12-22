@@ -1782,11 +1782,13 @@
       if (b.kind === "release" && d.auto) {
         var cnt = h("select", { "aria-label": "Anzahl" }, [3, 6, 9, 12, 24].map(function (n) { return h("option", { value: n, text: n + " neueste Releases", selected: n === (d.count || 6) }); }));
         cnt.addEventListener("change", function () { d.count = parseInt(cnt.value, 10); blocksChanged(); });
+        var kindSel = h("select", { "aria-label": "Was zeigen" }, [["all", "Releases und Playlisten gemischt"], ["release", "Nur Releases (Singles, Alben)"], ["playlist", "Nur Playlisten"]].map(function (o) { return h("option", { value: o[0], text: o[1], selected: (d.kind || "all") === o[0] }); }));
+        kindSel.addEventListener("change", function () { if (kindSel.value === "all") delete d.kind; else d.kind = kindSel.value; blocksChanged(); });
         var ttl = h("input", { placeholder: "Überschrift, z. B. Releases oder Playlisten (leer = keine)", maxlength: 60 });
         ttl.value = typeof d.title === "string" ? d.title : "";
         if (typeof d.title !== "string") ttl.placeholder = "Überschrift (automatisch: Releases bzw. Playlisten)";
         ttl.addEventListener("input", function () { d.title = ttl.value; blocksChanged(); });
-        return h("div", { class: "block-fields" }, ttl, cnt, h("p", { class: "muted tiny", text: "Automatisch: neue Releases erscheinen hier von selbst, nichts von Hand anlegen. Klicks werden je Platz gezählt." }));
+        return h("div", { class: "block-fields" }, kindSel, ttl, cnt, h("p", { class: "muted tiny", text: "Automatisch: neue Releases erscheinen hier von selbst, nichts von Hand anlegen. Klicks werden je Platz gezählt." }));
       }
       if (b.kind === "release") {
         var rsel = h("select", { "aria-label": "Release" }, h("option", { value: "", text: "Lade Releases …" }));
@@ -2216,8 +2218,8 @@
             '</span><span class="svc-name">' + esc(d.label || "Link") + '</span><span class="svc-action">Öffnen</span></a></nav>';
         }
         if (b.kind === "release" && d.auto) {
-          var autoList = Object.keys(s._rel || {}).map(function (k) { return s._rel[k]; }).filter(function (l) { return l.status === "published" && ["release", "prerelease", "playlist"].indexOf(l.type) >= 0; }).slice(0, d.count || 6);
-          var autoHead = typeof d.title === "string" ? d.title : autoList.length && autoList.every(function (l) { return l.type === "playlist"; }) ? "Playlisten" : "Releases";
+          var autoList = Object.keys(s._rel || {}).map(function (k) { return s._rel[k]; }).filter(function (l) { return l.status === "published" && (d.kind === "playlist" ? ["playlist"] : d.kind === "release" ? ["release", "prerelease"] : ["release", "prerelease", "playlist"]).indexOf(l.type) >= 0; }).slice(0, d.count || 6);
+          var autoHead = typeof d.title === "string" ? d.title : autoList.length && (d.kind === "playlist" || autoList.every(function (l) { return l.type === "playlist"; })) ? "Playlisten" : "Releases";
           return (autoHead ? '<p class="choose block-heading">' + esc(autoHead) + "</p>" : "") + '<div class="releases block-releases">' + autoList.map(function (r) { return '<a class="rel">' + (r.cover_url ? '<img src="' + esc(r.cover_url) + '" alt="">' : '<span class="rel-ph"></span>') + "<b>" + esc(r.title || r.slug) + "</b>" + (r.artist ? "<small>" + esc(r.artist) + "</small>" : "") + "</a>"; }).join("") + "</div>";
         }
         if (b.kind === "release") {
