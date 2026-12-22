@@ -30,6 +30,33 @@ export async function graph(env, token, method, path, params = {}) {
   return data;
 }
 
+export const MAX_VIDEO = 30_000_000;
+
+// Video ins Werbekonto laden (multipart, deshalb nicht über graph())
+export async function uploadVideo(env, ws, bytes, type) {
+  const account = await getAccount(env, ws.id);
+  if (!account) throw new AdsError("Zuerst das Meta-Werbekonto verbinden.");
+  const token = await decryptSecret(env, account.token_enc);
+  if (!token) throw new AdsError("Das gespeicherte Token ist nicht lesbar. Bitte neu eintragen.", "token");
+  if (!/^video\/(mp4|webm)/.test(type || "")) throw new AdsError("Nur MP4 oder WebM.");
+  if (!bytes.byteLength || bytes.byteLength > MAX_VIDEO) throw new AdsError("Das Video fehlt oder ist größer als 30 MB.");
+  const form = new FormData();
+  const name = "rlsd-" + crypto.randomUUID().slice(0, 8) + (type.startsWith("video/mp4") ? ".mp4" : ".webm");
+  form.set("name", name);
+  form.set("source", new Blob([bytes], { type }), name);
+  const res = await fetch(`https://graph.facebook.com/${version(env)}/act_${account.ad_account_id}/advideos`, { method: "POST", headers: { Authorization: `Bearer ${token}` }, body: form });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.id) throw new AdsError(`Meta: ${String(data.error?.error_user_msg || data.error?.message || "Fehler " + res.status).slice(0, 300)}`);
+  return { id: data.id };
+}
+
+export async function videoStatus(env, ws, id) {
+  const account = await getAccount(env, ws.id);
+  if (!account || !/^\d{5,25}$/.test(id || "")) throw new AdsError("Video nicht gefunden.");
+  const r = await graph(env, await decryptSecret(env, account.token_enc), "GET", id, { fields: "status" });
+  return { ready: r.status?.video_status === "ready", error: r.status?.video_status === "error" };
+}
+
 const money = (v, min, max, field, label) => {
   const n = Math.round(Number(String(v ?? "").replace(",", ".")) * 100) / 100;
   if (!Number.isFinite(n) || n < min || n > max) throw new AdsError(`${label}: eine Zahl zwischen ${min} und ${max}.`, field);
@@ -128,6 +155,9 @@ export async function createCampaign(env, ws, link, linkUrl, body, tracking) {
   const image = String(body.image || "").replace(/^data:image\/jpeg;base64,/, "");
   if (!/^[A-Za-z0-9+/=]{1000,}$/.test(image) || image.length > 4_000_000) throw new AdsError("Das Werbemittel fehlt oder ist zu groß.");
 
+  const videoId = String(body.video_id || "");
+  if (videoId && !/^\d{5,25}$/.test(videoId)) throw new AdsError("Das Video ist ungültig.");
+
   const utm = "rlsd-" + crypto.randomUUID().slice(0, 8);
   const name = `${link.title || link.slug} · ${new Date().toISOString().slice(0, 10)} · ${utm}`;
   const url = `${linkUrl}?utm_source=meta&utm_medium=paid&utm_campaign=${utm}`;
@@ -145,7 +175,9 @@ export async function createCampaign(env, ws, link, linkUrl, body, tracking) {
       object_story_spec: {
         page_id: account.page_id,
         ...(account.instagram_id ? { instagram_user_id: account.instagram_id } : {}),
-        link_data: { image_hash: hash, link: url, message: text, name: headline, call_to_action: { type: "LISTEN_NOW", value: { link: url } } },
+        ...(videoId
+          ? { video_data: { video_id: videoId, image_hash: hash, message: text, title: headline, call_to_action: { type: "LISTEN_NOW", value: { link: url } } } }
+          : { link_data: { image_hash: hash, link: url, message: text, name: headline, call_to_action: { type: "LISTEN_NOW", value: { link: url } } } }),
       },
     });
     await graph(env, token, "POST", `${act}/ads`, { name, adset_id: adset.id, status: "PAUSED", creative: { creative_id: creative.id } });

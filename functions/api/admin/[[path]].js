@@ -768,7 +768,9 @@ const PROVIDERS = ["meta", "tiktok"];
 const META_ID = /^[0-9]{6,20}$/;
 const TT_ID = /^[A-Z0-9]{10,40}$/i;
 async function adsRoute(env, ws, rest, method, request, url) {
-  const body = method === "GET" ? {} : await request.json().catch(() => ({}));
+  // Das Video kommt als rohe Datei, alles andere als JSON
+  const raw = rest[0] === "video" && rest.length === 1 && method === "POST";
+  const body = method === "GET" || raw ? {} : await request.json().catch(() => ({}));
   const linkUrl = (l) => (env.SHORT_HOST && l.short_code ? `https://${env.SHORT_HOST}/${l.short_code}` : `${(env.PUBLIC_BASE_URL || url.origin).replace(/\/$/, "")}/${ws.slug}/${l.slug}`);
   try {
     if (!rest.length && method === "GET") {
@@ -790,6 +792,11 @@ async function adsRoute(env, ws, rest, method, request, url) {
         links: await Promise.all(links.filter((l) => l.cover_url).map(async (l) => ({ ...l, url: linkUrl(l), cover: await proxied(env, l.cover_url) }))),
       });
     }
+    if (raw) {
+      if (Number(request.headers.get("Content-Length") || 0) > ads.MAX_VIDEO) return fail(413, "Das Video ist größer als 30 MB.");
+      return json(await ads.uploadVideo(env, ws, await request.arrayBuffer(), request.headers.get("Content-Type")));
+    }
+    if (rest[0] === "video" && rest.length === 2 && method === "GET") return json(await ads.videoStatus(env, ws, rest[1]));
     if (rest[0] === "stock" && method === "GET") return json(await ads.stockSearch(env, url.searchParams.get("q"), (u) => proxied(env, u)));
     if (!rest.length && method === "PUT") return json(await ads.saveAccount(env, ws, body));
     if (rest[0] === "rules" && method === "PUT") { await ads.saveRules(env, ws, body); return json({ ok: true }); }

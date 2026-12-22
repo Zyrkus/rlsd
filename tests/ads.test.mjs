@@ -53,6 +53,16 @@ assert.match(meta.find((m) => m.path.endsWith("adcreatives")).body.object_story_
 assert.equal(db.ad_campaigns.length, 1);
 await assert.rejects(createCampaign(env, { id: "w" }, link, "u", { ...body, daily_budget: "101" }, { meta: null }), /Tagesbudget/);
 
+// Mit Video: video_data mit Titelbild statt link_data
+meta.length = 0;
+await createCampaign(env, { id: "w" }, link, "https://rlsd.me/abc", { ...body, video_id: "1234567" }, { meta: null });
+const spec = JSON.parse(meta.find((m) => m.path.endsWith("adcreatives")).body.object_story_spec);
+assert.equal(spec.video_data.video_id, "1234567");
+assert.equal(spec.video_data.image_hash, "h");
+assert.ok(!spec.link_data);
+await assert.rejects(createCampaign(env, { id: "w" }, link, "u", { ...body, video_id: "../x" }, { meta: null }), /ungültig/);
+db.ad_campaigns.pop();
+
 // Fehler mitten im Anlegen: die halbe Kampagne wird entfernt
 meta.length = 0; failStep = "adsets";
 await assert.rejects(createCampaign(env, { id: "w" }, link, "u", body, { meta: null }), /kaputt/);
