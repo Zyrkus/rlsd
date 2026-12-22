@@ -11,6 +11,7 @@
   // Bei Foto-Hintergründen dieselben Regler wie im Link-Editor
   var EFFECTS = [["blur", "Unschärfe", ["Keine", "Leicht", "Stark"]], ["dim", "Abdunkeln", ["Keine", "Leicht", "Stark"]], ["fade", "Fade", ["Aus", "Nach unten"]]];
   var STYLES = [["cover", "Cover"], ["vinyl", "Vinyl"], ["player", "Player"]];
+  var SIZES = [[0.82, "Klein"], [1, "Normal"], [1.22, "Groß"]];
   var SANS = "system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif";
 
   function badgeFor(link) {
@@ -130,7 +131,7 @@
     });
   }
 
-  // o: { style, bg, blur, dim, fade, photo, badge, title, artist }
+  // o: { style, textSize, bg, blur, dim, fade, photo, badge, title, artist }
   function render(canvas, fmt, cover, o) {
     var D = window.rlsdDraw, W = fmt.w, H = fmt.h;
     canvas.width = W; canvas.height = H;
@@ -145,11 +146,14 @@
     // Unter dem Inhalt bleibt Platz für den Link-Sticker (Story) und den Schriftzug
     var bottom = fmt.logo - 70 - fmt.sticker, room = bottom - fmt.top, mid = fmt.top + room / 2;
     var shade = function () { if (back) { x.shadowColor = "rgba(0,0,0,.55)"; x.shadowBlur = 18; } };
+    var grow = o.textSize || 1;
     if (o.style === "player") {
       var cp = { bg: "#ffffff", ink: "#14161c", sub: "#5b6070", btn: "#14161c", btnInk: "#ffffff" };
-      var tp = text(x, D, o, cp, 760, 0.72);
-      var side = Math.min(800, room - tp.height - 40 - 28 - 140);
-      var high = side + tp.height + 208, wide = Math.max(side + 80, 760), cy = mid - high / 2;
+      // Text mit Rand zur Karte; in der Story bleibt Abstand zur Fläche für den Link-Sticker
+      var tp = text(x, D, o, cp, 670, 0.72 * grow);
+      var free = room - (fmt.sticker ? 36 : 0);
+      var side = Math.min(800, free - tp.height - 40 - 28 - 140);
+      var high = side + tp.height + 208, wide = Math.max(side + 80, 760), cy = fmt.top + (free - high) / 2;
       x.save();
       x.shadowColor = "rgba(0,0,0,.35)"; x.shadowBlur = 60; x.shadowOffsetY = 20;
       x.fillStyle = "#fff"; x.beginPath(); x.roundRect((W - wide) / 2, cy, wide, high, 44); x.fill();
@@ -160,7 +164,7 @@
       tp.draw(W / 2, cy + 40 + side + 28);
       controls(x, (W - side) / 2, side, cy + 40 + side + 28 + tp.height + 6);
     } else {
-      var t = text(x, D, o, p, W - 130, 0.85), gap = 48;
+      var t = text(x, D, o, p, W - 130, 0.85 * grow), gap = 48;
       var size = Math.min(fmt.max, room - t.height - gap);
       var y = mid - (size + gap + t.height) / 2;
       // Vinyl: Platte mittig mit rundem Cover als Etikett, wie im Kurzvideo
@@ -177,6 +181,8 @@
     var short = url.replace(/^https?:\/\//, "");
     var look = startLook(link), style = "cover";
     try { var saved = localStorage.getItem("rlsd.share.style"); if (STYLES.some(function (v) { return v[0] === saved; })) style = saved; } catch (e) { /* egal */ }
+    var textSize = 1;
+    try { var kept = Number(localStorage.getItem("rlsd.share.textsize")); if (SIZES.some(function (v) { return v[0] === kept; })) textSize = kept; } catch (e) { /* egal */ }
     var badge = h("input", { maxlength: 40, placeholder: "z. B. Neue Single" });
     badge.value = badgeFor(link);
     var message = h("textarea", { rows: 3, maxlength: 500, "aria-label": "Text zum Mitschicken" });
@@ -234,7 +240,7 @@
     // PNGs sofort erzeugen: Teilen muss direkt im Klick passieren
     function draw() {
       var mine = ++round;
-      var o = { style: style, bg: look.bg, blur: look.blur, dim: look.dim, fade: look.fade, photo: photo, badge: badge.value.trim(), title: (link.title || link.slug || "").trim(), artist: (link.artist || "").trim() };
+      var o = { style: style, textSize: textSize, bg: look.bg, blur: look.blur, dim: look.dim, fade: look.fade, photo: photo, badge: badge.value.trim(), title: (link.title || link.slug || "").trim(), artist: (link.artist || "").trim() };
       files = {};
       views.forEach(function (v) {
         render(v.canvas, v.fmt, cover, o);
@@ -279,6 +285,12 @@
         try { localStorage.setItem("rlsd.share.style", v); } catch (e) { /* egal */ }
         draw();
       }));
+    var sizes = h("div", { class: "sharecard-bg" }, h("span", { class: "sharecard-label", text: "Textgröße" }),
+      seg("Textgröße", SIZES, textSize, function (v) {
+        textSize = v;
+        try { localStorage.setItem("rlsd.share.textsize", v); } catch (e) { /* egal */ }
+        draw();
+      }));
     var looks = h("div", { class: "sharecard-bg" }, h("span", { class: "sharecard-label", text: "Hintergrund" }),
       seg("Hintergrund", BACKGROUNDS, look.bg, function (v) {
         look.bg = v; sync(); draw();
@@ -298,7 +310,7 @@
     var modal = ui.modal("Teilen", h("div", { class: "sharecard" },
       link.status === "published" ? null : h("p", { class: "sharecard-warn", text: "Dieser Link ist noch nicht live. Erst veröffentlichen, dann teilen." }),
       h("div", { class: "share" }, h("code", { text: short }), h("button", { type: "button", class: "btn small", text: "Link kopieren", onclick: function () { ui.copy(url); } })),
-      h("div", { class: "sharecard-options" }, h("label", { class: "field" }, h("span", { text: "Zeile über dem Titel" }), badge), styles, looks),
+      h("div", { class: "sharecard-options" }, h("label", { class: "field" }, h("span", { text: "Zeile über dem Titel" }), badge), styles, sizes, looks),
       grid, window.rlsdDraw.zoneToggle(h, grid), phone, howto,
       h("div", { class: "field sharecard-text" }, h("span", { class: "sharecard-label", text: "Text zum Mitschicken" }), message,
         h("div", { class: "sharecard-buttons" },
