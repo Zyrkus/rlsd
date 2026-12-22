@@ -311,6 +311,7 @@
           isEd ? item("import", "Sammel-Import", { href: base + "/import", on: ctx.section === "import" }) : null,
           (isEd || isAd) ? h("p", { class: "nav-label", text: "Workspace" }) : null,
           isAd ? item("channels", "Kanäle", { sub: true, href: base + "/channels", on: ctx.section === "channels" }) : null,
+          ME.user.operator ? item("chart", "Werbung", { sub: true, href: base + "/ads", on: ctx.section === "ads" }) : null,
           isAd ? item("tracking", "Tracking", { sub: true, href: base + "/tracking", on: ctx.section === "tracking" }) : null,
           isEd ? item("fans", "Fans", { sub: true, href: base + "/fans", on: ctx.section === "fans" }) : null,
           isEd ? item("export", "Export", { sub: true, href: base + "/export", on: ctx.section === "export" }) : null,
@@ -2648,7 +2649,14 @@
   }
 
   // Eigene Seiten im Workspace: /settings, /team, /channels, /export, /import
-  var WS_PAGES = { settings: openSettings, team: openTeam, channels: openChannels, tracking: openTracking, domains: openDomains, export: openExport, import: openImport, fans: openFans };
+  var WS_PAGES = { settings: openSettings, team: openTeam, channels: openChannels, tracking: openTracking, domains: openDomains, export: openExport, import: openImport, fans: openFans, ads: openAds };
+  // Werbung (nur Superadmin): Oberfläche liegt in ads.js
+  function openAds(ws) {
+    var body = h("div", null, h("p", { class: "muted", text: "Lade …" }));
+    modalBox("Werbung – " + ws.name, body);
+    if (!ME.user.operator || !window.rlsdAds) { location.hash = "#/w/" + ws.slug; return; }
+    window.rlsdAds(body, ws, { h: h, api: api, toast: toast, onError: onError });
+  }
   function viewWsPage(slug, section) {
     return api("workspaces/" + encodeURIComponent(slug)).then(function (ws) {
       var rank = ROLE_RANK[ws.my_role] || 0;
