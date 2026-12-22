@@ -283,6 +283,12 @@ export async function sendCapiEvent(env, request, url, { eventName, eventId, cus
 export async function sendTikTokEvent(env, request, url, { event, eventId, properties = {}, tiktok, sourceUrl, testCode }) {
   if (!tiktok?.id || !tiktok?.token) return { status: "disabled" };
   const vid = getCookie(request, "sl_vid");
+  // TikTok erwartet die Inhalts-ID in „contents“ (sonst Warnung „keine Inhalts-ID“)
+  const props = { ...properties };
+  if (!Array.isArray(props.contents) || !props.contents.length) {
+    const cid = String(props.content_id || "rlsd");
+    props.contents = [{ content_id: cid, content_type: props.content_type || "product", ...(props.content_name ? { content_name: props.content_name } : {}) }];
+  }
   const body = {
     event_source: "web",
     event_source_id: tiktok.id,
@@ -299,7 +305,7 @@ export async function sendTikTokEvent(env, request, url, { event, eventId, prope
           external_id: vid && /^[a-z0-9-]{8,64}$/i.test(vid) ? await sha256(vid) : undefined,
         },
         page: { url: sourceUrl || url.toString(), referrer: request.headers.get("Referer") || undefined },
-        properties,
+        properties: props,
       },
     ],
   };
