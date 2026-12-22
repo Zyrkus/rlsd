@@ -317,7 +317,7 @@
           });
         });
       }
-      var box = h("details", { class: "more" }, h("summary", { text: "Eigenes Bild, Canva oder Stock-Foto" }),
+      var box = h("div", { class: "ad-block" }, h("h3", { text: "Eigenes Bild, Canva oder Stock-Foto" }),
         h("div", { class: "ad-mini" },
           h("button", { type: "button", class: "btn", text: "Bild hochladen", onclick: function () { file.click(); } }),
           h("a", { class: "btn", href: "https://www.canva.com/", target: "_blank", rel: "noopener", text: "Canva öffnen ↗" }),
@@ -368,7 +368,7 @@
     }
     function nextButton(text, key) { return h("button", { type: "button", class: "btn", text: text, onclick: function () { show(key); window.scrollTo(0, 0); } }); }
 
-    // Reihenfolge: Release und Vorlage, Vorschau, dann Texte und Feinheiten. Am Rechner steht die Vorschau rechts daneben.
+    // Am Rechner links alle Einstellungen, rechts alle Vorschauen. Am Handy stehen die Vorschauen jeweils über ihren Einstellungen.
     function creativePanel(el) {
       var s = section("Werbemittel", "Aus Cover und Titel, direkt im Browser erzeugt. Kostet nichts.");
       data.links.forEach(function (l) { linkSel.appendChild(h("option", { value: l.id, text: (l.title || l.slug) + (l.artist ? " – " + l.artist : "") })); });
@@ -389,18 +389,22 @@
       icons.addEventListener("change", function () { change("icons", icons.checked); });
       var edit = h("div", { class: "ad-edit" },
         h("div", { class: "ad-grid" }, field("Titel", title), field("Artist", artist), field("Zeile oben", badge), field("Knopftext", cta)),
-        h("details", { class: "more" }, h("summary", { text: "Design anpassen" }),
+        h("div", { class: "ad-block" }, h("h3", { text: "Design" }),
           h("div", { class: "ad-design" }, choice("Layout", "layout", LAYOUTS), choice("Hintergrund", "bg", BACKGROUNDS), choice("Schrift", "font", FONTS), accentField()),
           h("label", { class: "check" }, icons, h("span", { text: "Logos der Dienste zeigen" }))),
         imageSection());
-      s.appendChild(h("div", { class: "ad-studio" }, head, output, edit));
-      el.appendChild(s);
-      el.appendChild(videoSection());
+      var video = videoSection();
+      s.appendChild(head);
+      s.appendChild(edit);
+      el.appendChild(h("div", { class: "ad-studio" },
+        h("div", { class: "ad-left" }, s, video.controls),
+        h("div", { class: "ad-right" }, output, video.preview)));
     }
 
     function videoSection() {
       var s = section("Kurzvideo 9:16", "Bewegtes Cover, mit deinem Song oder ohne Ton. Entsteht im Browser und kostet nichts.");
-      if (!window.rlsdVideo || !window.rlsdVideo.type()) { s.appendChild(h("p", { class: "muted", text: "Dieser Browser kann keine Videos aufnehmen. Nimm aktuelles Safari oder Chrome." })); return s; }
+      s.className = "ad-section ad-controls-video";
+      if (!window.rlsdVideo || !window.rlsdVideo.type()) { s.appendChild(h("p", { class: "muted", text: "Dieser Browser kann keine Videos aufnehmen. Nimm aktuelles Safari oder Chrome." })); return { controls: s, preview: null }; }
       videoCanvas = h("canvas", { class: "ad-video", "aria-label": "Vorschau Kurzvideo" });
       var file = h("input", { type: "file", accept: "audio/*", hidden: true }), name = h("p", { class: "muted small", text: "Noch kein Song gewählt." });
       var start = input("30", { type: "number", min: 0, step: 1, inputmode: "numeric" }), length = h("select", null, [["6", "6 Sekunden"], ["10", "10 Sekunden"], ["15", "15 Sekunden"], ["30", "30 Sekunden"]].map(function (o) { return h("option", { value: o[0], text: o[1] }); }));
@@ -484,14 +488,12 @@
         }).catch(function () { name.textContent = "Diese Datei kann nicht gelesen werden. Nimm MP3, WAV oder M4A."; });
       });
       s.appendChild(h("div", { class: "ad-videobox" },
-        h("div", null, videoCanvas, player),
-        h("div", null,
-          soundBox, silentHint, songBox,
-          h("div", { class: "ad-pair" }, startField, field("Länge", length)),
-          rightsBox,
-          h("div", { class: "ad-actions" }, record, listen, stop, save, share), status)));
+        soundBox, silentHint, songBox,
+        h("div", { class: "ad-pair" }, startField, field("Länge", length)),
+        rightsBox,
+        h("div", { class: "ad-actions" }, record, listen, stop, save, share), status));
       mode();
-      return s;
+      return { controls: s, preview: h("div", { class: "ad-vprev" }, h("span", { class: "ad-label", text: "Kurzvideo 9:16" }), videoCanvas, player) };
     }
 
     function accountSection() {

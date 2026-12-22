@@ -1,6 +1,6 @@
 // Liefert die Admin-Oberfläche aus. Die Daten lädt sie über /api/admin (mit Login-Prüfung).
 // Version der Oberfläche: ändert sich mit jeder Änderung an admin.js/admin.css, damit Browser nie eine alte Datei zeigen
-const V = "20261222v4";
+const V = "20261222v5";
 
 export async function onRequestGet({ env, request }) {
   if (new URL(request.url).pathname === "/admin/manifest.webmanifest") return manifest(env);
