@@ -231,18 +231,18 @@ export function renderHome({ brand, contactEmail, operator = "" }) {
       )
       .join("");
   const features = cards([
-    ["scan", "Auto-Scan für Release-Links", "Spotify-, Apple-Music-, Deezer- oder TIDAL-Link, UPC, ISRC oder „Artist – Titel“ einfügen. Titel, Cover und alle findbaren Dienste kommen automatisch. Unsichere Treffer markiert der Editor mit „bitte prüfen“."],
-    ["refresh", "Zieht fehlende Dienste von selbst nach", "Ist ein Dienst am Release-Tag noch nicht live, sucht RLSD im Hintergrund weiter: vor dem Release täglich, am Release-Tag stündlich, danach wöchentlich. Du musst nichts nachtragen."],
-    ["clock", "Pre-Release mit Countdown", "Vorab-Seite mit Countdown. Am Release-Tag wird sie von selbst zum normalen Release-Link, derselbe Link, nichts auszutauschen."],
-    ["stack", "Bio-Baukasten", "Eine Bio-Seite aus Bausteinen: eigene Buttons, Social-Icons, Release-Karten, Überschriften, Text, Bilder und Video-Einbettungen (YouTube, Vimeo, Spotify, SoundCloud, Apple Music, Deezer). Videos laden erst nach dem Tippen."],
-    ["pin", "Tour-Seiten mit Ticket-Tracking", "Tourdaten als Liste, jede Show mit eigenem Ticket-Button. Du siehst, welche Show wie viele Ticket-Klicks bringt."],
-    ["scan", "Playlist, Podcast und eigene Buttons", "Playlists und Podcasts bekommen dieselbe Smartlink-Seite. Dazu eigene Buttons für Merch, Tickets, Presskit oder alles, was du verlinken willst."],
-    ["share", "Kanal-Links und QR-Codes", "Für jeden Kanal ein eigener Link (z. B. /song/ig oder /song/01) mit QR-Code. So siehst du, ob Story, Anzeige, Flyer oder Newsletter geklickt wird. Gedruckte QR-Codes laufen nie ins Leere."],
-    ["link", "Kurzlinks und eigene Domain", "Jeder Link hat einen Kurzcode (rlsd.me/abc234), der sich ändern lässt, der alte bleibt gültig. Label-Pakete bekommen eigene Domains wie link.deinlabel.de."],
-    ["globe", "Länderspezifische Ziele", "Eigener Spotify-Link für Österreich, andere Ziele je Land. Dazu lässt sich die Reihenfolge der Dienste festlegen."],
-    ["brush", "Eigenes Design", "16 Musikdienste, 6 Podcast-Apps, Ticket- und Social-Ziele mit Original-Logos, vier Button-Stile (Karten, Markenfarbe, Minimal, Pille), hell oder dunkel, Cover als Hintergrund, eigenes Logo, Social Card für WhatsApp, Instagram und Co."],
-    ["return", "Wiederkehrende Fans direkt weiterleiten", "Wer schon einmal Spotify gewählt hat, kann beim nächsten Mal sofort dorthin springen. Weniger Klicks, mehr Streams."],
-    ["stack", "Import und Ordnung", "Sammel-Import bestehender Links, Tags, Suche, Archiv und eine Ersatz-URL, falls ein Link mal nicht erreichbar ist."],
+    ["scan", "Auto-Scan für Release-Links", "Füge einen Spotify-, Apple-Music-, Deezer- oder TIDAL-Link ein, einen UPC, ISRC oder „Artist – Titel“. Titel, Cover und alle gefundenen Dienste erscheinen von selbst. Unsichere Treffer sind mit „bitte prüfen“ markiert."],
+    ["refresh", "Zieht fehlende Dienste von selbst nach", "Ist ein Dienst am Release-Tag noch nicht online, sucht RLSD weiter. Vor dem Release täglich, am Release-Tag stündlich, danach wöchentlich. Du musst nichts nachtragen."],
+    ["clock", "Pre-Release mit Countdown", "Eine Vorab-Seite mit Countdown. Am Release-Tag wird sie automatisch zum Release-Link. Der Link bleibt derselbe, du musst nichts austauschen."],
+    ["stack", "Bio-Baukasten", "Baue deine Bio-Seite aus Bausteinen: Buttons, Social-Icons, Release-Karten, Überschriften, Text, Bilder und Videos oder Player von YouTube, Vimeo, Spotify, SoundCloud, Apple Music und Deezer. Player laden erst nach dem Antippen."],
+    ["pin", "Tour-Seiten mit Ticket-Tracking", "Deine Tourdaten als Liste, jede Show mit eigenem Ticket-Button. Du siehst, welche Show wie viele Ticket-Klicks bringt."],
+    ["scan", "Playlist, Podcast und eigene Buttons", "Auch Playlists und Podcasts bekommen eine Smartlink-Seite. Mit eigenen Buttons verlinkst du zusätzlich Merch, Tickets, Presskit oder alles andere."],
+    ["share", "Kanal-Links und QR-Codes", "Jeder Kanal bekommt seinen eigenen Link mit QR-Code, zum Beispiel /song/ig. So siehst du, ob Story, Anzeige, Flyer oder Newsletter die Klicks bringt. Gedruckte QR-Codes laufen nie ins Leere."],
+    ["link", "Kurzlinks und eigene Domain", "Jeder Link hat einen Kurzcode wie rlsd.me/abc234. Du kannst ihn ändern, der alte bleibt gültig. Labels nutzen eigene Domains wie link.deinlabel.de."],
+    ["globe", "Länderspezifische Ziele", "Schicke Fans je nach Land zu einem anderen Ziel, etwa zu einem eigenen Spotify-Link für Österreich. Die Reihenfolge der Dienste legst du selbst fest."],
+    ["brush", "Eigenes Design", "Original-Logos für alle Dienste, vier Button-Stile (Karten, Markenfarbe, Minimal, Pille), hell oder dunkel, Cover als Hintergrund und dein eigenes Logo. Die Social Card sorgt für eine schöne Vorschau in WhatsApp, Instagram und Co."],
+    ["return", "Wiederkehrende Fans direkt weiterleiten", "Wer sich schon einmal für einen Dienst entschieden hat, landet beim nächsten Besuch direkt dort. Das spart einen Klick."],
+    ["stack", "Import und Ordnung", "Importiere bestehende Links in einem Rutsch. Tags, Suche und Archiv halten Ordnung, und eine Ersatz-URL fängt Fans auf, falls ein Link einmal nicht erreichbar ist."],
   ]);
   const types = [
     ["Release", "Single, EP, Album mit allen Diensten"],
@@ -257,21 +257,21 @@ export function renderHome({ brand, contactEmail, operator = "" }) {
     .join("");
   const artists = [
     "Ein Link für alle Streaming-Dienste, in Sekunden fertig",
-    "Bio-Seite statt Link-Sammlung: Releases, Tour, Merch, Socials an einem Ort",
-    "Pre-Release mit Countdown, dann automatisch der fertige Release-Link",
-    "Sehen, welche Story, welcher Post und welche Anzeige wirklich Streams bringt",
+    "Eine Bio-Seite statt Link-Sammlung: Releases, Tour, Merch und Socials an einem Ort",
+    "Pre-Release mit Countdown, der am Release-Tag automatisch zum Release-Link wird",
+    "Sehen, welche Story, welcher Post und welche Anzeige wirklich Klicks bringt",
     "Eigene Werbe-Pixel: Meta und TikTok lernen von echten Klicks",
-    "Dein Link bleibt dir, auch wenn du den Vertrieb wechselst",
+    "Deine Links und ihre Historie bleiben, auch wenn du den Vertrieb wechselst",
   ]
     .map((t) => `<li>${esc(t)}</li>`)
     .join("");
   const labels = [
-    "Ein Workspace pro Artist, ein Überblick über das ganze Roster",
-    "Mehrere Teammitglieder mit eigenem Login",
+    "Ein Workspace pro Artist und ein Überblick über das ganze Roster",
+    "Mehrere Teammitglieder, jedes mit eigenem Login",
     "Unbegrenzte Links pro Workspace, Sammel-Import für den Katalog",
-    "Eigene Domain pro Workspace (z. B. link.deinlabel.de), Logo und Design je Artist",
-    "Eigenes Pixel je Workspace: jeder Artist optimiert seine eigenen Anzeigen",
-    "Impressum und Datenschutz je Workspace für Kunden ohne eigene Website",
+    "Eigene Domain, Logo und Design für jeden Workspace",
+    "Eigenes Pixel je Workspace: Jeder Artist optimiert seine eigenen Anzeigen",
+    "Impressum und Datenschutz je Workspace, auch für Kunden ohne eigene Website",
     "Klickquote je Dienst, Land und Kanal, Export als Tabelle",
   ]
     .map((t) => `<li>${esc(t)}</li>`)
@@ -298,32 +298,32 @@ export function renderHome({ brand, contactEmail, operator = "" }) {
     .map(([q, a, b]) => `<div class="cmp-row" role="row"><span role="rowheader">${esc(q)}</span><span class="cmp-no">${esc(a)}</span><span class="cmp-yes">${esc(b)}</span></div>`)
     .join("");
   const flow = [
-    ["Fan öffnet deinen Link", "Aus Story, Anzeige, QR-Code oder Bio. RLSD erkennt Quelle und Kanal (Instagram, TikTok, Meta Ads …) und liest Kampagnen-Parameter wie UTM, fbclid und ttclid."],
-    ["Fan entscheidet über Tracking", "Ein Consent-Banner fragt vorher. Ohne Zustimmung geht nichts an Meta oder TikTok, RLSD zählt trotzdem anonym mit."],
-    ["Bots fliegen raus", "Bots und Rechenzentrums-Zugriffe werden aussortiert. Deine Zahlen zeigen Menschen."],
-    ["Fan tippt auf Spotify, Apple Music …", "Der Klick wird gezählt, mit Dienst, Land und Kanal, und der Fan wird sofort weitergeleitet."],
-    ["Meldung an Meta und TikTok", "Dasselbe Ereignis geht aus dem Browser (Pixel) und vom Server (Conversions API) raus, mit gleicher Ereignis-ID. Meta zählt es einmal und trifft auch dann, wenn Browser Pixel blockieren."],
-    ["Du siehst, was funktioniert", "Besuche, eindeutige Besucher, Klicks und Klickquote je Dienst, Land, Kanal und Quelle. Jederzeit als Tabelle exportierbar."],
+    ["Fan öffnet deinen Link", "Zum Beispiel aus Story, Anzeige, QR-Code oder Bio. RLSD erkennt Quelle und Kanal (Instagram, TikTok, Meta Ads …) und liest Kampagnen-Parameter wie UTM, fbclid und ttclid."],
+    ["Fan entscheidet über Tracking", "Ein Cookie-Hinweis fragt vorher. Ohne Zustimmung geht nichts an Meta oder TikTok. RLSD zählt trotzdem anonym mit."],
+    ["Bots fliegen raus", "Bots und Zugriffe aus Rechenzentren werden aussortiert. Deine Zahlen zeigen echte Menschen."],
+    ["Fan tippt auf Spotify, Apple Music …", "RLSD zählt den Klick samt Dienst, Land und Kanal und leitet den Fan sofort weiter."],
+    ["Meldung an Meta und TikTok", "Das Ereignis geht aus dem Browser (Pixel) und zusätzlich vom Server (Conversions API) raus, beide mit derselben Ereignis-ID. Meta zählt es nur einmal und bekommt es auch dann, wenn ein Browser das Pixel blockiert."],
+    ["Du siehst, was funktioniert", "Besuche, eindeutige Besucher, Klicks und Klickquote, aufgeschlüsselt nach Dienst, Land, Kanal und Quelle. Als Tabelle exportierbar."],
   ]
     .map(([t, d], i) => `<li><b>${i + 1}</b><h3>${esc(t)}</h3><p>${esc(d)}</p></li>`)
     .join("");
   const trackBenefits = [
-    "Anzeigen optimieren auf echte Klicks zu Spotify & Co. statt nur auf Seitenaufrufe",
-    "Kampagnen vergleichen: welcher Kanal, welches Motiv, welches Land bringt Streams",
-    "Ein Pixel pro Workspace: Labels trennen die Daten jedes Artists sauber",
-    "Prüfung mit Ampel und Testknopf: Du siehst sofort, ob alles ankommt",
-    "Zugriffstokens werden verschlüsselt gespeichert",
+    "Anzeigen auf echte Klicks zu Spotify & Co. optimieren statt nur auf Seitenaufrufe",
+    "Kampagnen vergleichen: Welcher Kanal, welches Motiv und welches Land bringt die meisten Klicks?",
+    "Ein Pixel pro Workspace: Labels halten die Daten jedes Artists getrennt",
+    "Ampel und Testknopf zeigen sofort, ob alles ankommt",
+    "Zugangsschlüssel werden verschlüsselt gespeichert",
     "Schritt-für-Schritt-Anleitung für Meta und TikTok, auch ohne Vorkenntnisse",
   ]
     .map((t) => `<li>${esc(t)}</li>`)
     .join("");
   const faq = [
     ["Brauche ich Meta oder TikTok, um RLSD zu nutzen?", "Nein. RLSD zählt Besuche und Klicks immer selbst. Pixel und Conversions API brauchst du nur, wenn du Anzeigen schaltest und dem Werbenetzwerk melden willst, welche Klicks etwas gebracht haben."],
-    ["Ist das DSGVO-konform?", "Daten liegen in Frankfurt, IP-Adressen werden nicht gespeichert, Pixel feuern nur nach Zustimmung im Consent-Banner. Besucher-Kennungen und Herkunftsdaten werden nach 90 Tagen entfernt. Impressum und Datenschutz gibt es für dich als Workspace-Betreiber ebenfalls."],
-    ["Was kostet RLSD?", "Schreib uns kurz, wir richten deinen Workspace ein und nennen dir ein Paket, das zu deinem Roster passt."],
-    ["Kann ich meine bestehenden Links mitnehmen?", "Ja. Per Sammel-Import legst du viele Links auf einmal an, der Scanner ergänzt die Dienste."],
-    ["Was passiert, wenn ein Dienst am Release-Tag noch fehlt?", "RLSD sucht automatisch weiter und ergänzt den Dienst, sobald er gefunden wird. Fans sehen immer, was schon verfügbar ist."],
-    ["Kann ich eine eigene Domain nutzen?", "Ja, in den Label-Paketen. Du trägst z. B. link.deinlabel.de ein, legst einen DNS-Eintrag an, RLSD prüft und schaltet frei."],
+    ["Ist das DSGVO-konform?", "Ja. Die Daten liegen in Frankfurt, IP-Adressen werden nicht gespeichert, und die Pixel senden erst nach Zustimmung im Cookie-Hinweis. Besucher-Kennungen und Herkunftsdaten werden nach 90 Tagen gelöscht. Für deinen Workspace gibt es außerdem ein eigenes Impressum und eine Datenschutzerklärung."],
+    ["Was kostet RLSD?", "Schreib uns kurz. Wir richten deinen Workspace ein und nennen dir ein Paket, das zu deinem Roster passt."],
+    ["Kann ich meine bestehenden Links mitnehmen?", "Ja. Mit dem Sammel-Import legst du viele Links auf einmal an, der Scanner ergänzt die Dienste."],
+    ["Was passiert, wenn ein Dienst am Release-Tag noch fehlt?", "RLSD sucht automatisch weiter und ergänzt den Dienst, sobald er online ist. Fans sehen immer, was schon verfügbar ist."],
+    ["Kann ich eine eigene Domain nutzen?", "Ja, in den Label-Paketen. Du trägst zum Beispiel link.deinlabel.de ein und legst beim Domain-Anbieter einen DNS-Eintrag an. RLSD prüft ihn und schaltet die Domain frei."],
   ]
     .map(([q, a]) => `<details><summary>${esc(q)}</summary><p>${esc(a)}</p></details>`)
     .join("");
@@ -366,7 +366,7 @@ export function renderHome({ brand, contactEmail, operator = "" }) {
   <div class="hero-copy">
     <span class="eyebrow">Smartlinks für Musik</span>
     <h1>Ein Link.<br><span class="grad">Jeder Dienst.</span><br>Jeder Fan.</h1>
-    <p class="lead">Release-Links, Bio-Seiten, Pre-Releases und Tour-Seiten in Sekunden – mit sauberem Meta- und TikTok-Tracking. Die Daten und Fan-Kontakte gehören dir, nicht deinem Vertrieb.</p>
+    <p class="lead">Release-Links, Bio-Seiten, Pre-Releases und Tour-Seiten in Sekunden, mit sauberem Meta- und TikTok-Tracking. Die Daten und Fan-Kontakte gehören dir, nicht deinem Vertrieb.</p>
     <div class="cta-row">
       <a class="btn btn-primary" href="${mail}">Zugang anfragen</a>
       <a class="btn btn-ghost" href="#funktionen">Funktionen ansehen</a>
@@ -405,7 +405,7 @@ export function renderHome({ brand, contactEmail, operator = "" }) {
 
 <section class="section">
   <div class="section-head"><span class="eyebrow">Link-Arten</span><h2>Für jeden Anlass die passende Seite</h2>
-  <p>Alle sieben Arten laufen über dasselbe Tool, dieselben Kanäle und dieselbe Auswertung.</p></div>
+  <p>Alle sieben Arten nutzen dieselben Kanäle und dieselbe Auswertung.</p></div>
   <div class="types">${types}</div>
 </section>
 
@@ -417,12 +417,12 @@ export function renderHome({ brand, contactEmail, operator = "" }) {
 
 <section id="tracking" class="section">
   <div class="section-head"><span class="eyebrow">Tracking</span><h2>Wissen, was Fans wirklich tun</h2>
-  <p>Vom Klick auf den Link bis zur Meldung an dein Werbekonto: So läuft das Tracking ab und was du davon hast.</p></div>
+  <p>So läuft das Tracking ab, vom Klick auf deinen Link bis zur Meldung an dein Werbekonto, und das bringt es dir.</p></div>
   <ol class="steps flow">${flow}</ol>
   <div class="split track-split">
     <div>
       <h2>Der Mehrwert für deine Kampagnen</h2>
-      <p>Anzeigen sind nur so gut wie die Daten, mit denen Meta und TikTok lernen. ${esc(brand)} liefert saubere Signale statt Rauschen.</p>
+      <p>Anzeigen sind nur so gut wie die Daten, aus denen Meta und TikTok lernen. ${esc(brand)} liefert ihnen saubere Signale statt Rauschen.</p>
       <ul class="list">${trackBenefits}</ul>
       <div class="cta-row"><a class="btn btn-ghost" href="/assets/hilfe/meta-tracking.html">Anleitung: Meta-Tracking einrichten</a><a class="btn btn-ghost" href="/assets/hilfe/tiktok-tracking.html">TikTok-Tracking</a></div>
     </div>

@@ -171,3 +171,9 @@ body{background:#fff}
 .services-strip .svc-groups{display:grid;gap:16px;margin-top:18px;background:var(--soft);border-radius:20px;padding:20px}
 .svc-group h4{font-size:.78rem;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);margin-bottom:8px}
 .services-strip .svc-group div{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-start}
+.track-split p{margin-top:12px}
+.track-split .list{margin-top:18px;gap:12px}
+.track-split .cta-row{margin-top:26px}
+.section-head h2{margin-bottom:4px}
+.audience .list{margin-top:14px;gap:12px}
+.steps.flow li p{margin-top:8px}
