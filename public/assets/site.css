@@ -245,3 +245,30 @@ body{background:#fff}
 @media (max-width:900px){.type:last-child{grid-column:auto}}
 .services-strip .svc-group{display:block;text-align:left}
 .services-strip .svc-group h4{display:block;margin-bottom:10px}
+
+/* ===== Flach: keine Verläufe, ruhige Formen, weniger "KI-Look" ===== */
+.blob,.float{display:none}
+.logo-mark{background:var(--hi);box-shadow:none;border-radius:6px}
+.btn{border-radius:8px}
+.btn-primary,.btn-primary:hover{box-shadow:none}
+.btn:hover{transform:none}
+.grad{background:none;text-decoration:underline;text-decoration-color:var(--hi3);text-decoration-thickness:.12em;text-underline-offset:.1em;color:inherit;padding:0}
+.eyebrow{background:none;padding:0;border-radius:0;letter-spacing:.14em;color:var(--hi);margin-bottom:12px}
+.band.dark .eyebrow{background:none;color:var(--hi3)}
+.feature,.value,.compare,.type,.audience article,.faq details,.steps li,.mini-dash,.svc-groups{border-radius:10px}
+.feature,.value,.type,.audience article,.faq details{box-shadow:none}
+.feature:hover{box-shadow:none;transform:none;border-color:var(--hi)}
+.type:hover{transform:none}
+.feature-icon{border-radius:8px}
+.services-strip span,.phone-row,.pill{border-radius:8px}
+.checks li::before{border-radius:4px}
+.md-kpis i,.band.dark .md-kpis i{background:var(--hi)}
+.cta-band{background:var(--hi);border-radius:12px}
+.cta-band .btn-light{color:var(--hi);border-radius:8px}
+.values .value:nth-child(n){border-top-width:3px}
+.audience article:first-child,.audience article:last-child{border-top-width:3px}
+.steps li b{border-radius:8px}
+.band.tint{background:#f5f3ff}
+.hero-visual{height:520px}
+.phone{box-shadow:0 24px 50px -30px rgba(15,23,42,.35)}
+.phone{animation:none}.phone-cover{background:var(--hi)}
