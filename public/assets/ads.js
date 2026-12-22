@@ -368,30 +368,32 @@
     }
     function nextButton(text, key) { return h("button", { type: "button", class: "btn", text: text, onclick: function () { show(key); window.scrollTo(0, 0); } }); }
 
+    // Reihenfolge: Release und Vorlage, Vorschau, dann Texte und Feinheiten. Am Rechner steht die Vorschau rechts daneben.
     function creativePanel(el) {
       var s = section("Werbemittel", "Aus Cover und Titel, direkt im Browser erzeugt. Kostet nichts.");
       data.links.forEach(function (l) { linkSel.appendChild(h("option", { value: l.id, text: (l.title || l.slug) + (l.artist ? " – " + l.artist : "") })); });
-      s.appendChild(h("div", { class: "ad-grid" }, field("Release", linkSel)));
-      s.appendChild(h("div", { class: "ad-previews" }, FORMATS.map(function (f) {
-        canvases[f.key] = h("canvas", { "aria-label": "Vorschau " + f.label });
-        return h("figure", null, canvases[f.key], h("button", { type: "button", class: "btn small", title: f.label + " herunterladen", text: "↓ " + f.label, onclick: function () { download(f); } }));
-      })));
-      var icons = h("input", { type: "checkbox" }); icons.checked = design.icons;
-      icons.addEventListener("change", function () { change("icons", icons.checked); });
       templateCanvases = [];
-      s.insertBefore(h("div", { class: "field" }, h("span", { class: "ad-label", text: "Vorlage" }), h("div", { class: "ad-templates" }, TEMPLATES.map(function (t) {
+      var templates = h("div", { class: "ad-templates" }, TEMPLATES.map(function (t) {
         var c = h("canvas", { "aria-hidden": "true" }); templateCanvases.push(c);
         return h("button", { type: "button", onclick: function () { if (img) applyTemplate(t); } }, c, h("span", { text: t.name }));
-      }))), s.querySelector(".ad-previews"));
-      s.appendChild(h("details", { class: "more" }, h("summary", { text: "Anpassen" }),
-        h("div", { class: "ad-design" }, choice("Layout", "layout", LAYOUTS), choice("Hintergrund", "bg", BACKGROUNDS), choice("Schrift", "font", FONTS), accentField()),
-        h("label", { class: "check" }, icons, h("span", { text: "Logos der Dienste zeigen" }))));
-      s.appendChild(imageSection());
-      s.appendChild(h("details", { class: "more" }, h("summary", { text: "Texte ändern" }),
-        h("div", { class: "ad-grid" }, field("Zeile oben", badge), field("Knopftext", cta), field("Titel", title), field("Artist", artist))));
-      s.appendChild(h("div", { class: "ad-actions" },
+      }));
+      var head = h("div", { class: "ad-head" }, field("Release", linkSel), h("div", { class: "field" }, h("span", { class: "ad-label", text: "Vorlage" }), templates));
+      var previews = h("div", { class: "ad-previews" }, FORMATS.map(function (f) {
+        canvases[f.key] = h("canvas", { "aria-label": "Vorschau " + f.label });
+        return h("figure", null, canvases[f.key], h("button", { type: "button", class: "btn small", title: f.label + " herunterladen", text: "↓ " + f.label, onclick: function () { download(f); } }));
+      }));
+      var output = h("div", { class: "ad-output" }, previews, h("div", { class: "ad-actions" },
         h("button", { type: "button", class: "btn primary", text: "Alle 3 herunterladen", onclick: function () { if (!img) return download(FORMATS[0]); FORMATS.forEach(download); } }),
         nextButton("Weiter zur Kampagne →", "campaign")));
+      var icons = h("input", { type: "checkbox" }); icons.checked = design.icons;
+      icons.addEventListener("change", function () { change("icons", icons.checked); });
+      var edit = h("div", { class: "ad-edit" },
+        h("div", { class: "ad-grid" }, field("Titel", title), field("Artist", artist), field("Zeile oben", badge), field("Knopftext", cta)),
+        h("details", { class: "more" }, h("summary", { text: "Design anpassen" }),
+          h("div", { class: "ad-design" }, choice("Layout", "layout", LAYOUTS), choice("Hintergrund", "bg", BACKGROUNDS), choice("Schrift", "font", FONTS), accentField()),
+          h("label", { class: "check" }, icons, h("span", { text: "Logos der Dienste zeigen" }))),
+        imageSection());
+      s.appendChild(h("div", { class: "ad-studio" }, head, output, edit));
       el.appendChild(s);
       el.appendChild(videoSection());
     }
