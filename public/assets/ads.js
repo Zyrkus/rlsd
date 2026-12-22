@@ -431,7 +431,7 @@
       function mode() {
         songBox.hidden = rightsBox.hidden = startField.hidden = silent;
         silentHint.hidden = !silent;
-        listen.textContent = silent ? "Vorschau" : "Vorschau mit Ton";
+        listen.textContent = silent || !audio ? "Vorschau" : "Vorschau mit Ton";
       }
       // Zeigt je nach Stand Zeichenfläche oder fertiges Video
       onClip = function () {
@@ -442,10 +442,11 @@
       function running(on) { stop.hidden = !on; listen.disabled = record.disabled = on; }
       function run(rec) {
         if (!img) return toast("Das Cover lädt noch", "err");
-        if (!silent && !audio) return toast("Erst einen Song wählen oder „Ohne Ton“ nehmen", "err");
+        var mute = silent || (!rec && !audio);
+        if (!mute && !audio) return toast("Erst einen Song wählen oder „Ohne Ton“ nehmen", "err");
         if (!silent && rec && !rights.checked) { rights.focus(); return toast("Bitte die Werberechte am Song bestätigen", "err"); }
         var from = 0;
-        if (!silent) {
+        if (!mute) {
           from = Math.max(0, Math.min(Number(start.value) || 0, Math.max(0, audio.duration - Number(length.value))));
           start.value = Math.floor(from);
           audioContext.resume();
@@ -453,7 +454,7 @@
         dropClip();
         running(true);
         var wanted = link.id;
-        var current = playing = window.rlsdVideo.play(DRAW, videoCanvas, img, options(), silent ? null : audio, {
+        var current = playing = window.rlsdVideo.play(DRAW, videoCanvas, img, options(), mute ? null : audio, {
           context: audioContext, start: from, seconds: Number(length.value), record: rec,
           progress: function (v) { if (rec) status.textContent = "Aufnahme läuft, " + Math.round(v * 100) + " %. Diesen Tab offen lassen."; },
         });
@@ -472,10 +473,10 @@
       file.addEventListener("change", function () {
         var f = file.files[0]; if (!f) return;
         file.value = "";
-        dropClip(); audio = null; name.textContent = "Lade " + f.name + " …";
+        dropClip(); audio = null; mode(); name.textContent = "Lade " + f.name + " …";
         audioContext = audioContext || new (window.AudioContext || window.webkitAudioContext)();
         f.arrayBuffer().then(function (buf) { return audioContext.decodeAudioData(buf); }).then(function (decoded) {
-          audio = decoded;
+          audio = decoded; mode();
           var sec = Math.floor(decoded.duration % 60);
           name.textContent = f.name + " (" + Math.floor(decoded.duration / 60) + ":" + (sec < 10 ? "0" : "") + sec + ")";
         }).catch(function () { name.textContent = "Diese Datei kann nicht gelesen werden. Nimm MP3, WAV oder M4A."; });
@@ -536,7 +537,9 @@
       });
     }
 
-    function campaignPanel(el) {
+    function campaignPanel(panel) {
+      var el = h("div", null);
+      panel.appendChild(el);
       el.appendChild(accountSection());
       if (!data.account) return;
       var s = section("Kampagne anlegen", "Wird immer pausiert angelegt. Geld fließt erst, wenn du sie im Werbeanzeigenmanager startest.");
@@ -588,7 +591,7 @@
         h("details", { class: "more" }, h("summary", { text: "Weitere Länder" }), h("div", { class: "ad-countries" }, pickBoxes(false)))));
       s.appendChild(btn);
       el.appendChild(s);
-      el.appendChild(listSection());
+      panel.appendChild(h("div", null, listSection()));
     }
 
     function listSection() {
@@ -665,7 +668,7 @@
         return tabButtons[t[0]];
       }));
       root.appendChild(bar);
-      TABS.forEach(function (t) { panels[t[0]] = h("div", { role: "tabpanel" }); root.appendChild(panels[t[0]]); });
+      TABS.forEach(function (t) { panels[t[0]] = h("div", { role: "tabpanel", class: "ad-panel ad-panel-" + t[0] }); root.appendChild(panels[t[0]]); });
       creativePanel(panels.creative);
       if (data.ready) { campaignPanel(panels.campaign); budgetPanel(panels.budget); }
       else [panels.campaign, panels.budget].forEach(function (p) { p.appendChild(h("p", { class: "muted", text: "Dafür fehlt noch die Datenbank-Migration 018." })); });
