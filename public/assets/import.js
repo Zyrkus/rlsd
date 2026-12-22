@@ -189,6 +189,52 @@
     return { label: title || old || sources[0] || "(leer)", slug: slugify(lastPart(oldUrl)), sources: sources, title: title, artist: artist };
   }
 
+  // Legt je Zeile einen Link im Workspace an; liefert 1 (angelegt) oder 0
+  function linkRunner(ctx, ws, log, opts) {
+    var h = ctx.h, api = ctx.api, slugify = ctx.slugify;
+    var taken = {};
+    (ws.links || []).forEach(function (l) { taken[l.slug] = true; });
+
+    function scanFirst(item, i) {
+      return api("scan", { method: "POST", body: { source: item.sources[i], artist: item.artist || opts().artist, from_page: true } })
+        .then(function (r) { r.source = item.sources[i]; return r; })
+        .catch(function (err) { if (i + 1 < item.sources.length) return scanFirst(item, i + 1); throw err; });
+    }
+
+    function run(item) {
+      var row = h("div", { class: "import-row" }, h("span", { class: "dot run" }), h("span", { text: item.label }));
+      log.appendChild(row);
+      function finish(kind, node) { row.innerHTML = ""; row.appendChild(h("span", { class: "dot " + kind })); row.appendChild(node); }
+      // Gleiche Adresse schon da: nicht doppelt anlegen
+      if (item.slug && taken[item.slug]) { finish("bad", h("span", { text: item.label + " – schon vorhanden (/" + item.slug + ")" })); return Promise.resolve(0); }
+      if (!item.sources.length) { finish("bad", h("span", { text: item.label + " – keine Quelle in der Zeile" })); return Promise.resolve(0); }
+      return scanFirst(item, 0).then(function (r) {
+        var title = item.title || r.title;
+        var base = item.slug || slugify(title || "link") || "link";
+        var future = r.releaseDate && new Date(r.releaseDate + "T00:00:00") > new Date();
+        var type = /\/playlist\//.test(r.source) ? "playlist" : future ? "prerelease" : "release";
+        function attempt(slug, n) {
+          return api("links", { method: "POST", body: {
+            workspace_id: ws.id, slug: slug, type: type, status: opts().live ? "published" : "draft",
+            title: title, artist: item.artist || r.artist || opts().artist || ws.name, cover_url: r.cover, upc: r.upc, isrc: r.isrc, release_date: r.releaseDate || "",
+            theme: { style: "minimal", scheme: "glass", bg_src: "cover", bg_blur: 1, bg_fade: 1, bg_dim: 1 }, tags: ["import"], destinations: r.destinations,
+          } }).catch(function (err) { if (/vergeben/.test(err.message) && n < 9) return attempt(base + "-" + (n + 1), n + 1); throw err; });
+        }
+        return attempt(base, 1).then(function (saved) {
+          taken[saved.slug] = true;
+          var missing = r.missing && r.missing.length ? " (fehlt: " + r.missing.map(function (m) { return (ctx.SVC[m.service] || {}).label; }).join(", ") + ")" : "";
+          finish("ok", h("a", { href: "#/l/" + saved.id, text: (title || saved.slug) + " – " + r.destinations.length + " Dienste" + missing }));
+          return 1;
+        });
+      }).catch(function (err) {
+        finish("bad", h("span", { text: item.label + " – " + (err.message || "Fehler") }));
+        return 0;
+      });
+    }
+
+    return run;
+  }
+
   function linksView(ctx) {
     var h = ctx.h, api = ctx.api, ws = ctx.ws, slugify = ctx.slugify;
     var data = null, map = null;
@@ -209,45 +255,7 @@
       mapBox.appendChild(map.node);
     });
 
-    var taken = {};
-    (ws.links || []).forEach(function (l) { taken[l.slug] = true; });
-
-    function scanFirst(item, i) {
-      return api("scan", { method: "POST", body: { source: item.sources[i], artist: item.artist || artist.value, from_page: true } })
-        .then(function (r) { r.source = item.sources[i]; return r; })
-        .catch(function (err) { if (i + 1 < item.sources.length) return scanFirst(item, i + 1); throw err; });
-    }
-
-    function run(item) {
-      var row = h("div", { class: "import-row" }, h("span", { class: "dot run" }), h("span", { text: item.label }));
-      log.appendChild(row);
-      function finish(kind, node) { row.innerHTML = ""; row.appendChild(h("span", { class: "dot " + kind })); row.appendChild(node); }
-      // Gleiche Adresse schon da: nicht doppelt anlegen
-      if (item.slug && taken[item.slug]) { finish("bad", h("span", { text: item.label + " – schon vorhanden (/" + item.slug + ")" })); return Promise.resolve(0); }
-      if (!item.sources.length) { finish("bad", h("span", { text: item.label + " – keine Quelle in der Zeile" })); return Promise.resolve(0); }
-      return scanFirst(item, 0).then(function (r) {
-        var title = item.title || r.title;
-        var base = item.slug || slugify(title || "link") || "link";
-        var future = r.releaseDate && new Date(r.releaseDate + "T00:00:00") > new Date();
-        var type = /\/playlist\//.test(r.source) ? "playlist" : future ? "prerelease" : "release";
-        function attempt(slug, n) {
-          return api("links", { method: "POST", body: {
-            workspace_id: ws.id, slug: slug, type: type, status: live.checked ? "published" : "draft",
-            title: title, artist: item.artist || r.artist || artist.value || ws.name, cover_url: r.cover, upc: r.upc, isrc: r.isrc, release_date: r.releaseDate || "",
-            theme: { style: "minimal", scheme: "glass", bg_src: "cover", bg_blur: 1, bg_fade: 1, bg_dim: 1 }, tags: ["import"], destinations: r.destinations,
-          } }).catch(function (err) { if (/vergeben/.test(err.message) && n < 9) return attempt(base + "-" + (n + 1), n + 1); throw err; });
-        }
-        return attempt(base, 1).then(function (saved) {
-          taken[saved.slug] = true;
-          var missing = r.missing && r.missing.length ? " (fehlt: " + r.missing.map(function (m) { return (ctx.SVC[m.service] || {}).label; }).join(", ") + ")" : "";
-          finish("ok", h("a", { href: "#/l/" + saved.id, text: (title || saved.slug) + " – " + r.destinations.length + " Dienste" + missing }));
-          return 1;
-        });
-      }).catch(function (err) {
-        finish("bad", h("span", { text: item.label + " – " + (err.message || "Fehler") }));
-        return 0;
-      });
-    }
+    var run = linkRunner(ctx, ws, log, function () { return { artist: artist.value, live: live.checked }; });
 
     go.addEventListener("click", function () {
       var items = data ? data.rows.map(function (r) { return itemFromRow(map, r, slugify); }) : itemsFromText(ta.value, slugify);
@@ -266,6 +274,107 @@
       ta, picker, mapBox, artist,
       h("label", { class: "check" }, live, h("span", { text: "Sofort veröffentlichen (sonst als Entwurf)" })),
       log,
+      h("div", { class: "modal-actions" }, go));
+  }
+
+  // --- Ganze Workspaces übernehmen: ein Workspace, oder je Artist einer ---
+  function groupByArtist(items, slugify) {
+    var groups = {}, order = [], without = 0;
+    items.forEach(function (it) {
+      var key = slugify(it.artist);
+      if (!key) { without++; return; }
+      if (!groups[key]) { groups[key] = { slug: key, name: it.artist.trim(), items: [] }; order.push(key); }
+      groups[key].items.push(it);
+    });
+    return { groups: order.map(function (k) { return groups[k]; }), without: without };
+  }
+
+  // ctx: { h, api, toast, slugify, SVC, workspaces, accountId, done }
+  function newView(ctx) {
+    var h = ctx.h, api = ctx.api, slugify = ctx.slugify;
+    var data = null, map = null, skip = {};
+    var name = h("input", { placeholder: "Name des Workspaces", maxlength: 80 });
+    var ta = h("textarea", { rows: 8, placeholder: "Deine alten Link-Adressen, eine pro Zeile\nGeht auch: Spotify, Apple Music, Deezer … oder UPC / ISRC" });
+    var mapBox = h("div", {}), preview = h("div", {}), log = h("div", { class: "import-log" });
+    var split = h("input", { type: "checkbox" });
+    var splitBox = h("label", { class: "check" }, split, h("span", { text: "Je Artist ein eigener Workspace" }));
+    splitBox.hidden = true;
+    split.addEventListener("change", update);
+    var go = h("button", { class: "btn primary", type: "button", text: "Übernehmen" });
+    var picker = filePicker(h, "Oder CSV-Datei laden", function (text, file) {
+      var parsed = parseCsv(text);
+      if (!parsed.rows.length) { ctx.toast("Die Datei enthält keine Zeilen.", "err"); return; }
+      data = parsed; skip = {};
+      map = mapping(h, data, LINK_FIELDS, update);
+      ta.hidden = true;
+      mapBox.innerHTML = "";
+      mapBox.appendChild(h("p", { class: "muted small" }, h("b", { text: file }), " – " + data.rows.length + " Zeilen. Bitte Spalten prüfen. ",
+        h("button", { class: "btn small", type: "button", text: "Verwerfen", onclick: function () { data = null; mapBox.innerHTML = ""; ta.hidden = false; update(); } })));
+      mapBox.appendChild(map.node);
+      split.checked = map.has("artist");
+      update();
+    });
+
+    function items() {
+      return data ? data.rows.map(function (r) { return itemFromRow(map, r, slugify); }) : itemsFromText(ta.value, slugify);
+    }
+    function existing(slug, title) {
+      return ctx.workspaces.filter(function (w) { return w.slug === slug || slugify(w.name) === slugify(title); })[0];
+    }
+    function update() {
+      splitBox.hidden = !(data && map.has("artist"));
+      var each = !splitBox.hidden && split.checked;
+      name.hidden = each;
+      preview.innerHTML = "";
+      if (!each) return;
+      var g = groupByArtist(items(), slugify);
+      preview.appendChild(h("p", { class: "small", text: g.groups.length + " Workspaces" + (g.without ? ", " + g.without + " Zeilen ohne Artist werden übersprungen" : "") + ". Haken weg heißt nicht übernehmen." }));
+      preview.appendChild(h("div", { class: "import-log" }, g.groups.map(function (x) {
+        var box = h("input", { type: "checkbox" });
+        box.checked = !skip[x.slug];
+        box.addEventListener("change", function () { skip[x.slug] = !box.checked; });
+        return h("label", { class: "check" }, box, h("span", { text: x.name + " – " + x.items.length + (x.items.length === 1 ? " Link" : " Links") + (existing(x.slug, x.name) ? " (Workspace vorhanden)" : "") }));
+      })));
+    }
+
+    function runGroup(group) {
+      var head = h("div", { class: "import-row" }, h("b", { text: group.name }));
+      log.appendChild(head);
+      var found = existing(group.slug, group.name);
+      var ready = found ? Promise.resolve(found) : api("workspaces", { method: "POST", body: { name: group.name.slice(0, 80), slug: group.slug, account_id: ctx.accountId() } })
+        .then(function (w) { ctx.workspaces.push(w); return w; });
+      return ready
+        .then(function (w) { return api("workspaces/" + encodeURIComponent(w.slug)); })
+        .then(function (ws) {
+          head.appendChild(h("a", { href: "#/w/" + ws.slug + "/import", text: "öffnen und Statistiken übernehmen" }));
+          var run = linkRunner(ctx, ws, log, function () { return { artist: "", live: false }; });
+          return group.items.reduce(function (p, item) {
+            return p.then(function (n) { return run(item).then(function (m) { return n + m; }); });
+          }, Promise.resolve(0));
+        })
+        .catch(function (err) { head.appendChild(h("span", { text: "– " + (err.message || "Fehler") })); return 0; });
+    }
+
+    go.addEventListener("click", function () {
+      var all = items(), groups;
+      if (!all.length) { ctx.toast("Bitte Links einfügen oder eine Datei laden.", "err"); return; }
+      if (!name.hidden) {
+        var title = name.value.trim(), slug = slugify(title);
+        if (!slug) { ctx.toast("Bitte einen Namen für den Workspace eingeben.", "err"); return; }
+        groups = [{ slug: slug, name: title, items: all }];
+      } else groups = groupByArtist(all, slugify).groups.filter(function (g) { return !skip[g.slug]; });
+      go.disabled = true; log.innerHTML = "";
+      var ok = 0;
+      groups.reduce(function (p, g) {
+        return p.then(function () { return runGroup(g); }).then(function (n) { ok += n; });
+      }, Promise.resolve()).then(function () {
+        go.disabled = false; ctx.toast(ok + " Links angelegt"); ctx.done();
+      });
+    });
+
+    return h("div", { class: "import" },
+      h("p", { class: "muted small", text: "Alles wird als Entwurf angelegt. Enthält deine CSV-Datei eine Artist-Spalte, kann je Artist ein eigener Workspace entstehen. Statistiken übernimmst du danach im jeweiligen Workspace." }),
+      name, ta, picker, mapBox, splitBox, preview, log,
       h("div", { class: "modal-actions" }, go));
   }
 
@@ -352,5 +461,5 @@
     return wrap;
   }
 
-  root.RLSDImport = { view: view, parseCsv: parseCsv, guess: guess, toCount: toCount, toDay: toDay, isMonthFirst: isMonthFirst, lastPart: lastPart, matchLink: matchLink, serviceKey: serviceKey, itemFromRow: itemFromRow };
+  root.RLSDImport = { view: view, newView: newView, groupByArtist: groupByArtist, parseCsv: parseCsv, guess: guess, toCount: toCount, toDay: toDay, isMonthFirst: isMonthFirst, lastPart: lastPart, matchLink: matchLink, serviceKey: serviceKey, itemFromRow: itemFromRow };
 })(typeof window !== "undefined" ? window : globalThis);

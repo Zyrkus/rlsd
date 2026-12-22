@@ -29,6 +29,10 @@ assert.equal(I.matchLink("Doppelt", links, slugify), null);
 assert.equal(I.serviceKey("Apple Music", { apple_music: { label: "Apple Music" } }), "apple_music");
 assert.equal(I.serviceKey("Napster", {}), "napster");
 
+const g = I.groupByArtist([{ artist: "Alpha" }, { artist: "alpha " }, { artist: "" }, { artist: "Beta" }], slugify);
+assert.deepEqual(g.groups.map((x) => [x.name, x.items.length]), [["Alpha", 2], ["Beta", 1]]);
+assert.equal(g.without, 1);
+
 const html = `<a href="https://open.spotify.com/user/tool">Folge uns</a>
 <script>{"url":"https:\\/\\/open.spotify.com\\/album\\/abc123","a":"https://music.apple.com/de/album/sommer/123?i=1&amp;x=2"}</script>
 <a href="https://go.example.com/r?to=https%3A%2F%2Fwww.deezer.com%2Falbum%2F42">Deezer</a>`;
