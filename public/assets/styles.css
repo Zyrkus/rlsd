@@ -195,13 +195,25 @@ footer .owner{font-weight:600}
 .scheme-light .block-video,.scheme-light .video-play,.scheme-light .video-note{background:#f1f1f6;color:#15151f}
 
 /* Fan-Mailliste (Block email_signup) */
-.block-signup{margin:14px 0;position:relative;display:flex;flex-direction:column;gap:10px}
-.block-signup .signup-mail{width:100%;padding:13px 14px;border-radius:12px;border:1px solid rgba(128,128,150,.4);background:rgba(255,255,255,.08);color:inherit;font:inherit;box-sizing:border-box}
-.scheme-light .block-signup .signup-mail{background:#fff}
-.block-signup .signup-consent{display:flex;gap:8px;align-items:flex-start;font-size:12px;line-height:1.4;opacity:.85;text-align:left}
-.block-signup .signup-consent input{margin-top:2px;flex:none}
-.block-signup .signup-consent a{color:inherit;text-decoration:underline}
-.block-signup .signup-btn{padding:13px 16px;border-radius:12px;border:0;background:var(--accent,#5B5BF7);color:#fff;font:inherit;font-weight:600;cursor:pointer}
+.block-signup{margin:14px 0 6px;position:relative;display:flex;flex-direction:column;align-items:stretch;gap:10px;text-align:left}
+.block-signup .block-heading{margin:0;text-align:center}
+.block-signup .bio-text{margin:0;text-align:center}
+.block-signup .signup-mail{display:block;width:100%;box-sizing:border-box;-webkit-appearance:none;appearance:none;padding:14px 16px;border-radius:14px;border:1px solid var(--line);background:#fff;color:#15151f;font:inherit;font-size:16px;line-height:1.2;outline:0}
+.block-signup .signup-mail::placeholder{color:#8a8a9a}
+.block-signup .signup-mail:focus{border-color:var(--accent,#5B5BF7);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent,#5B5BF7) 30%,transparent)}
+.scheme-dark .block-signup .signup-mail{background:#1d1d29;color:#fff;border-color:rgba(255,255,255,.14)}
+.scheme-dark .block-signup .signup-mail::placeholder{color:rgba(255,255,255,.55)}
+.scheme-glass .block-signup .signup-mail{background:rgba(255,255,255,.12);border-color:rgba(255,255,255,.28);color:#fff}
+.block-signup .signup-consent{display:flex;gap:10px;align-items:flex-start;font-size:12.5px;line-height:1.45;color:var(--muted,inherit);cursor:pointer}
+.block-signup .signup-consent input{flex:none;width:20px;height:20px;margin:1px 0 0;accent-color:var(--accent,#5B5BF7)}
+.block-signup .signup-consent span{min-width:0}
+.block-signup .signup-consent a{color:inherit;text-decoration:underline;text-underline-offset:2px;font-weight:600;white-space:nowrap}
+.block-signup .signup-btn{display:block;width:100%;box-sizing:border-box;-webkit-appearance:none;appearance:none;padding:14px 16px;border-radius:14px;border:1px solid transparent;background:var(--accent,#5B5BF7);color:#fff;font:inherit;font-size:16px;font-weight:700;cursor:pointer}
+.scheme-glass .block-signup .signup-btn{background:rgba(255,255,255,.22);border-color:rgba(255,255,255,.34);color:#fff}
+.style-outline .block-signup .signup-btn,.style-outline .block-signup .signup-mail{border-radius:999px}
+.style-outline .block-signup .signup-btn{background:transparent;border:2px solid var(--accent,#5B5BF7);color:inherit}
+.style-minimal .block-signup .signup-mail{border-radius:10px}
 .block-signup .signup-btn[disabled]{opacity:.6;cursor:wait}
+.block-signup .signup-mail[disabled]{opacity:.7}
 .block-signup .signup-msg{margin:0;font-size:14px;text-align:center}
 .block-signup .signup-msg.bad{color:#f87171}

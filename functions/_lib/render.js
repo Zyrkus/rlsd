@@ -163,7 +163,7 @@ export function renderLanding({ link, country, brand, pixelId, tiktokId = null, 
 ${link.og_image || link.cover_original ? `<meta property="og:image" content="${esc(link.og_image || link.cover_original)}">` : ""}
 <meta name="twitter:card" content="summary_large_image">
 <meta name="theme-color" content="${scheme === "dark" ? "#0b0b12" : "#f6f6fb"}">
-<link rel="stylesheet" href="/assets/styles.css">
+<link rel="stylesheet" href="/assets/styles.css?v=20261222b">
 <style>:root{--accent:${accent}}</style>
 </head>
 <body class="style-${style} scheme-${scheme}${glass ? " scheme-glass" : ""} type-${esc(link.type)}" data-pixel="${esc(pixelId || "")}" data-tt="${esc(tiktokId || "")}" data-click-event="${esc(clickEvent)}" data-link="${esc(link.id)}">
@@ -187,7 +187,7 @@ ${link.og_image || link.cover_original ? `<meta property="og:image" content="${e
     <button type="button" id="consent-accept">Zustimmen</button>
   </div>
 </div>
-<script src="/assets/app.js" defer></script>
+<script src="/assets/app.js?v=20261222b" defer></script>
 </body>
 </html>`;
 }
