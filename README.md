@@ -148,6 +148,12 @@ Bio-Blöcke, E-Mail-Fans (Double-Opt-in), Pre-Saves, Nutzer & Rollen.
 ## Nächste Ausbaustufen (laut Plan)
 Import bestehender Links (CSV), Pre-Save, Abo-Pläne, Dashboard mit Zeitverlauf.
 
+## Werbung (vorerst nur Betreiber)
+
+- Admin → Workspace → **Werbung**: Werbemittel (4:5, 1:1, 9:16) aus Cover und Titel, Meta-Kampagnen als pausierte Entwürfe, Budgetregeln (nur pausieren, mit Protokoll).
+- Einrichtung: `supabase/018_werbung.sql` ausführen; je Workspace Werbekonto-ID, Seiten-ID und Systemnutzer-Token eintragen. Die Meta-App muss auf „Live“ stehen.
+- Stündlicher Lauf: pg_cron ruft `POST /api/ads-tick` auf.
+
 ## Nutzerverwaltung
 
 - Anmeldung ohne Passwort: E-Mail-Adresse eingeben, Code aus der Mail eintippen (Supabase Auth). Das Betreiber-Passwort (`ADMIN_PASSWORD`) bleibt als Notzugang.

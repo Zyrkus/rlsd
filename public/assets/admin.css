@@ -592,3 +592,15 @@ a.tab{text-decoration:none}
 ul.plain{list-style:none;padding:0;margin:0 0 4px}
 ul.plain li{padding:4px 0}
 .page-card+.page-card{margin-top:16px}
+
+/* Werbung (nur Superadmin) */
+.ad-section{margin-bottom:32px}.ad-section h2{margin-bottom:4px}.ad-section .grid2{margin-top:12px}
+.ad-section textarea{font:inherit;width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:11px;resize:vertical}
+.ad-previews{display:flex;flex-wrap:wrap;gap:16px;align-items:flex-end;margin-top:12px}
+.ad-previews figure{margin:0;display:grid;gap:8px;justify-items:center}
+.ad-previews canvas{width:200px;height:auto;border:1px solid var(--line);border-radius:12px;background:#eef0f7}
+.ad-countries{display:flex;flex-wrap:wrap;gap:4px 18px}.ad-countries .check{margin:0}
+.ad-actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:12px}
+.ad-results{margin:12px 0 0;padding-left:18px;font-size:.85rem;color:var(--muted)}
+.ad-row{display:flex;justify-content:space-between;align-items:center;gap:12px;border-bottom:1px solid var(--line);padding:10px 0}
+.ad-row small{display:block}.ad-row b{word-break:break-word}

@@ -1,6 +1,6 @@
 // Admin-API für Workspaces und Links. Alle Routen außer /login verlangen eine gültige Session.
 import { select, insertReturning, update, remove, insert, uploadCover, rpc, upsert } from "../../_lib/supabase.js";
-import { SOURCES, encryptSecret, loadTracking, clearTrackingCache, sendCapiEvent, sendTikTokEvent, CLICK_EVENTS } from "../../_lib/tracking.js";
+import { SOURCES, encryptSecret, decryptSecret, loadTracking, clearTrackingCache, sendCapiEvent, sendTikTokEvent, CLICK_EVENTS } from "../../_lib/tracking.js";
 import { checkPassword, loginKey, sessionCookie, clearCookie, readSession, sameOrigin } from "../../_lib/auth.js";
 import {
   ROLES, sendLoginCode, verifyLoginCode, loadAccess, roleIn, can, canAnywhere,
@@ -11,6 +11,8 @@ import { roster } from "../../_lib/accounts.js";
 import { scan, detectInput, serviceFromUrl } from "../../_lib/scan.js";
 import { scanCache } from "../../_lib/scan-cache.js";
 import { nextRescan, runRescan } from "../../_lib/rescan.js";
+import * as ads from "../../_lib/ads.js";
+import { proxied } from "../../_lib/images.js";
 import { SERVICES, GROUPS } from "../../_lib/services.js";
 import { mailConfigured } from "../../_lib/mail.js";
 import { sanitizeBlocks } from "../../_lib/blocks.js";
@@ -149,6 +151,8 @@ export async function onRequest(context) {
         if (parts.length === 3 && parts[2] === "channels" && method === "POST") return deny("admin") || (await addChannel(env, parts[1], await request.json()));
         if (parts.length === 4 && parts[2] === "channels" && parts[3] === "defaults" && method === "POST") return deny("admin") || (await addDefaultChannels(env, parts[1]));
         if (parts[2] === "fans") return deny("editor") || (await fansRoute(env, ws, parts.slice(3), method, url.searchParams));
+        // Werbung: vorerst nur der Betreiber (Superadmin)
+        if (parts[2] === "ads") return access.op ? await adsRoute(env, ws, parts.slice(3), method, request, url) : fail(403, "Werbung ist noch nicht freigeschaltet.");
         if (parts[2] === "tracking") return await trackingRoute(env, ws, parts.slice(3), method, request, deny);
         if (parts[2] === "domains") return deny("admin") || (await domainsRoute(env, access, ws, parts.slice(3), method, request));
         if (parts[2] === "members") {
@@ -751,6 +755,56 @@ export async function statsWorkspace(env, ws, params) {
 const PROVIDERS = ["meta", "tiktok"];
 const META_ID = /^[0-9]{6,20}$/;
 const TT_ID = /^[A-Z0-9]{10,40}$/i;
+async function adsRoute(env, ws, rest, method, request, url) {
+  const body = method === "GET" ? {} : await request.json().catch(() => ({}));
+  const linkUrl = (l) => (env.SHORT_HOST && l.short_code ? `https://${env.SHORT_HOST}/${l.short_code}` : `${(env.PUBLIC_BASE_URL || url.origin).replace(/\/$/, "")}/${ws.slug}/${l.slug}`);
+  try {
+    if (!rest.length && method === "GET") {
+      const links = await select(env, "links", `select=id,slug,short_code,title,artist,cover_url,type&workspace_id=eq.${ws.id}&status=eq.published&order=created_at.desc&limit=200`);
+      const tracking = await loadTracking(env, ws.id, { fresh: true });
+      // Ohne die Tabellen aus Migration 018 läuft der Werbemittel-Generator trotzdem
+      let account = null, campaigns = [], entries = [], ready = true;
+      try {
+        account = await ads.getAccount(env, ws.id);
+        campaigns = await select(env, "ad_campaigns", `select=*&workspace_id=eq.${ws.id}&order=created_at.desc&limit=20`);
+        entries = await select(env, "ad_log", `select=ts,action,detail&workspace_id=eq.${ws.id}&order=ts.desc&limit=20`);
+      } catch (e) {
+        console.error(e);
+        ready = false;
+      }
+      return json({
+        ready, account: ads.publicAccount(account), campaigns, log: entries, pixel: !!tracking.meta?.id,
+        countries: ads.COUNTRIES, max_daily: ads.MAX_DAILY,
+        links: await Promise.all(links.filter((l) => l.cover_url).map(async (l) => ({ ...l, url: linkUrl(l), cover: await proxied(env, l.cover_url) }))),
+      });
+    }
+    if (!rest.length && method === "PUT") return json(await ads.saveAccount(env, ws, body));
+    if (rest[0] === "rules" && method === "PUT") { await ads.saveRules(env, ws, body); return json({ ok: true }); }
+    if (rest[0] === "check" && method === "POST") {
+      const account = await ads.getAccount(env, ws.id);
+      if (!account) return fail(400, "Zuerst das Meta-Werbekonto verbinden.");
+      return json({ results: await ads.checkWorkspace(env, account, { apply: body.apply === true }) });
+    }
+    if (rest[0] === "campaigns" && rest.length === 1 && method === "POST") {
+      if (!UUID.test(body.link_id || "")) return fail(400, "Bitte einen Link wählen.", "link_id");
+      const [link] = await select(env, "links", `select=id,slug,short_code,title&id=eq.${body.link_id}&workspace_id=eq.${ws.id}&status=eq.published`);
+      if (!link) return fail(404, "Link nicht gefunden oder nicht veröffentlicht.", "link_id");
+      return json(await ads.createCampaign(env, ws, link, linkUrl(link), body, await loadTracking(env, ws.id, { fresh: true })));
+    }
+    if (rest[0] === "campaigns" && UUID.test(rest[1] || "") && rest[2] === "pause" && method === "POST") {
+      const account = await ads.getAccount(env, ws.id);
+      const [c] = await select(env, "ad_campaigns", `select=*&id=eq.${rest[1]}&workspace_id=eq.${ws.id}`);
+      if (!account || !c) return fail(404, "Kampagne nicht gefunden.");
+      await ads.pauseCampaign(env, await decryptSecret(env, account.token_enc), c, "pausiert", "Von Hand im Tool");
+      return json({ ok: true });
+    }
+    return fail(404, "Unbekannte Aktion.");
+  } catch (e) {
+    if (e.ads) return fail(400, e.message, e.field);
+    throw e;
+  }
+}
+
 async function trackingRoute(env, ws, rest, method, request, deny) {
   if (rest.length === 0 && method === "GET") return json(await trackingStatus(env, ws));
   if (rest.length === 0 && method === "PUT") return deny("admin") || (await saveTracking(env, ws, await request.json().catch(() => ({})), request));
