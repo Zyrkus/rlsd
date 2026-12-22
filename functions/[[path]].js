@@ -17,12 +17,15 @@ import {
   hasConsent, deviceType, referrerHost, sendCapiEvent, sendTikTokEvent, combineStatus, getCookie,
   visitorId, detectSource, validSource, loadTracking, metaClickEvent,
 } from "./_lib/tracking.js";
-import { pickDestinations } from "./_lib/services.js";
+import { pickDestinations, SERVICES } from "./_lib/services.js";
 import { proxied, handleImage } from "./_lib/images.js";
 import { isLoggedIn } from "./_lib/auth.js";
+import { handleSignup, handleConfirm } from "./_lib/fans.js";
 
 const SLUG = /^[a-z0-9][a-z0-9-]{0,79}$/;
 // Kanal-Code: zwei Ziffern (01) oder Kürzel aus 2–12 Kleinbuchstaben/Ziffern (ig, meta, plakat1)
+// Kurzformen für Direktlinks (…/apple statt …/apple_music)
+const DIRECT_ALIAS = { apple: "apple_music", amazon: "amazon_music", ytmusic: "youtube_music", youtubemusic: "youtube_music", "yt-music": "youtube_music" };
 const CODE = /^[a-z0-9]{2,12}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -30,6 +33,15 @@ export async function onRequestGet(context) {
   const { request, env } = context;
   const url = new URL(request.url);
   const parts = url.pathname.split("/").filter(Boolean).map((p) => decodeURIComponent(p).toLowerCase());
+  // Direktlink zu einem Dienst: /{workspace}/{link}/spotify oder mit Kanal /{workspace}/{link}/meta/spotify (auch /s/{code}/spotify)
+  let directService = null;
+  if (parts.length >= 3 && parts.length <= 4) {
+    const last = DIRECT_ALIAS[parts[parts.length - 1]] || parts[parts.length - 1].replace(/-/g, "_");
+    if (SERVICES[last] && last !== "custom") {
+      directService = last;
+      parts.pop();
+    }
+  }
   const brand = env.BRAND_NAME || "Links";
 
   // Läuft die Anfrage über eine eigene Domain eines Workspace? (nur dann gibt es einen DB-Zugriff)
@@ -54,6 +66,7 @@ export async function onRequestGet(context) {
     if (customHost) return notFound(brand);
     return new Response(renderHome({ brand, contactEmail: env.CONTACT_EMAIL, operator: env.OPERATOR_NAME }), { headers: htmlHeaders(300) });
   }
+  if (parts[0] === "go" && (parts[1] === "confirm" || parts[1] === "unsub")) return handleConfirm(context, parts[2], parts[1]);
   if (parts[0] === "go") return handleClick(context, url, parts);
   // Cover über die eigene Domain (Groß-/Kleinschreibung der Teile bleibt erhalten)
   if (url.pathname.startsWith("/img/")) {
@@ -146,6 +159,13 @@ export async function onRequestGet(context) {
   if (!available.length && !hasShows && link.type !== "bio" && link.fallback_url) {
     return new Response(null, { status: 302, headers: { Location: link.fallback_url, "Cache-Control": "no-store" } });
   }
+  // Direktlink (…/spotify): ohne Zwischenseite zum Dienst, der Klick wird trotzdem gezählt (Pixel-Ereignisse nur mit früherer Einwilligung)
+  if (directService && available.some((d) => d.service === directService)) {
+    const q = new URLSearchParams(url.search);
+    if (channel) q.set("ch", channel);
+    q.set("src", detectSource(url, request));
+    return new Response(null, { status: 302, headers: { Location: `/go/${link.id}/${directService}?${q.toString()}`, "Cache-Control": "no-store" } });
+  }
   // Wiederkehrende Besucher direkt zum zuletzt gewählten Dienst schicken (wenn im Link aktiviert)
   const pref = getCookie(request, "sl_pref");
   if (link.settings?.redirect_returning && pref && pref !== "custom" && available.some((d) => d.service === pref) && !url.searchParams.has("choose")) {
@@ -227,7 +247,9 @@ export async function onRequestGet(context) {
     blockReleases,
     autoReleases,
   });
-  return new Response(html, { headers: htmlHeaders(60) });
+  // Eigene Aufrufe und Bots bekommen eine Seite ohne Pixel: die darf nie im gemeinsamen Zwischenspeicher landen
+  const headers = ownVisit || device === "bot" ? { ...htmlHeaders(0), "Cache-Control": "private, no-store" } : htmlHeaders(0, 15);
+  return new Response(html, { headers });
 }
 
 async function handleClick(context, url, parts) {
@@ -366,6 +388,12 @@ export async function onRequestPost(context) {
   const { request, env } = context;
   const url = new URL(request.url);
   const parts = url.pathname.split("/").filter(Boolean);
+  if (parts[0] === "go" && parts[1] === "signup") {
+    const src = request.headers.get("Origin");
+    if (src && new URL(src).host !== url.host) return new Response("Forbidden", { status: 403 });
+    return handleSignup(context, parts[2], parts[3]);
+  }
+  if (parts[0] === "go" && (parts[1] === "confirm" || parts[1] === "unsub")) return handleConfirm(context, parts[2], parts[1]);
   if (parts[0] !== "go" || parts[1] !== "view" || !UUID.test(parts[2] || "")) return new Response("Not found", { status: 404 });
   const done = () => new Response(null, { status: 204, headers: { "Cache-Control": "no-store" } });
   const page = (() => {
@@ -399,10 +427,12 @@ function notFound(brand) {
   return new Response(renderNotFound(brand), { status: 404, headers: htmlHeaders(30) });
 }
 
-function htmlHeaders(maxAge) {
+// maxAge: Browser, sMaxAge: gemeinsamer Zwischenspeicher (Cloudflare). Landingpages: Browser immer neu fragen, damit
+// Änderungen (z. B. neues Pixel und Cookie-Hinweis) sofort sichtbar sind.
+function htmlHeaders(maxAge, sMaxAge) {
   return {
     "Content-Type": "text/html; charset=utf-8",
-    "Cache-Control": `public, max-age=${maxAge}`,
+    "Cache-Control": `public, max-age=${maxAge}${sMaxAge != null ? `, s-maxage=${sMaxAge}, must-revalidate` : ""}`,
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "strict-origin-when-cross-origin",
   };

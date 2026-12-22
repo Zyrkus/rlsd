@@ -5,11 +5,13 @@
 //   heading      Zwischenüberschrift                       { text }
 //   text         Textabsatz                                { text }
 //   image        Bild, optional mit Ziel                   { url, alt?, href? }
+//   email_signup Fan-Mailliste mit Double-Opt-in          { title?, text?, button? }
 //   video        Embed: YouTube, Vimeo, Spotify, SoundCloud, Apple Music, Deezer (lädt erst nach Tippen auf Abspielen)  { url, title? }
 // Jeder Klick läuft über /go/<link>/block/<block>[/<nr>] und wird je Block gezählt.
 import { serviceInfo, iconSvg } from "./services.js";
+import { consentText } from "./fans.js";
 
-export const BLOCK_KINDS = ["custom_link", "socials", "release", "heading", "text", "image", "video"];
+export const BLOCK_KINDS = ["custom_link", "socials", "release", "heading", "text", "image", "video", "email_signup"];
 export const MAX_BLOCKS = 40;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const HTTPS = /^https:\/\/[^\s<>"']+$/;
@@ -90,6 +92,8 @@ export function sanitizeBlocks(input) {
       const text = str(d.text, b.kind === "heading" ? 80 : 600);
       if (!text) { errors.push([`block-${i}`, `${n}: Bitte einen Text eingeben.`]); return; }
       data = { text };
+    } else if (b.kind === "email_signup") {
+      data = { title: str(d.title, 80) || "Bleib auf dem Laufenden", text: str(d.text, 200), button: str(d.button, 24) || "Eintragen" };
     } else if (b.kind === "video") {
       const url = str(d.url, 500);
       if (!videoEmbed(url)) { errors.push([`block-${i}`, `${n}: Bitte einen Link von YouTube, Vimeo, Spotify, SoundCloud, Apple Music oder Deezer einfügen.`]); return; }
@@ -108,7 +112,7 @@ export function sanitizeBlocks(input) {
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
 // HTML der Blöcke. goHref(blockId, item) liefert die Tracking-Adresse, releases = { link_id: Release }, img = Bildadresse (ggf. über die eigene Domain)
-export function renderBlocks(blocks, { goHref, releases = {}, autoReleases = {}, scheme = "dark", img = (u) => u }) {
+export function renderBlocks(blocks, { goHref, releases = {}, autoReleases = {}, scheme = "dark", img = (u) => u, signup = null }) {
   const ink = (info) => (scheme === "dark" ? info.inkDark || info.color : info.ink || info.color);
   return (blocks || [])
     .filter((b) => b.visible !== false)
@@ -143,6 +147,17 @@ export function renderBlocks(blocks, { goHref, releases = {}, autoReleases = {},
         return `<div class="releases block-release"><a class="rel" href="${esc(goHref(b.id))}">${
           r.cover_url ? `<img src="${esc(r.cover_url)}" alt="" loading="lazy" width="200" height="200">` : `<span class="rel-ph"></span>`
         }<b>${esc(r.title || r.slug)}</b>${r.artist ? `<small>${esc(r.artist)}</small>` : ""}</a></div>`;
+      }
+      if (b.kind === "email_signup") {
+        if (!signup) return "";
+        return `<form class="block-signup" method="post" action="/go/signup/${esc(signup.linkId)}/${esc(b.id)}" data-signup>
+<p class="choose block-heading">${esc(d.title || "Bleib auf dem Laufenden")}</p>${d.text ? `<p class="bio-text">${esc(d.text)}</p>` : ""}
+<input class="signup-mail" type="email" name="email" placeholder="Deine E-Mail-Adresse" autocomplete="email" required maxlength="254" aria-label="E-Mail-Adresse">
+<input type="text" name="website" tabindex="-1" autocomplete="off" aria-hidden="true" style="position:absolute;left:-9999px;width:1px;height:1px;opacity:0">
+${signup.channel ? `<input type="hidden" name="ch" value="${esc(signup.channel)}">` : ""}
+<label class="signup-consent"><input type="checkbox" name="consent" value="1" required><span>${esc(consentText(signup.sender))} <a href="${esc(signup.privacyHref)}">Datenschutz</a></span></label>
+<button class="signup-btn" type="submit">${esc(d.button || "Eintragen")}</button>
+<p class="signup-msg" role="status" aria-live="polite" hidden></p></form>`;
       }
       if (b.kind === "video") {
         const em = embedInfo(d.url);

@@ -1,4 +1,4 @@
-import { pickDestinations, serviceInfo, iconSvg } from "./services.js";
+import { pickDestinations, serviceInfo, iconSvg, SERVICES, GROUPS } from "./services.js";
 import { renderBlocks } from "./blocks.js";
 
 export const esc = (s) =>
@@ -94,7 +94,6 @@ export function renderLanding({ link, country, brand, pixelId, tiktokId = null, 
     : "";
 
   const goBlock = (id, item) => `/go/${encodeURIComponent(link.id)}/block/${encodeURIComponent(id)}${item != null ? "/" + item : ""}${qs ? "?" + qs : ""}`;
-  const blocksHtml = blockMode ? renderBlocks(link.link_blocks, { goHref: goBlock, releases: blockReleases, autoReleases, scheme, img: (u) => link.block_img?.[u] || u }) : "";
   const releaseGrid = releases.length && !blockMode
     ? `<p class="choose">Neueste Releases</p><div class="releases">${releases
         .map(
@@ -115,6 +114,7 @@ export function renderLanding({ link, country, brand, pixelId, tiktokId = null, 
   const hosted = !!(wsInfo.imprint && wsInfo.imprint.name);
   const imprintHref = hosted ? `/${wsInfo.slug}/impressum` : extImprint ? wsInfo.imprint_url : "/impressum";
   const privacyHref = hosted ? `/${wsInfo.slug}/datenschutz` : extPrivacy ? wsInfo.privacy_url : "/datenschutz";
+  const blocksHtml = blockMode ? renderBlocks(link.link_blocks, { goHref: goBlock, releases: blockReleases, autoReleases, scheme, img: (u) => link.block_img?.[u] || u, signup: { linkId: link.id, privacyHref, sender: owner || brand, channel } }) : "";
   const fromSpotify = /scdn\.co|spotifycdn\.com/.test(link.cover_original || "");
   const spotifyUrl = (link.link_destinations || []).find((d) => d.service === "spotify" && /^https:\/\/open\.spotify\.com\//.test(d.url || ""))?.url;
   const spotifyCredit = fromSpotify
@@ -138,8 +138,8 @@ export function renderLanding({ link, country, brand, pixelId, tiktokId = null, 
         ? `<img class="cover" src="${cover}" alt="Cover: ${esc(title)}" width="640" height="640" fetchpriority="high">`
         : `<div class="cover cover-fallback" aria-hidden="true"></div>`
     }
-    ${chip ? `<span class="chip">${esc(chip)}</span>` : ""}
   </div>
+  ${chip ? `<p class="chip-row"><span class="chip">${esc(chip)}</span></p>` : ""}
   <h1>${esc(link.title || brand)}</h1>
   ${link.artist ? `<p class="artist">${esc(link.artist)}</p>` : ""}
   ${
@@ -210,6 +210,13 @@ const ICONS = {
   shield: '<path d="M12 3l7 3v5c0 5-3.5 8.5-7 10-3.5-1.5-7-5-7-10V6z"/><path d="M9 12l2 2 4-4"/>',
   key: '<circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M17 6l3 3M15 8l2 2"/>',
   mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/>',
+  refresh: '<path d="M20 11a8 8 0 0 0-14-4M4 5v4h4M4 13a8 8 0 0 0 14 4M20 19v-4h-4"/>',
+  pin: '<path d="M12 21s-6-5.5-6-10a6 6 0 0 1 12 0c0 4.500-6 10-6 10z"/><circle cx="12" cy="11" r="2"/>',
+  share: '<circle cx="6" cy="12" r="2.500"/><circle cx="18" cy="6" r="2.500"/><circle cx="18" cy="18" r="2.500"/><path d="M8.300 11l7.400-4M8.300 13l7.400 4"/>',
+  link: '<path d="M10 14a4 4 0 0 0 5.700 0l3-3a4 4 0 0 0-5.700-5.700l-1 1M14 10a4 4 0 0 0-5.700 0l-3 3a4 4 0 0 0 5.700 5.700l1-1"/>',
+  globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.500 3 14.500 0 18M12 3c-3 3.500-3 14.500 0 18"/>',
+  brush: '<path d="M4 20c3 0 5-1 5-3a2.500 2.500 0 0 0-5 0c0 1-.5 2-1 3zM9 15L19 5a2 2 0 0 1 3 3L12 18"/>',
+  return: '<path d="M9 14L4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3"/>',
   bell: '<path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 20a2 2 0 0 0 4 0"/>',
 };
 const icon = (k) =>
@@ -217,21 +224,61 @@ const icon = (k) =>
 
 export function renderHome({ brand, contactEmail, operator = "" }) {
   const mail = contactEmail ? `mailto:${esc(contactEmail)}?subject=${encodeURIComponent("Zugang " + brand)}` : "/admin";
-  const features = [
-    ["scan", "Release-Links mit Auto-Scan", "Spotify-Link oder UPC einfügen – Apple Music, Deezer und Co. werden automatisch gefunden."],
-    ["clock", "Pre-Release mit Countdown", "Vorab-Seite mit Countdown, die am Release-Tag von selbst zum Release-Link wird."],
-    ["stack", "Bio, Tour, Podcast, Playlist", "Ein Baukasten für alle Link-Arten – mit eigenen Buttons für Tickets, Merch und Socials."],
-    ["chart", "Ehrliche Zahlen", "Besuche, Klicks und Klickquote je Dienst, Land und Kampagne – ohne Datenkrake."],
-    ["target", "Präzisions-Tracking", "Pixel plus Conversions API direkt vom Server, Bots aussortiert: Anzeigen optimieren auf echte Klicks zu Spotify & Co."],
-    ["shield", "EU-gehostet & DSGVO-konform", "Daten in Frankfurt, keine IP-Speicherung, Consent-Banner inklusive, eigene Domain möglich."],
+  const cards = (list) =>
+    list
+      .map(
+        ([k, t, d]) => `<article class="feature"><div class="feature-icon">${icon(k)}</div><h3>${esc(t)}</h3><p>${esc(d)}</p></article>`
+      )
+      .join("");
+  const features = cards([
+    ["scan", "Auto-Scan für Release-Links", "Füge einen Spotify-, Apple-Music-, Deezer- oder TIDAL-Link ein, einen UPC, ISRC oder „Artist – Titel“. Titel, Cover und alle gefundenen Dienste erscheinen von selbst. Unsichere Treffer sind mit „bitte prüfen“ markiert."],
+    ["refresh", "Zieht fehlende Dienste von selbst nach", "Ist ein Dienst am Release-Tag noch nicht online, sucht RLSD weiter. Vor dem Release täglich, am Release-Tag stündlich, danach wöchentlich. Du musst nichts nachtragen."],
+    ["clock", "Pre-Release mit Countdown", "Eine Vorab-Seite mit Countdown. Am Release-Tag wird sie automatisch zum Release-Link. Der Link bleibt derselbe, du musst nichts austauschen."],
+    ["stack", "Bio-Baukasten", "Baue deine Bio-Seite aus Bausteinen: Buttons, Social-Icons, Release-Karten, Überschriften, Text, Bilder und Videos oder Player von YouTube, Vimeo, Spotify, SoundCloud, Apple Music und Deezer. Player laden erst nach dem Antippen."],
+    ["pin", "Tour-Seiten mit Ticket-Tracking", "Deine Tourdaten als Liste, jede Show mit eigenem Ticket-Button. Du siehst, welche Show wie viele Ticket-Klicks bringt."],
+    ["scan", "Playlist, Podcast und eigene Buttons", "Auch Playlists und Podcasts bekommen eine Smartlink-Seite. Mit eigenen Buttons verlinkst du zusätzlich Merch, Tickets, Presskit oder alles andere."],
+    ["share", "Kanal-Links und QR-Codes", "Jeder Kanal bekommt seinen eigenen Link mit QR-Code, zum Beispiel /song/ig. So siehst du, ob Story, Anzeige, Flyer oder Newsletter die Klicks bringt. Gedruckte QR-Codes laufen nie ins Leere."],
+    ["link", "Kurzlinks und eigene Domain", "Jeder Link hat einen Kurzcode wie rlsd.me/abc234. Du kannst ihn ändern, der alte bleibt gültig. Labels nutzen eigene Domains wie link.deinlabel.de."],
+    ["globe", "Länderspezifische Ziele", "Schicke Fans je nach Land zu einem anderen Ziel, etwa zu einem eigenen Spotify-Link für Österreich. Die Reihenfolge der Dienste legst du selbst fest."],
+    ["brush", "Eigenes Design", "Original-Logos für alle Dienste, vier Button-Stile (Karten, Markenfarbe, Minimal, Pille), hell oder dunkel, Cover als Hintergrund und dein eigenes Logo. Die Social Card sorgt für eine schöne Vorschau in WhatsApp, Instagram und Co."],
+    ["return", "Wiederkehrende Fans direkt weiterleiten", "Wer sich schon einmal für einen Dienst entschieden hat, landet beim nächsten Besuch direkt dort. Das spart einen Klick."],
+    ["stack", "Import und Ordnung", "Importiere bestehende Links in einem Rutsch. Tags, Suche und Archiv halten Ordnung, und eine Ersatz-URL fängt Fans auf, falls ein Link einmal nicht erreichbar ist."],
+  ]);
+  const types = [
+    ["Release", "Single, EP oder Album mit allen Streaming-Diensten auf einer Seite."],
+    ["Pre-Release", "Mit Countdown. Am Release-Tag wird die Seite automatisch zum Release-Link."],
+    ["Playlist", "Eine Seite für deine Playlist, passend zu jedem Dienst."],
+    ["Bio", "Deine Link-in-Bio-Seite, zusammengesetzt aus Bausteinen."],
+    ["Podcast", "Alle Podcast-Apps unter einem Link."],
+    ["Tour", "Deine Konzerte mit eigenem Ticket-Link für jede Show."],
+    ["Eigene Buttons", "Für Tickets, Merch, Presskit oder alles, was du sonst verlinken willst."],
   ]
-    .map(
-      ([k, t, d]) => `<article class="feature"><div class="feature-icon">${icon(k)}</div><h3>${esc(t)}</h3><p>${esc(d)}</p></article>`
-    )
+    .map(([t, d]) => `<div class="type"><b>${esc(t)}</b><span>${esc(d)}</span></div>`)
+    .join("");
+  const artists = [
+    "Ein Link für alle Streaming-Dienste, in Sekunden fertig",
+    "Eine Bio-Seite statt Link-Sammlung: Releases, Tour, Merch und Socials an einem Ort",
+    "Pre-Release mit Countdown, der am Release-Tag automatisch zum Release-Link wird",
+    "Sehen, welche Story, welcher Post und welche Anzeige wirklich Klicks bringt",
+    "Eigene Werbe-Pixel: Meta und TikTok lernen von echten Klicks",
+    "Deine Links und ihre Historie bleiben, auch wenn du den Vertrieb wechselst",
+  ]
+    .map((t) => `<li>${esc(t)}</li>`)
+    .join("");
+  const labels = [
+    "Ein Workspace pro Artist und ein Überblick über das ganze Roster",
+    "Mehrere Teammitglieder, jedes mit eigenem Login",
+    "Unbegrenzte Links pro Workspace, Sammel-Import für den Katalog",
+    "Eigene Domain, Logo und Design für jeden Workspace",
+    "Eigenes Pixel je Workspace: Jeder Artist optimiert seine eigenen Anzeigen",
+    "Impressum und Datenschutz je Workspace, auch für Kunden ohne eigene Website",
+    "Klickquote je Dienst, Land und Kanal, Export als Tabelle",
+  ]
+    .map((t) => `<li>${esc(t)}</li>`)
     .join("");
   const values = [
     ["key", "Daten bei dir, nicht beim Vertrieb", "Jeder Besuch, jeder Klick, jede Kampagne landet in deinem Konto – nach Dienst, Land und Kanal. Labels laden alles als Tabelle herunter.", false],
-    ["target", "Sauberes Tracking für deine Anzeigen", "Meta bekommt die Klicks zusätzlich direkt vom Server, Bots werden vorher aussortiert. So lernt der Algorithmus von echten Fans.", false],
+    ["target", "Sauberes Tracking für deine Anzeigen", "Meta und TikTok bekommen die Klicks zusätzlich direkt vom Server, Bots werden vorher aussortiert. So lernt der Algorithmus von echten Fans.", false],
     ["mail", "Eigene Fan-Kontakte", "Fans tragen sich auf deiner Release-Seite ein und bestätigen per E-Mail. Die Liste gehört dir – Export oder Anbindung an dein Newsletter-Tool.", true],
     ["bell", "Release-Info statt Spam", "Am Release-Tag bekommen deine Fans genau eine kurze Nachricht: neuer Song, ein Link. Keine Newsletter-Flut, Abmeldung mit einem Klick.", true],
   ]
@@ -242,14 +289,56 @@ export function renderHome({ brand, contactEmail, operator = "" }) {
     .join("");
   const compare = [
     ["Wem gehören die Daten?", "Meist dem Vertrieb", "Dir"],
-    ["Eigene Werbe-Pixel", "Je nach Vertrieb eingeschränkt", "Pixel + Conversions API"],
+    ["Eigene Werbe-Pixel", "Je nach Vertrieb eingeschränkt", "Meta + TikTok, Browser und Server"],
+    ["Kanal-Auswertung", "Oft nur Gesamtklicks", "Je Kanal, Dienst, Land und Quelle"],
     ["Fan-Kontakte", "Bleiben beim Vertrieb oder fehlen", "Deine eigene Liste (bald)"],
+    ["Eigene Domain", "Selten oder gegen Aufpreis", "Pro Workspace möglich"],
     ["Vertrieb wechseln", "Links und Historie weg", "Links und Historie bleiben"],
   ]
     .map(([q, a, b]) => `<div class="cmp-row" role="row"><span role="rowheader">${esc(q)}</span><span class="cmp-no">${esc(a)}</span><span class="cmp-yes">${esc(b)}</span></div>`)
     .join("");
+  const flow = [
+    ["Fan öffnet deinen Link", "Zum Beispiel aus Story, Anzeige, QR-Code oder Bio. RLSD erkennt Quelle und Kanal (Instagram, TikTok, Meta Ads …) und liest Kampagnen-Parameter wie UTM, fbclid und ttclid."],
+    ["Fan entscheidet über Tracking", "Ein Cookie-Hinweis fragt vorher. Ohne Zustimmung geht nichts an Meta oder TikTok. RLSD zählt trotzdem anonym mit."],
+    ["Bots fliegen raus", "Bots und Zugriffe aus Rechenzentren werden aussortiert. Deine Zahlen zeigen echte Menschen."],
+    ["Fan tippt auf Spotify, Apple Music …", "RLSD zählt den Klick samt Dienst, Land und Kanal und leitet den Fan sofort weiter."],
+    ["Meldung an Meta und TikTok", "Das Ereignis geht aus dem Browser (Pixel) und zusätzlich vom Server (Conversions API) raus, beide mit derselben Ereignis-ID. Meta zählt es nur einmal und bekommt es auch dann, wenn ein Browser das Pixel blockiert."],
+    ["Du siehst, was funktioniert", "Besuche, eindeutige Besucher, Klicks und Klickquote, aufgeschlüsselt nach Dienst, Land, Kanal und Quelle. Als Tabelle exportierbar."],
+  ]
+    .map(([t, d], i) => `<li><b>${i + 1}</b><h3>${esc(t)}</h3><p>${esc(d)}</p></li>`)
+    .join("");
+  const trackBenefits = [
+    "Anzeigen auf echte Klicks zu Spotify & Co. optimieren statt nur auf Seitenaufrufe",
+    "Kampagnen vergleichen: Welcher Kanal, welches Motiv und welches Land bringt die meisten Klicks?",
+    "Ein Pixel pro Workspace: Labels halten die Daten jedes Artists getrennt",
+    "Ampel und Testknopf zeigen sofort, ob alles ankommt",
+    "Zugangsschlüssel werden verschlüsselt gespeichert",
+    "Schritt-für-Schritt-Anleitung für Meta und TikTok, auch ohne Vorkenntnisse",
+  ]
+    .map((t) => `<li>${esc(t)}</li>`)
+    .join("");
+  const faq = [
+    ["Brauche ich Meta oder TikTok, um RLSD zu nutzen?", "Nein. RLSD zählt Besuche und Klicks immer selbst. Pixel und Conversions API brauchst du nur, wenn du Anzeigen schaltest und dem Werbenetzwerk melden willst, welche Klicks etwas gebracht haben."],
+    ["Ist das DSGVO-konform?", "Ja. Die Daten liegen in Frankfurt, IP-Adressen werden nicht gespeichert, und die Pixel senden erst nach Zustimmung im Cookie-Hinweis. Besucher-Kennungen und Herkunftsdaten werden nach 90 Tagen gelöscht. Für deinen Workspace gibt es außerdem ein eigenes Impressum und eine Datenschutzerklärung."],
+    ["Was kostet RLSD?", "Schreib uns kurz. Wir richten deinen Workspace ein und nennen dir ein Paket, das zu deinem Roster passt."],
+    ["Kann ich meine bestehenden Links mitnehmen?", "Ja. Mit dem Sammel-Import legst du viele Links auf einmal an, der Scanner ergänzt die Dienste."],
+    ["Was passiert, wenn ein Dienst am Release-Tag noch fehlt?", "RLSD sucht automatisch weiter und ergänzt den Dienst, sobald er online ist. Fans sehen immer, was schon verfügbar ist."],
+    ["Kann ich eine eigene Domain nutzen?", "Ja, in den Label-Paketen. Du trägst zum Beispiel link.deinlabel.de ein und legst beim Domain-Anbieter einen DNS-Eintrag an. RLSD prüft ihn und schaltet die Domain frei."],
+  ]
+    .map(([q, a]) => `<details><summary>${esc(q)}</summary><p>${esc(a)}</p></details>`)
+    .join("");
   const svcs = ["spotify", "apple_music", "youtube_music", "deezer", "amazon_music", "tidal", "soundcloud", "beatport", "bandcamp", "audiomack", "shazam", "bandsintown"]
     .map((k) => `<span style="--c:${serviceInfo(k).ink}">${iconSvg(k, 18)}${esc(serviceInfo(k).label)}</span>`)
+    .join("");
+  const allSvcs = Object.keys(GROUPS)
+    .map((g) => {
+      const items = Object.keys(SERVICES)
+        .filter((k) => SERVICES[k].group === g)
+        .sort((a, b) => SERVICES[a].order - SERVICES[b].order)
+        .map((k) => `<span style="--c:${serviceInfo(k).ink || serviceInfo(k).color}">${iconSvg(k, 16)}${esc(serviceInfo(k).label)}</span>`)
+        .join("");
+      return items ? `<div class="svc-group"><h4>${esc(GROUPS[g])}</h4><div>${items}</div></div>` : "";
+    })
     .join("");
   const row = (k) => {
     const i = serviceInfo(k);
@@ -262,14 +351,14 @@ export function renderHome({ brand, contactEmail, operator = "" }) {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${esc(brand)} – Smartlinks für Releases, Bio und Kampagnen</title>
-<meta name="description" content="Smartlinks, Bio-Seiten und Pre-Releases für Artists und Labels – mit Tracking, das zeigt, welche Kampagne Fans wirklich bringt.">
+<meta name="description" content="Smartlinks, Bio-Seiten, Pre-Releases und Tour-Seiten für Artists und Labels – mit Meta- und TikTok-Tracking, Kanal-Auswertung und deinen eigenen Daten.">
 <meta name="theme-color" content="#ffffff">
 <link rel="stylesheet" href="/assets/site.css">
 </head>
 <body>
 <header class="nav">
   <a class="logo" href="/"><span class="logo-mark" aria-hidden="true"></span>${esc(brand)}</a>
-  <nav><a href="#daten">Deine Daten</a><a href="#funktionen">Funktionen</a><a href="#so-gehts">So geht's</a><a href="#labels">Für Labels</a></nav>
+  <nav><a href="#daten">Deine Daten</a><a href="#funktionen">Funktionen</a><a href="#tracking">Tracking</a><a href="#so-gehts">So geht's</a><a href="#labels">Für Labels</a><a href="#faq">FAQ</a></nav>
   <a class="btn btn-ghost" href="/admin">Login</a>
 </header>
 
@@ -277,7 +366,7 @@ export function renderHome({ brand, contactEmail, operator = "" }) {
   <div class="hero-copy">
     <span class="eyebrow">Smartlinks für Musik</span>
     <h1>Ein Link.<br><span class="grad">Jeder Dienst.</span><br>Jeder Fan.</h1>
-    <p class="lead">Release-Links, Bio-Seiten und Pre-Releases in Sekunden – mit sauberem Tracking. Die Daten und Fan-Kontakte gehören dir, nicht deinem Vertrieb.</p>
+    <p class="lead">Release-Links, Bio-Seiten, Pre-Releases und Tour-Seiten in Sekunden, mit sauberem Meta- und TikTok-Tracking. Die Daten und Fan-Kontakte gehören dir, nicht deinem Vertrieb.</p>
     <div class="cta-row">
       <a class="btn btn-primary" href="${mail}">Zugang anfragen</a>
       <a class="btn btn-ghost" href="#funktionen">Funktionen ansehen</a>
@@ -301,7 +390,8 @@ export function renderHome({ brand, contactEmail, operator = "" }) {
   </div>
 </section>
 
-<section class="services-strip" aria-label="Unterstützte Dienste"><p>Funktioniert mit</p><div>${svcs}</div></section>
+<section class="services-strip" aria-label="Unterstützte Dienste"><p>Funktioniert mit</p><div>${svcs}</div>
+  <details class="all-svcs"><summary>Alle ${Object.keys(SERVICES).length} Ziele anzeigen</summary><div class="svc-groups">${allSvcs}</div></details></section>
 
 <section id="daten" class="section">
   <div class="section-head"><span class="eyebrow">Für Artists & Indie-Labels</span><h2>Deine Fans. <span class="grad">Deine Daten.</span></h2>
@@ -313,11 +403,36 @@ export function renderHome({ brand, contactEmail, operator = "" }) {
   </div>
 </section>
 
+<section class="section">
+  <div class="section-head"><span class="eyebrow">Link-Arten</span><h2>Für jeden Anlass die passende Seite</h2>
+  <p>Alle sieben Arten nutzen dieselben Kanäle und dieselbe Auswertung.</p></div>
+  <div class="types">${types}</div>
+</section>
+
 <section id="funktionen" class="section">
   <div class="section-head"><span class="eyebrow">Funktionen</span><h2>Alles, was ein Release braucht</h2>
   <p>Vom ersten Teaser bis zur Kampagnen-Auswertung – in einem Tool, das dir gehört.</p></div>
   <div class="features">${features}</div>
 </section>
+
+<section id="tracking" class="band dark"><div class="section band-in">
+  <div class="section-head"><span class="eyebrow">Tracking</span><h2>Wissen, was Fans wirklich tun</h2>
+  <p>So läuft das Tracking ab, vom Klick auf deinen Link bis zur Meldung an dein Werbekonto, und das bringt es dir.</p></div>
+  <ol class="steps flow">${flow}</ol>
+  <div class="split track-split">
+    <div>
+      <h2>Der Mehrwert für deine Kampagnen</h2>
+      <p>Anzeigen sind nur so gut wie die Daten, aus denen Meta und TikTok lernen. ${esc(brand)} liefert ihnen saubere Signale statt Rauschen.</p>
+      <ul class="list">${trackBenefits}</ul>
+      <div class="cta-row"><a class="btn btn-ghost" href="/assets/hilfe/meta-tracking.html">Anleitung: Meta-Tracking einrichten</a><a class="btn btn-ghost" href="/assets/hilfe/tiktok-tracking.html">TikTok-Tracking</a></div>
+    </div>
+    <div class="mini-dash" aria-hidden="true">
+      <div class="md-head"><span>Kampagnen-Auswertung</span><em>30 Tage</em></div>
+      <div class="md-kpis"><div><b>Instagram</b><i style="--w:78%"></i></div><div><b>Meta Ads</b><i style="--w:64%"></i></div><div><b>TikTok</b><i style="--w:41%"></i></div><div><b>QR-Code</b><i style="--w:18%"></i></div></div>
+      <div class="md-rows"><p><span>Pixel Meta</span><em class="pill live">Aktiv</em></p><p><span>Pixel TikTok</span><em class="pill live">Aktiv</em></p><p><span>Server-Meldung</span><em class="pill live">Gesendet</em></p></div>
+    </div>
+  </div>
+</div></section>
 
 <section id="so-gehts" class="section steps-section">
   <div class="section-head"><span class="eyebrow">So geht's</span><h2>In drei Schritten live</h2></div>
@@ -328,20 +443,17 @@ export function renderHome({ brand, contactEmail, operator = "" }) {
   </ol>
 </section>
 
-<section id="labels" class="section">
-  <div class="split">
-    <div>
-      <span class="eyebrow">Für Labels & Artists</span>
-      <h2>Ein Workspace pro Artist. Ein Überblick für alles.</h2>
-      <p>Lege für jeden Artist einen eigenen Bereich an, verwalte alle Releases an einem Ort und vergleiche, welche Links und Kampagnen am besten laufen.</p>
-      <ul class="list"><li>Unbegrenzte Links pro Workspace</li><li>Klickquote je Dienst und Land</li><li>Kampagnen-Parameter (UTM) automatisch durchgereicht</li><li>Import von bestehenden Links</li></ul>
-    </div>
-    <div class="mini-dash" aria-hidden="true">
-      <div class="md-head"><span>Dein Label</span><em>30 Tage</em></div>
-      <div class="md-kpis"><div><b>Besuche</b><i style="--w:86%"></i></div><div><b>Klicks</b><i style="--w:64%"></i></div><div><b>Spotify</b><i style="--w:47%"></i></div></div>
-      <div class="md-rows"><p><span>Midnight Drive</span><em class="pill live">Live</em></p><p><span>Summer EP</span><em class="pill pre">Pre-Release</em></p><p><span>Tour 2027</span><em class="pill live">Live</em></p></div>
-    </div>
+<section id="labels" class="band tint"><div class="section band-in">
+  <div class="section-head"><span class="eyebrow">Für wen</span><h2>Ob Artist oder Label: gebaut für deinen Alltag</h2></div>
+  <div class="audience">
+    <article><h3>Für Artists</h3><ul class="list">${artists}</ul></article>
+    <article><h3>Für Labels &amp; Management</h3><ul class="list">${labels}</ul></article>
   </div>
+</div></section>
+
+<section id="faq" class="section faq">
+  <div class="section-head"><span class="eyebrow">FAQ</span><h2>Häufige Fragen</h2></div>
+  <div class="faq-list">${faq}</div>
 </section>
 
 <section class="cta-band">
@@ -384,6 +496,8 @@ function privacyVisitorSections(op, verantw, privacyOwn) {
 <p>Manche Seiten enthalten Videos oder Player von YouTube (youtube-nocookie.com, Google Ireland Limited), Vimeo (Vimeo, Inc., USA), Spotify (Spotify AB, Schweden), SoundCloud (SoundCloud Global Limited &amp; Co. KG, Berlin), Apple Music (Apple Distribution International Ltd., Irland) und Deezer (Deezer S.A., Frankreich). Sie werden erst geladen, wenn du auf die Vorschau tippst. Ab dann überträgt dein Browser IP-Adresse und Browser-Angaben an den jeweiligen Anbieter, und es können Cookies gesetzt werden. Rechtsgrundlage ist deine Einwilligung durch den Klick (Art. 6 Abs. 1 lit. a DSGVO, § 25 Abs. 1 TDDDG). Es gelten die Datenschutzerklärungen der Anbieter.</p>
 <h2>Cover, Bilder und Musikdienst-Daten</h2>
 <p>Cover und Bilder werden über unseren Server ausgeliefert, sodass beim Aufruf einer Seite keine Daten von dir an Musikdienste gehen. Titel, Cover und Links beziehen wir serverseitig von Schnittstellen der Dienste (z. B. Spotify, Apple/iTunes, Deezer, YouTube, TIDAL, MusicBrainz). Dabei werden nur Informationen zu Veröffentlichungen abgefragt, keine Besucherdaten. Logos der Dienste stammen von Simple Icons (CC0) und sind lokal eingebunden.</p>
+<h2>E-Mail-Liste (falls auf der Seite angeboten)</h2>
+<p>Trägst du dich in eine E-Mail-Liste ein, speichern wir deine E-Mail-Adresse, den Zeitpunkt, den genauen Wortlaut deiner Einwilligung, die Seite der Anmeldung und dein Land (Art. 6 Abs. 1 lit. a DSGVO). Du bekommst zuerst eine Bestätigungs-Mail (Double-Opt-in); ohne Bestätigung bekommst du nichts und der Eintrag wird nach 14 Tagen gelöscht. Verantwortlich für die Liste ist ${esc(verantw)}; wir speichern und versenden in dessen Auftrag. Abmelden kannst du dich jederzeit über den Link in jeder E-Mail, danach ist keine Werbung mehr möglich. Die Einwilligung gilt bis zum Widerruf; Adressen löschen wir nach Abmeldung bzw. auf Anforderung (Nachweis der Einwilligung ggf. bis zum Ende der Verjährungsfrist).</p>
 <h2>Speicherdauer</h2>
 <p>Einzeldaten zu Aufrufen und Klicks (Seite, Zeitpunkt, Land, Gerätetyp, Kampagnen-Angaben, Dienst) speichern wir, solange ${esc(verantw)} die Seite betreibt. Facebook-Klick-ID, Herkunfts-Website, Tages-Code und Ereignis-ID werden nach 90 Tagen aus den Einzeldaten entfernt. Die Zähler (Anzahl pro Tag) bleiben ohne Personenbezug bestehen. Cookies laufen nach den oben genannten Fristen ab.</p>
 <h2>Empfänger und Auftragsverarbeiter</h2>

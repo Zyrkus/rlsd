@@ -203,7 +203,7 @@ export async function loadTracking(env, workspaceId, { fresh = false } = {}) {
     cfg[r.provider] = {
       id: r.external_id,
       token: await decryptSecret(env, r.secret_enc),
-      testCode: r.test_code || null,
+      testCode: r.test_code && r.settings?.test_until && new Date(r.settings.test_until) > new Date() ? r.test_code : null,
       clickEvent: CLICK_EVENTS.includes(r.settings?.click_event) ? r.settings.click_event : "lead",
     };
   }
@@ -276,13 +276,19 @@ export async function sendCapiEvent(env, request, url, { eventName, eventId, cus
   );
   const data = await res.json().catch(() => ({}));
   if (res.ok) return { status: "sent", received: data.events_received };
-  return { status: `error_${res.status}`, detail: String(data?.error?.error_user_msg || data?.error?.message || "").slice(0, 300) };
+  return { status: `error_${res.status}`, code: data?.error?.code, subcode: data?.error?.error_subcode, detail: String(data?.error?.error_user_msg || data?.error?.message || "").slice(0, 300) };
 }
 
 // TikTok Events API (serverseitig). Ereignisse: ViewContent (Besuch), ClickButton (Klick auf einen Dienst).
 export async function sendTikTokEvent(env, request, url, { event, eventId, properties = {}, tiktok, sourceUrl, testCode }) {
   if (!tiktok?.id || !tiktok?.token) return { status: "disabled" };
   const vid = getCookie(request, "sl_vid");
+  // TikTok erwartet die Inhalts-ID in „contents“ (sonst Warnung „keine Inhalts-ID“)
+  const props = { ...properties };
+  if (!Array.isArray(props.contents) || !props.contents.length) {
+    const cid = String(props.content_id || "rlsd");
+    props.contents = [{ content_id: cid, content_type: props.content_type || "product", ...(props.content_name ? { content_name: props.content_name } : {}) }];
+  }
   const body = {
     event_source: "web",
     event_source_id: tiktok.id,
@@ -299,7 +305,7 @@ export async function sendTikTokEvent(env, request, url, { event, eventId, prope
           external_id: vid && /^[a-z0-9-]{8,64}$/i.test(vid) ? await sha256(vid) : undefined,
         },
         page: { url: sourceUrl || url.toString(), referrer: request.headers.get("Referer") || undefined },
-        properties,
+        properties: props,
       },
     ],
   };

@@ -557,3 +557,6 @@ as $$
 $$;
 revoke all on function rlsd_block_clicks(uuid, timestamptz) from public, anon, authenticated;
 grant execute on function rlsd_block_clicks(uuid, timestamptz) to service_role;
+
+-- ===== 014_workspace_logo.sql =====
+alter table workspaces add column if not exists logo_url text;

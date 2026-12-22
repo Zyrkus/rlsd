@@ -175,4 +175,14 @@ assert.equal(db.app_users.find((u) => u.id === U_ED).name, "Eddi");
 assert.equal((await call("profile", { method: "PUT", body: { name: "x" } })).status, 401);
 assert.equal((await call("me", { cookie: ed })).data.user.id, U_ED);
 
+// --- Workspace-Logo
+const LOGO = "https://x.supabase.co/storage/v1/object/public/covers/abc.png";
+assert.equal((await call("workspaces/eins", { method: "PUT", cookie: ad, body: { name: "Eins", logo_url: "https://evil.example/x.png" } })).status, 400, "fremde Bild-Adresse");
+assert.equal((await call("workspaces/eins", { method: "PUT", cookie: ad, body: { name: "Eins", logo_url: LOGO } })).status, 200);
+assert.equal(db.workspaces[0].logo_url, LOGO);
+assert.equal((await call("workspaces/eins", { method: "PUT", cookie: ad, body: { name: "Eins" } })).status, 200);
+assert.equal(db.workspaces[0].logo_url, LOGO, "ohne logo_url im Body bleibt das Logo");
+assert.equal((await call("workspaces/eins", { method: "PUT", cookie: ad, body: { name: "Eins", logo_url: "" } })).status, 200);
+assert.equal(db.workspaces[0].logo_url, null, "leer = entfernt");
+
 console.log("domains-admin.test.mjs: alles ok");

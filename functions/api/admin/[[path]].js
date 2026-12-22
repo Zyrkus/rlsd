@@ -11,6 +11,7 @@ import { scan, detectInput, serviceFromUrl } from "../../_lib/scan.js";
 import { scanCache } from "../../_lib/scan-cache.js";
 import { nextRescan, runRescan } from "../../_lib/rescan.js";
 import { SERVICES, GROUPS } from "../../_lib/services.js";
+import { mailConfigured } from "../../_lib/mail.js";
 import { sanitizeBlocks } from "../../_lib/blocks.js";
 import { validateCustomHost, validateShortCode, checkDns, cnameTarget, pagesEnabled, pagesAddDomain, pagesGetDomain, pagesRemoveDomain, clearHostCache } from "../../_lib/domains.js";
 
@@ -121,6 +122,7 @@ export async function onRequest(context) {
         if (parts.length === 3 && parts[2] === "bulk" && method === "POST") return deny("editor") || (await bulkLinks(env, ws, await request.json().catch(() => ({}))));
         if (parts.length === 3 && parts[2] === "channels" && method === "POST") return deny("admin") || (await addChannel(env, parts[1], await request.json()));
         if (parts.length === 4 && parts[2] === "channels" && parts[3] === "defaults" && method === "POST") return deny("admin") || (await addDefaultChannels(env, parts[1]));
+        if (parts[2] === "fans") return deny("editor") || (await fansRoute(env, ws, parts.slice(3), method, url.searchParams));
         if (parts[2] === "tracking") return await trackingRoute(env, ws, parts.slice(3), method, request, deny);
         if (parts[2] === "domains") return deny("admin") || (await domainsRoute(env, access, ws, parts.slice(3), method, request));
         if (parts[2] === "members") {
@@ -281,7 +283,7 @@ async function listWorkspaces(env, access) {
     if (!ids.length) return [];
     filter = `&id=in.(${ids.join(",")})`;
   }
-  const rows = await select(env, "workspaces", `select=id,slug,name,created_at,links(count)${filter}&order=name.asc`);
+  const rows = await select(env, "workspaces", `select=id,slug,name,logo_url,created_at,links(count)${filter}&order=name.asc`);
   return rows.map((w) => ({ ...w, my_role: roleIn(access, w.id) }));
 }
 
@@ -315,6 +317,14 @@ async function updateWorkspace(env, slug, body) {
   const imp = url(body.imprint_url, "imprint_url");
   const pri = url(body.privacy_url, "privacy_url");
   if (!imp.ok || !pri.ok) return fail(400, "Bitte eine vollständige Adresse mit https:// eingeben.", !imp.ok ? imp.field : pri.field);
+  // Logo: nur eigene hochgeladene Bilder (Storage-Bucket „covers“) oder leer = entfernen
+  let logo = ws.logo_url ?? null;
+  if (body.logo_url !== undefined) {
+    const l = clean(body.logo_url, 500);
+    const base = `${(env.SUPABASE_URL || "").trim().replace(/\/+$/, "")}/storage/v1/object/public/covers/`;
+    if (l && !l.startsWith(base)) return fail(400, "Bitte das Logo über „Logo hochladen“ hinzufügen.", "logo_url");
+    logo = l;
+  }
   // Workspace-URL (Kurzname) ändern: alte URL bleibt als Weiterleitung gültig
   let newSlug = ws.slug;
   if (typeof body.slug === "string" && body.slug.trim()) {
@@ -344,7 +354,7 @@ async function updateWorkspace(env, slug, body) {
     await insert(env, "workspace_slug_aliases", [{ slug: ws.slug, workspace_id: ws.id }]);
   }
   await update(env, "workspaces", `id=eq.${ws.id}`, {
-    name, slug: newSlug, legal_name: clean(body.legal_name, 120),
+    name, slug: newSlug, logo_url: logo, legal_name: clean(body.legal_name, 120),
     imprint_url: imprint ? null : imp.v, privacy_url: imprint ? null : pri.v, imprint,
   });
   if (newSlug !== ws.slug) clearHostCache();
@@ -395,6 +405,7 @@ const berlin = (ts) => (ts ? BERLIN.format(new Date(ts)) : "");
 async function exportWorkspace(env, slug, params) {
   const [ws] = await select(env, "workspaces", `select=id,slug,name,plan&slug=eq.${encodeURIComponent(slug)}`);
   if (!ws) return fail(404, "Workspace nicht gefunden.");
+  if (params.get("kind") === "fans") return exportFans(env, ws, params);
   if (!EXPORT_PLANS.has(ws.plan)) return fail(403, "Der Daten-Export ist im Paket Label Pro enthalten.");
   const kind = params.get("kind") === "visits" ? "visits" : "clicks";
   const days = Math.min(Math.max(parseInt(params.get("days") || "90", 10) || 90, 1), 730);
@@ -436,6 +447,47 @@ async function exportWorkspace(env, slug, params) {
   return new Response(csv, {
     headers: { "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": `attachment; filename="${file}"`, "Cache-Control": "no-store" },
   });
+}
+
+// ---------- Fans (E-Mail-Liste) ----------
+const FAN_STATUS = ["pending", "confirmed", "unsubscribed"];
+async function fansRoute(env, ws, rest, method, params) {
+  if (rest.length === 0 && method === "GET") {
+    const status = FAN_STATUS.includes(params.get("status")) ? params.get("status") : null;
+    const q = (params.get("q") || "").trim().toLowerCase().replace(/[^a-z0-9@._+-]/g, "").slice(0, 80);
+    const filter = `workspace_id=eq.${ws.id}${status ? `&status=eq.${status}` : ""}${q ? `&email=ilike.*${q}*` : ""}`;
+    const rows = await select(env, "fans", `select=id,email,status,created_at,confirmed_at,link_id,channel_code&${filter}&order=created_at.desc&limit=200`);
+    const counts = { pending: 0, confirmed: 0, unsubscribed: 0 };
+    const all = await select(env, "fans", `select=status&workspace_id=eq.${ws.id}&limit=100000`);
+    for (const f of all) counts[f.status] = (counts[f.status] || 0) + 1;
+    const ids = [...new Set(rows.map((r) => r.link_id).filter(Boolean))];
+    const links = ids.length ? await select(env, "links", `select=id,title,slug&id=in.(${ids.join(",")})`) : [];
+    const byId = Object.fromEntries(links.map((l) => [l.id, l.title || l.slug]));
+    return json({ counts, mail_ready: mailConfigured(env), fans: rows.map((r) => ({ ...r, link: byId[r.link_id] || null })) });
+  }
+  if (rest.length === 1 && UUID.test(rest[0]) && method === "DELETE") {
+    await remove(env, "fans", `id=eq.${rest[0]}&workspace_id=eq.${ws.id}`);
+    return json({ ok: true });
+  }
+  return fail(404, "Nicht gefunden.");
+}
+
+async function exportFans(env, ws, params) {
+  const only = params.get("status") === "all" ? "" : "&status=eq.confirmed";
+  const rows = await select(env, "fans", `select=email,status,created_at,confirmed_at,unsubscribed_at,link_id,channel_code,country,consent_text&workspace_id=eq.${ws.id}${only}&order=created_at.desc&limit=100000`);
+  const ids = [...new Set(rows.map((r) => r.link_id).filter(Boolean))];
+  const links = ids.length ? await select(env, "links", `select=id,slug&id=in.(${ids.join(",")})`) : [];
+  const byId = Object.fromEntries(links.map((l) => [l.id, l.slug]));
+  const cell = (v) => {
+    let t = v === null || v === undefined ? "" : String(v);
+    if (/^[=+\-@\t\r]/.test(t)) t = "'" + t;
+    return /[";\n\r]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t;
+  };
+  const stat = { pending: "unbestätigt", confirmed: "bestätigt", unsubscribed: "abgemeldet" };
+  const head = ["E-Mail", "Status", "Eingetragen (Berlin)", "Bestätigt (Berlin)", "Abgemeldet (Berlin)", "Link", "Kanal", "Land", "Einwilligungstext"];
+  const lines = rows.map((r) => [r.email, stat[r.status] || r.status, berlin(r.created_at), r.confirmed_at ? berlin(r.confirmed_at) : "", r.unsubscribed_at ? berlin(r.unsubscribed_at) : "", r.link_id ? `${ws.slug}/${byId[r.link_id] || ""}` : "", r.channel_code, r.country, r.consent_text].map(cell).join(";"));
+  const csv = "\uFEFF" + [head.join(";")].concat(lines).join("\r\n");
+  return new Response(csv, { headers: { "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": `attachment; filename="${ws.slug}-fans${only ? "" : "-alle"}.csv"`, "Cache-Control": "no-store" } });
 }
 
 // Standard-Kanäle mit sprechenden Kürzeln (…/songname/ig). Ältere Workspaces behalten ihre Nummern.
@@ -586,7 +638,7 @@ async function trackingStatus(env, ws) {
   for (const p of PROVIDERS) {
     const r = rows.find((x) => x.provider === p);
     cfg[p] = r
-      ? { id: r.external_id, has_token: !!r.secret_enc, test_code: r.test_code || "", enabled: r.enabled, click_event: r.settings?.click_event || "lead", updated_at: r.updated_at }
+      ? { id: r.external_id, has_token: !!r.secret_enc, test_code: r.test_code && r.settings?.test_until && new Date(r.settings.test_until) > new Date() ? r.test_code : "", enabled: r.enabled, click_event: r.settings?.click_event || "lead", updated_at: r.updated_at }
       : null;
   }
   const globalMeta = !cfg.meta && !!env.META_PIXEL_ID;
@@ -650,18 +702,43 @@ export function judgeHealth(st, cfg, globalMeta = false, lastConsented = []) {
 export async function checkMeta(env, request, cfg) {
   const version = env.META_API_VERSION || "v21.0";
   try {
-    const res = await fetch(`https://graph.facebook.com/${version}/${encodeURIComponent(cfg.id)}?fields=name&access_token=${encodeURIComponent(cfg.token)}`);
-    const d = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      const code = d?.error?.code;
-      const msg = code === 190 ? "Das Token ist ungültig oder abgelaufen. Erzeuge im Events Manager ein neues." : code === 100 || code === 803 ? "Diese Pixel-ID gibt es nicht, oder das Token gehört nicht zu diesem Pixel." : (d?.error?.message || "Meta hat die Prüfung abgelehnt.");
-      return { ok: false, message: msg };
-    }
+    // Beweis zuerst: ein Testereignis senden. Das geht mit jedem gültigen Conversions-API-Token,
+    // anders als das Lesen des Pixel-Namens (dafür fehlt dem Token oft die Berechtigung).
     const page = new URL("/", request.url);
     const t = await sendCapiEvent(env, request, page, { eventName: "ViewContent", eventId: "setup-" + crypto.randomUUID(), meta: { ...cfg, testCode: cfg.testCode || "TEST_RLSD" }, sourceUrl: page.toString(), customData: { content_name: "RLSD Einrichtung" } });
-    return { ok: t.status === "sent", name: d.name || null, message: t.status === "sent" ? `Pixel „${d.name || cfg.id}“ ist verbunden, Testereignis angekommen.` : `Pixel gefunden, aber das Testereignis wurde abgelehnt${t.detail ? ": " + t.detail : ""}.` };
+    if (t.status !== "sent") {
+      const code = t.code;
+      const msg = code === 190 ? "Das Token ist ungültig oder abgelaufen. Erzeuge im Events Manager ein neues."
+        : code === 100 ? "Meta lehnt Pixel-ID oder Token ab. Prüfe: Die Pixel-ID muss die ID der Datenquelle sein (Events Manager → Datenquellen), und das Token muss im selben Pixel unter Einstellungen → Conversions API erzeugt worden sein."
+        : code === 200 || code === 10 ? "Dem Token fehlt die Berechtigung für dieses Pixel. Erzeuge es im Events Manager direkt im Pixel (Einstellungen → Conversions API)."
+        : "Meta hat das Testereignis abgelehnt.";
+      return { ok: false, message: msg + (t.detail ? ` (Meta: „${t.detail}“)` : "") };
+    }
+    // Name des Pixels nur zur Anzeige, ein Fehler hier ist egal
+    let name = null;
+    try {
+      const res = await fetch(`https://graph.facebook.com/${version}/${encodeURIComponent(cfg.id)}?fields=name&access_token=${encodeURIComponent(cfg.token)}`);
+      if (res.ok) name = (await res.json().catch(() => ({}))).name || null;
+    } catch { /* egal */ }
+    return { ok: true, name, message: `Pixel${name ? " „" + name + "“" : ""} ist verbunden, Testereignis angekommen.` };
   } catch {
     return { ok: false, message: "Meta ist gerade nicht erreichbar. Bitte gleich nochmal versuchen." };
+  }
+}
+
+export async function checkTikTok(env, request, cfg) {
+  try {
+    const page = new URL("/", request.url);
+    const t = await sendTikTokEvent(env, request, page, { event: "ViewContent", eventId: "setup-" + crypto.randomUUID(), tiktok: cfg, sourceUrl: page.toString(), testCode: cfg.testCode || "TEST_RLSD", properties: { content_name: "RLSD Einrichtung" } });
+    if (t.status === "sent") return { ok: true, message: "TikTok-Pixel ist verbunden, Testereignis angekommen." };
+    const m = /401|40001|40002|access/i.test(`${t.status} ${t.detail}`)
+      ? "TikTok lehnt das Token ab. Erzeuge im TikTok Events Manager ein neues (Events API → Zugriffstoken generieren) und achte darauf, dass es zu diesem Pixel gehört."
+      : /40002|40105|pixel|event_source/i.test(`${t.status} ${t.detail}`)
+        ? "TikTok kennt diesen Pixel-Code nicht, oder das Token gehört zu einem anderen Pixel."
+        : "TikTok hat das Testereignis abgelehnt.";
+    return { ok: false, message: m + (t.detail ? ` (TikTok: „${t.detail}“)` : "") };
+  } catch {
+    return { ok: false, message: "TikTok ist gerade nicht erreichbar. Bitte gleich nochmal versuchen." };
   }
 }
 
@@ -675,7 +752,7 @@ async function saveTracking(env, ws, body, request) {
       continue;
     }
     const id = String(b.id || "").trim();
-    const [old] = await select(env, "integrations", `select=id,secret_enc,external_id&workspace_id=eq.${ws.id}&provider=eq.${p}&link_id=is.null&country=eq.`);
+    const [old] = await select(env, "integrations", `select=id,secret_enc,external_id,test_code,settings&workspace_id=eq.${ws.id}&provider=eq.${p}&link_id=is.null&country=eq.`);
     if (p === "meta" && !META_ID.test(id)) return fail(400, "Meta Pixel-ID: nur Ziffern, z. B. 123456789012345.", "meta_id");
     if (p === "tiktok" && !TT_ID.test(id)) return fail(400, "TikTok Pixel-Code: Buchstaben und Ziffern, z. B. C1AB2CD3EF4GH5IJ6KL7.", "tiktok_id");
     const token = typeof b.token === "string" ? b.token.trim() : "";
@@ -686,7 +763,10 @@ async function saveTracking(env, ws, body, request) {
     if (old && old.external_id !== id && !token) secret = null; // anderes Pixel → altes Token gilt nicht mehr
     const testCode = clean(b.test_code, 40) || null;
     const clickEvent = CLICK_EVENTS.includes(b.click_event) ? b.click_event : "lead";
-    const row = { workspace_id: ws.id, provider: p, external_id: id, secret_enc: secret, test_code: testCode, settings: { click_event: clickEvent }, enabled: b.enabled !== false, updated_at: now };
+    // Test-Codes gelten nur 2 Stunden, danach laufen echte Ereignisse wieder normal (niemand muss ans Löschen denken)
+    const keep = old && old.test_code === testCode && old.settings?.test_until && new Date(old.settings.test_until) > new Date();
+    const testUntil = testCode ? (keep ? old.settings.test_until : new Date(Date.now() + 2 * 3600 * 1000).toISOString()) : null;
+    const row = { workspace_id: ws.id, provider: p, external_id: id, secret_enc: secret, test_code: testCode, settings: { click_event: clickEvent, ...(testUntil ? { test_until: testUntil } : {}) }, enabled: b.enabled !== false, updated_at: now };
     if (old) await update(env, "integrations", `id=eq.${old.id}`, row);
     else await insert(env, "integrations", [{ ...row, country: "" }]);
   }
@@ -697,7 +777,12 @@ async function saveTracking(env, ws, body, request) {
     const c = (await loadTracking(env, ws.id, { fresh: true })).meta;
     check = c?.token ? await checkMeta(env, request, c) : { ok: true, message: "Pixel gespeichert. Der Browser-Pixel läuft. Mit Token kommen die Ereignisse zusätzlich vom Server (genauer)." };
   }
-  return json({ ...(await trackingStatus(env, ws)), check });
+  let checkTt = null;
+  if (body.tiktok && String(body.tiktok.id || "").trim()) {
+    const c = (await loadTracking(env, ws.id, { fresh: true })).tiktok;
+    checkTt = c?.token ? await checkTikTok(env, request, c) : { ok: true, message: "TikTok-Pixel gespeichert. Der Browser-Pixel läuft. Mit Token kommen die Ereignisse zusätzlich vom Server." };
+  }
+  return json({ ...(await trackingStatus(env, ws)), check, check_tiktok: checkTt });
 }
 
 // Testereignis senden: zeigt sofort, ob Meta/TikTok es annehmen (mit Test-Code erscheint es im Events Manager unter „Test-Ereignisse“)
@@ -722,7 +807,7 @@ async function testTracking(env, ws, request, body) {
 }
 
 async function getWorkspace(env, slug, myRole) {
-  const [ws] = await select(env, "workspaces", `select=id,slug,name,plan,legal_name,imprint_url,privacy_url,imprint,channels(id,code,name,kind,position),workspace_domains(id,host,status,checked_at)&slug=eq.${encodeURIComponent(slug)}`);
+  const [ws] = await select(env, "workspaces", `select=id,slug,name,plan,logo_url,legal_name,imprint_url,privacy_url,imprint,channels(id,code,name,kind,position),workspace_domains(id,host,status,checked_at)&slug=eq.${encodeURIComponent(slug)}`);
   if (!ws) return fail(404, "Workspace nicht gefunden.");
   ws.channels = (ws.channels || []).sort((a, b) => a.code.localeCompare(b.code));
   const links = await select(

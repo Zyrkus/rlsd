@@ -477,6 +477,7 @@ a.tab{text-decoration:none}
 .field input,.field select{width:100%}
 .ok{color:var(--ok)}.bad{color:var(--bad)}
 .track-steps{margin:0 0 14px;padding-left:20px;font-size:.9rem;line-height:1.5}.track-steps li{margin-bottom:4px}.track-adv{margin:6px 0 12px}.track-adv summary{cursor:pointer;font-weight:600;font-size:.86rem;margin-bottom:10px}
+.track-result{padding:12px 16px;border-radius:12px;margin-bottom:14px;font-weight:600;border:1px solid var(--line);background:#fff}.track-result.ok{border-color:#16a34a;background:#f0fdf4}.track-result.bad{border-color:#dc2626;background:#fef2f2}.track-result[hidden]{display:none}
 [hidden]{display:none!important}
 
 /* Bio-Baukasten */
@@ -542,3 +543,31 @@ a.tab{text-decoration:none}
 @media (max-width:820px){
   .side nav.ws-sections:not([aria-label="System"]){-webkit-mask-image:linear-gradient(to right,#000 88%,transparent);mask-image:linear-gradient(to right,#000 88%,transparent)}
 }
+.ws-dot.has-img,.ws-avatar.has-img{object-fit:cover;background:#fff;border:1px solid var(--line);padding:0}
+.ws-avatar.big{width:72px;height:72px;flex:0 0 72px;border-radius:18px;font-size:1.6rem}
+.logo-field{display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+
+/* Einstellungen: Bereiche als Karten, feste Speichern-Leiste */
+.page-card:has(.settings.sections){background:none;border:0;padding:0}
+.settings.sections{display:grid;gap:16px}
+.set-card{background:#fff;border:1px solid var(--line);border-radius:18px;padding:20px 22px}
+.set-card>header{margin-bottom:14px}.set-card>header h3{font-size:1.05rem;margin:0 0 2px}
+.profile-grid{display:grid;grid-template-columns:150px minmax(0,1fr);gap:24px;align-items:start}
+.logo-col{display:flex;flex-direction:column;gap:10px;align-items:flex-start}
+.logo-col .cover-actions{flex-direction:column;align-items:flex-start;gap:6px}
+.set-save{position:sticky;bottom:0;display:flex;gap:14px;align-items:center;justify-content:flex-end;background:linear-gradient(to top,var(--bg,#fafafa) 70%,transparent);padding:14px 0 6px}
+.set-save .form-error{margin:0 auto 0 0}
+@media (max-width:820px){.profile-grid{grid-template-columns:1fr;gap:16px}.set-card{padding:16px}}
+
+/* Kampagnen-Link-Baukasten */
+.camp-box{margin-top:16px;padding-top:14px;border-top:1px solid var(--line,#e8eaf2)}
+.camp-box h3{font-size:1rem;margin:0 0 4px}
+.camp-row{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
+.camp-row select,.camp-row input{flex:1 1 160px;min-width:0}
+.camp-result{display:flex;align-items:center;gap:8px}
+.camp-out{flex:1;min-width:0;overflow-wrap:anywhere;word-break:break-all}
+
+/* Workspace-Bereiche in der Seitenleiste: kleiner und zurückhaltender */
+.nav-item.sub{padding:5px 10px;font-size:.82rem;font-weight:500;color:#737373;gap:8px}
+.nav-item.sub svg{width:15px;height:15px;color:#a3a3a3}
+.nav-item.sub.active{color:var(--ink);font-weight:600}

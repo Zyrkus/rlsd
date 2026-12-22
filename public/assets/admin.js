@@ -70,7 +70,7 @@
     [/(^|\.)pandora\.com$/, "pandora"], [/(^|\.)audiomack\.com$/, "audiomack"], [/(^|\.)napster\.com$/, "napster"],
     [/(^|\.)shazam\.com$/, "shazam"], [/(^|\.)pocketcasts\.com$|^pca\.st$/, "pocket_casts"], [/(^|\.)overcast\.fm$/, "overcast"],
     [/(^|\.)castbox\.fm$/, "castbox"], [/(^|\.)podcastaddict\.com$/, "podcast_addict"], [/(^|\.)audible\.[a-z.]+$/, "audible"],
-    [/(^|\.)bandsintown\.com$/, "bandsintown"], [/(^|\.)songkick\.com$/, "songkick"], [/(^|\.)ticketmaster\.[a-z.]+$/, "ticketmaster"],
+    [/(^|\.)bandsintown\.com$/, "bandsintown"], [/(^|\.)songkick\.com$/, "songkick"], [/(^|\.)ticketmaster\.[a-z.]+$/, "ticketmaster"], [/(^|\.)eventim(-light)?\.[a-z.]+$/, "eventim"],
     [/(^|\.)eventim\.[a-z.]+$|(^|\.)reservix\.de$|(^|\.)dice\.fm$/, "tickets"], [/(^|\.)instagram\.com$/, "instagram"],
     [/(^|\.)tiktok\.com$/, "tiktok"], [/(^|\.)facebook\.com$/, "facebook"], [/(^|\.)x\.com$|(^|\.)twitter\.com$/, "x"],
     [/(^|\.)threads\.(net|com)$/, "threads"], [/(^|\.)snapchat\.com$/, "snapchat"], [/(^|\.)twitch\.tv$/, "twitch"],
@@ -206,6 +206,32 @@
   }
 
   // ---------- Grundgerüst ----------
+  // Workspace-Marke: Logo, sonst Anfangsbuchstabe
+  function wsMark(w, cls) {
+    return w.logo_url ? h("img", { class: cls + " has-img", src: w.logo_url, alt: "", loading: "lazy" })
+      : h("span", { class: cls, text: w.name.charAt(0).toUpperCase() });
+  }
+  // Logo hochladen: quadratisch zuschneiden, PNG (Transparenz bleibt), max. 512 px
+  function uploadLogoFile(file, done) {
+    if (!/^image\/(jpeg|png|webp)$/.test(file.type)) { toast("Bitte JPEG, PNG oder WebP wählen", "err"); return Promise.resolve(); }
+    return new Promise(function (resolve) {
+      var img = new Image(), objUrl = URL.createObjectURL(file);
+      img.onload = function () {
+        URL.revokeObjectURL(objUrl);
+        var side = Math.min(img.width, img.height), k = Math.min(1, 512 / side);
+        var cv = document.createElement("canvas"); cv.width = cv.height = Math.round(side * k);
+        cv.getContext("2d").drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, cv.width, cv.height);
+        cv.toBlob(function (blob) {
+          if (!blob) { toast("Bild konnte nicht gelesen werden", "err"); resolve(); return; }
+          fetch("/api/admin/cover", { method: "POST", headers: { "Content-Type": "image/png" }, body: blob, credentials: "same-origin" })
+            .then(function (res) { return res.json().catch(function () { return {}; }).then(function (d) { if (!res.ok) throw new Error(d.error || "Upload fehlgeschlagen"); return d; }); })
+            .then(function (d) { done(d.url); }).catch(onError).then(resolve);
+        }, "image/png");
+      };
+      img.onerror = function () { URL.revokeObjectURL(objUrl); toast("Bild konnte nicht gelesen werden", "err"); resolve(); };
+      img.src = objUrl;
+    });
+  }
   function loadWorkspaces(force) {
     if (workspacesCache && !force) return Promise.resolve(workspacesCache);
     return api("workspaces").then(function (list) { workspacesCache = list; return list; });
@@ -213,6 +239,7 @@
 
   // Kleine Strichsymbole für die Seitenleiste
   var NAV_ICONS = {
+    fans: "M4 6h16v12H4zM4 7l8 6 8-6",
     links: "M4 6h16M4 12h16M4 18h16", plus: "M12 5v14M5 12h14", import: "M12 4v11m0 0l-4-4m4 4l4-4M5 20h14",
     channels: "M4 9h16M4 15h16M10 3L8 21M16 3l-2 18", tracking: "M12 12m-2 0a2 2 0 104 0 2 2 0 10-4 0M12 12m-6 0a6 6 0 1012 0 6 6 0 10-12 0M12 3v3M12 18v3M3 12h3M18 12h3", export: "M12 20V9m0 0l-4 4m4-4l4 4M5 4h14",
     team: "M16 20v-1.5a3.5 3.5 0 00-3.5-3.5h-5A3.5 3.5 0 004 18.5V20M10 12a3.5 3.5 0 100-7 3.5 3.5 0 000 7zM20 20v-1.5a3.5 3.5 0 00-2.5-3.35M15 5.2a3.5 3.5 0 010 6.6",
@@ -247,7 +274,7 @@
         listBox.innerHTML = "";
         list.filter(function (w) { return !q || (w.name + " " + w.slug).toLowerCase().indexOf(q) >= 0; }).forEach(function (w) {
           listBox.appendChild(h("a", { href: "#/w/" + w.slug, class: "ws-item" + (w.slug === activeSlug ? " active" : "") },
-            h("span", { class: "ws-dot", text: w.name.charAt(0).toUpperCase() }), h("span", { class: "ws-name", text: w.name }), h("em", { text: String(count(w)) })));
+            wsMark(w, "ws-dot"), h("span", { class: "ws-name", text: w.name }), h("em", { text: String(count(w)) })));
         });
       }
       drawList("");
@@ -255,7 +282,7 @@
         switcher.appendChild(h("button", { type: "button", class: "ws-current", "aria-expanded": "false", onclick: function (e) {
           var open = switcher.classList.toggle("open"); e.currentTarget.setAttribute("aria-expanded", open ? "true" : "false");
         } },
-          h("span", { class: "ws-dot on", text: active.name.charAt(0).toUpperCase() }),
+          wsMark(active, "ws-dot on"),
           h("span", { class: "ws-name", text: active.name }), navIcon("chevron", 16)));
       } else {
         switcher.appendChild(h("p", { class: "nav-label", text: "Workspaces" }));
@@ -268,7 +295,7 @@
       var sections = null, system = null;
       var item = function (icon, label, opts) {
         opts = opts || {};
-        var attrs = { class: "nav-item" + (opts.on ? " active" : ""), title: label };
+        var attrs = { class: "nav-item" + (opts.on ? " active" : "") + (opts.sub ? " sub" : ""), title: label };
         var kids = [navIcon(icon), h("span", { text: label }), opts.badge != null ? h("em", { text: String(opts.badge) }) : null];
         return opts.href ? h("a", Object.assign({ href: opts.href }, attrs), kids)
           : h("button", Object.assign({ type: "button", onclick: opts.click }, attrs), kids);
@@ -283,12 +310,13 @@
           isEd ? item("plus", "Neuer Link", { href: base + "/new", on: ctx.section === "new" }) : null,
           isEd ? item("import", "Sammel-Import", { href: base + "/import", on: ctx.section === "import" }) : null,
           (isEd || isAd) ? h("p", { class: "nav-label", text: "Workspace" }) : null,
-          isAd ? item("channels", "Kanäle", { href: base + "/channels", on: ctx.section === "channels" }) : null,
-          isAd ? item("tracking", "Tracking", { href: base + "/tracking", on: ctx.section === "tracking" }) : null,
-          isEd ? item("export", "Export", { href: base + "/export", on: ctx.section === "export" }) : null,
-          isAd ? item("domains", "Domain", { href: base + "/domains", on: ctx.section === "domains" }) : null,
-          isAd ? item("team", "Team", { href: base + "/team", on: ctx.section === "team" }) : null,
-          isAd ? item("settings", "Einstellungen", { href: base + "/settings", on: ctx.section === "settings" }) : null);
+          isAd ? item("channels", "Kanäle", { sub: true, href: base + "/channels", on: ctx.section === "channels" }) : null,
+          isAd ? item("tracking", "Tracking", { sub: true, href: base + "/tracking", on: ctx.section === "tracking" }) : null,
+          isEd ? item("fans", "Fans", { sub: true, href: base + "/fans", on: ctx.section === "fans" }) : null,
+          isEd ? item("export", "Export", { sub: true, href: base + "/export", on: ctx.section === "export" }) : null,
+          isAd ? item("domains", "Domain", { sub: true, href: base + "/domains", on: ctx.section === "domains" }) : null,
+          isAd ? item("team", "Team", { sub: true, href: base + "/team", on: ctx.section === "team" }) : null,
+          isAd ? item("settings", "Einstellungen", { sub: true, href: base + "/settings", on: ctx.section === "settings" }) : null);
       }
 
       if (ME.user.operator) {
@@ -363,11 +391,11 @@
           var count = wsCount(w), lbl = count + (count === 1 ? " Link" : " Links");
           listEl.appendChild(prefs.view === "list"
             ? h("a", { class: "link-row ws-row", href: "#/w/" + w.slug },
-                h("span", { class: "ws-avatar", text: w.name.charAt(0).toUpperCase() }),
+                wsMark(w, "ws-avatar"),
                 h("div", { class: "link-main" }, h("b", { text: w.name }), h("span", { class: "muted", text: "/" + w.slug })),
                 h("span", { class: "count", text: lbl }))
             : h("a", { class: "ws-card", href: "#/w/" + w.slug },
-                h("span", { class: "ws-avatar", text: w.name.charAt(0).toUpperCase() }),
+                wsMark(w, "ws-avatar"),
                 h("div", null, h("h3", { text: w.name }), h("p", { class: "muted", text: "/" + w.slug })),
                 h("span", { class: "count", text: lbl })));
         });
@@ -745,6 +773,23 @@
     var I = ws.imprint || {};
     var mode = I.name ? "hosted" : ws.imprint_url ? "link" : "std";
     var name = h("input", { value: ws.name || "", maxlength: 80 });
+    var logoUrl = ws.logo_url || "";
+    var logoThumb = h("div", { class: "logo-thumb" });
+    var logoFile = h("input", { type: "file", accept: "image/jpeg,image/png,image/webp", class: "sr", tabindex: "-1" });
+    var logoUp = h("button", { class: "btn small", type: "button", text: "Logo hochladen" });
+    var logoDel = h("button", { class: "linklike", type: "button", text: "Entfernen" });
+    function drawLogo() {
+      logoThumb.innerHTML = "";
+      logoThumb.appendChild(wsMark({ name: name.value || ws.name || "?", logo_url: logoUrl }, "ws-avatar big"));
+      logoDel.hidden = !logoUrl;
+      logoUp.textContent = logoUrl ? "Logo ersetzen" : "Logo hochladen";
+    }
+    logoUp.addEventListener("click", function () { logoFile.click(); });
+    logoDel.addEventListener("click", function () { logoUrl = ""; drawLogo(); });
+    logoFile.addEventListener("change", function () {
+      logoUp.disabled = true; logoUp.textContent = "Lade hoch …";
+      uploadLogoFile(logoFile.files[0], function (url) { logoUrl = url; }).then(function () { logoUp.disabled = false; drawLogo(); });
+    });
     var slugIn = h("input", { value: ws.slug || "", maxlength: 80, autocapitalize: "off", spellcheck: "false" });
     var legal = h("input", { value: ws.legal_name || "", maxlength: 120, placeholder: "leer = " + (ws.name || "Name des Workspace") });
     var imp = h("input", { value: ws.imprint_url || "", type: "url", placeholder: "https://deine-seite.de/impressum" });
@@ -774,21 +819,30 @@
       h("p", { class: "muted small", text: "Wir erstellen daraus dein Impressum und eine passende Datenschutzerklärung – unter " + ME.baseUrl.replace(/^https?:\/\//, "") + "/" + ws.slug + "/impressum." }));
     function sync() { linkBox.hidden = mode !== "link"; hostBox.hidden = mode !== "hosted"; }
     var save = h("button", { class: "btn primary", type: "button", text: "Speichern" });
-    var m = modalBox("Einstellungen – " + ws.name, h("div", { class: "settings" },
-      row("Name", name),
-      row("Workspace-URL", slugIn, "Adresse deiner Links: " + ME.baseUrl.replace(/^https?:\/\//, "") + "/" + ws.slug + "/… Die alte Adresse leitet automatisch auf die neue weiter, bestehende Links und QR-Codes funktionieren weiter."),
-      row("Im Seitenfuß angezeigt als", legal, "„Eine Seite von …“"),
-      h("h3", { class: "sub-head", text: "Impressum & Datenschutz deiner Links" }),
-      h("div", { class: "choices" },
-        opt("std", "Standard von " + ME.brand, "Links verweisen auf Impressum und Datenschutz von " + ME.brand + "."),
-        opt("link", "Meine Website", "Ich habe eigene Seiten und verlinke sie."),
-        opt("hosted", "Hier anlegen", "Ich habe keine eigene Website – " + ME.brand + " zeigt mein Impressum.")),
-      linkBox, hostBox, err,
-      h("div", { class: "modal-actions" }, save)));
-    sync();
+    var card = function (title, sub, kids) {
+      return h("section", { class: "set-card" }, h("header", null, h("h3", { text: title }), sub ? h("p", { class: "muted small", text: sub }) : null), kids);
+    };
+    var m = modalBox("Einstellungen – " + ws.name, h("div", { class: "settings sections" },
+      card("Profil", "So erscheint dieser Workspace im Backend.", h("div", { class: "profile-grid" },
+        h("div", { class: "logo-col" }, logoThumb, h("div", { class: "cover-actions" }, logoUp, logoDel, logoFile),
+          h("p", { class: "hint-text", text: "Quadratisch ist am besten. JPEG, PNG oder WebP." })),
+        h("div", { class: "profile-fields" },
+          row("Name", name),
+          row("Workspace-URL", slugIn, "Deine Links liegen unter " + ME.baseUrl.replace(/^https?:\/\//, "") + "/" + ws.slug + "/… Ändern ist gefahrlos: Die alte Adresse leitet weiter, Links und QR-Codes laufen weiter.")))),
+      card("Anzeige auf den Link-Seiten", "Was Besucher im Seitenfuß deiner Links sehen.",
+        row("Im Seitenfuß angezeigt als", legal, "Erscheint als „Eine Seite von …“. Leer = Name des Workspace.")),
+      card("Impressum & Datenschutz", "Pflichtangaben im Seitenfuß aller Links dieses Workspace.", h("div", null,
+        h("div", { class: "choices" },
+          opt("std", "Standard von " + ME.brand, "Links verweisen auf Impressum und Datenschutz von " + ME.brand + "."),
+          opt("link", "Meine Website", "Ich habe eigene Seiten und verlinke sie."),
+          opt("hosted", "Hier anlegen", "Ich habe keine eigene Website – " + ME.brand + " zeigt mein Impressum.")),
+        linkBox, hostBox)),
+      h("div", { class: "set-save" }, err, save)));
+    sync(); drawLogo();
+    name.addEventListener("input", function () { if (!logoUrl) drawLogo(); });
     save.addEventListener("click", function () {
       err.textContent = ""; save.disabled = true;
-      var body = { name: name.value, slug: slugIn.value, legal_name: legal.value, imprint_url: "", privacy_url: "", imprint: null };
+      var body = { name: name.value, slug: slugIn.value, logo_url: logoUrl, legal_name: legal.value, imprint_url: "", privacy_url: "", imprint: null };
       if (mode === "link") { body.imprint_url = imp.value; body.privacy_url = pri.value; }
       if (mode === "hosted") { body.imprint = {}; Object.keys(f).forEach(function (k) { body.imprint[k] = f[k].value; }); }
       api("workspaces/" + ws.slug, { method: "PUT", body: body })
@@ -834,6 +888,50 @@
         .catch(onError)
         .then(function () { go.disabled = false; });
     });
+  }
+
+  // ---------- Fans: E-Mail-Liste ----------
+  function openFans(ws) {
+    var status = "all", q = "";
+    var listHost = h("div", null, h("p", { class: "muted", text: "Lade …" }));
+    var info = h("div");
+    var STAT = { pending: "unbestätigt", confirmed: "bestätigt", unsubscribed: "abgemeldet" };
+    function load() {
+      api("workspaces/" + ws.slug + "/fans?status=" + (status === "all" ? "" : status) + "&q=" + encodeURIComponent(q)).then(function (r) {
+        info.innerHTML = "";
+        info.appendChild(h("p", null, h("b", { text: fmt(r.counts.confirmed) }), " bestätigt · ", fmt(r.counts.pending), " unbestätigt · ", fmt(r.counts.unsubscribed), " abgemeldet"));
+        if (!r.mail_ready) info.appendChild(h("p", { class: "tag", text: "Bestätigungs-Mails sind noch nicht eingerichtet (Mail-Dienst fehlt). Neue Eintragungen bleiben „unbestätigt“ und werden nach 14 Tagen gelöscht. Sobald der Mail-Dienst läuft, schickt RLSD die Bestätigung automatisch." }));
+        listHost.innerHTML = "";
+        if (!r.fans.length) { listHost.appendChild(h("p", { class: "muted", text: "Noch keine Eintragungen. Füge in einer Bio-Seite den Block „E-Mail-Liste“ hinzu." })); return; }
+        r.fans.forEach(function (f) {
+          listHost.appendChild(h("div", { class: "ch-row" },
+            h("div", { class: "ch-main" }, h("b", { text: f.email }), h("small", { class: "muted", text: STAT[f.status] + " · " + new Date(f.created_at).toLocaleDateString("de-DE") + (f.link ? " · " + f.link : "") + (f.channel_code ? " · " + f.channel_code : "") })),
+            h("button", { class: "btn small", type: "button", text: "Löschen", onclick: function () {
+              if (!confirm(f.email + " endgültig löschen?")) return;
+              api("workspaces/" + ws.slug + "/fans/" + f.id, { method: "DELETE" }).then(function () { toast("Gelöscht"); load(); }).catch(onError);
+            } })));
+        });
+      }).catch(onError);
+    }
+    var sel = h("select", null, [["all", "Alle"], ["confirmed", "Bestätigt"], ["pending", "Unbestätigt"], ["unsubscribed", "Abgemeldet"]].map(function (o) { return h("option", { value: o[0], text: o[1] }); }));
+    sel.addEventListener("change", function () { status = sel.value; load(); });
+    var search = h("input", { placeholder: "E-Mail suchen", type: "search" });
+    search.addEventListener("input", function () { q = search.value; clearTimeout(search._t); search._t = setTimeout(load, 300); });
+    function download(all) {
+      fetch("/api/admin/workspaces/" + encodeURIComponent(ws.slug) + "/export?kind=fans" + (all ? "&status=all" : ""), { credentials: "same-origin" })
+        .then(function (res) {
+          if (!res.ok) return res.json().then(function (d) { throw new Error(d.error || "Export fehlgeschlagen"); });
+          return res.blob().then(function (b) { var a = h("a", { href: URL.createObjectURL(b), download: ws.slug + "-fans.csv" }); document.body.appendChild(a); a.click(); a.remove(); });
+        }).catch(onError);
+    }
+    modalBox("Fans – " + ws.name, h("div", null,
+      h("p", { class: "muted small", text: "Eintragungen über den Block „E-Mail-Liste“ deiner Bio-Seiten. Nur bestätigte Adressen (Double-Opt-in) dürfen Mails bekommen. Die Liste gehört dir: Export jederzeit als CSV, passend für Mailchimp & Co." }),
+      info,
+      h("div", { class: "modal-actions" }, sel, search,
+        h("button", { class: "btn primary", type: "button", text: "Bestätigte als CSV", onclick: function () { download(false); } }),
+        h("button", { class: "btn", type: "button", text: "Alle als CSV", onclick: function () { download(true); } })),
+      listHost));
+    load();
   }
 
   function openChannels(ws) {
@@ -884,14 +982,38 @@
     function field(label, input, hint) {
       return h("label", { class: "field" }, h("span", { text: label }), input, hint ? h("small", { class: "muted", text: hint }) : null);
     }
+    var banner = null;
+    function say(ok, text) {
+      if (!banner) return;
+      banner.className = "track-result " + (ok ? "ok" : "bad"); banner.textContent = (ok ? "✓ " : "✗ ") + text;
+      banner.hidden = false; banner.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
     function draw(st) {
       body.innerHTML = "";
+      banner = h("div", { class: "track-result", hidden: true, role: "status" });
+      body.appendChild(banner);
       var hl = st.health, light = hl ? LIGHT[hl.level] : LIGHT.grey;
+      if (hl && hl.level === "grey") light = [LIGHT.grey[0], (st.meta || st.tiktok) ? "Verbunden – wartet auf die ersten Besuche" : "Noch kein Pixel eingerichtet"];
       body.appendChild(h("div", { class: "track-health" },
         h("i", { class: "dot", style: "background:" + light[0] }),
         h("div", null, h("b", { text: light[1] }),
           h("small", { class: "muted", text: hl ? " · letzte 7 Tage: " + fmt(hl.visits) + " Besuche, " + fmt(hl.clicks) + " Klicks" + (hl.consent_rate != null ? ", " + hl.consent_rate + " % Zustimmung" : "") : "" }),
           h("ul", { class: "track-notes" }, ((hl && hl.notes) || []).map(function (n) { return h("li", { text: n }); })))));
+      // Einrichtungs-Assistent: zeigt, welche Schritte erledigt sind und was als Nächstes fehlt
+      (function () {
+        var mm = st.meta || {}, tt = st.tiktok || {};
+        var steps = [
+          [!!(mm.id || tt.id || st.global_meta), "Pixel-ID eingetragen", "Trage unten die Pixel-ID aus dem Meta Events Manager (oder den TikTok-Pixel-Code) ein."],
+          [!!(mm.has_token || tt.has_token || (st.global_meta && st.global_meta.has_token)), "Zugriffstoken eingetragen (Server-Tracking)", "Erzeuge im Events Manager unter Conversions API ein Zugriffstoken und füge es ein. Ohne Token läuft nur der Browser-Pixel, den Adblocker oft stoppen."],
+          [!!(hl && hl.sent > 0), "Server-Ereignisse kommen bei Meta/TikTok an", "Öffne deine Link-Seite in einem privaten Tab, stimme dem Cookie-Hinweis zu und klicke einen Dienst an. Bei Meta erscheint das Ereignis unter „Test-Ereignisse“ (dafür den Test-Code unter „Erweitert“ eintragen)."],
+          [!!(hl && hl.visits > 0), "Erste echte Besuche gezählt", "Teile einen Kanal-Link (z. B. …/songname/meta) in deiner Anzeige als Ziel-URL."],
+          [!!(hl && hl.consent_rate != null && hl.consent_rate >= 15), "Zustimmungsquote im Blick (ab ca. 15 % brauchbar)", "Meta optimiert nur auf zugestimmte Besucher. Eine niedrige Quote ist normal, Kampagnenbudget daher etwas höher ansetzen."],
+        ];
+        var next = steps.filter(function (x) { return !x[0]; })[0];
+        body.appendChild(h("section", { class: "panel" }, h("h2", { text: "Einrichtungs-Assistent" }),
+          h("ul", { class: "track-notes" }, steps.map(function (x) { return h("li", { text: (x[0] ? "✓ " : "○ ") + x[1] }); })),
+          next ? h("p", { class: "small" }, h("b", { text: "Als Nächstes: " }), next[2]) : h("p", { class: "small", text: "Alles erledigt. In Meta bei der Kampagne das Ziel „Leads“ bzw. „Conversions“ wählen und als Ereignis „Lead“ verwenden." })));
+      })();
       body.appendChild(h("p", { class: "muted small", text: "Besuche und Klicks zählt RLSD immer selbst, mit und ohne Pixel (ohne IP-Speicherung). Die Pixel unten senden zusätzlich Ereignisse an Meta und TikTok, damit Anzeigen auf echte Klicks zu Spotify & Co. optimieren. Das passiert nur nach Zustimmung im Cookie-Hinweis, im Browser und doppelt abgesichert vom Server (gleiche Ereignis-ID, wird einmal gezählt)." }));
       if (st.global_meta) body.appendChild(h("p", { class: "tag", text: "Aktuell gilt der globale Meta-Pixel " + st.global_meta.id + " aus den Cloudflare-Einstellungen. Ein Pixel hier überschreibt ihn für diesen Workspace." }));
 
@@ -902,38 +1024,45 @@
       var ev = h("select", null, st.click_events.map(function (k) { return h("option", { value: k, text: CLICK_EVENT_LABEL[k] || k, selected: (m.click_event || "lead") === k }); }));
       var tId = h("input", { value: t.id || "", placeholder: "z. B. C1AB2CD3EF4GH5IJ6KL7" });
       var tTok = h("input", { type: "password", placeholder: t.has_token ? "•••••••• gespeichert – leer lassen zum Behalten" : "Token einfügen", autocomplete: "off" });
-      var msg = h("p", { class: "small", style: "font-weight:600" });
 
       body.appendChild(h("section", { class: "panel" }, h("h2", { text: "Meta einrichten (3 Schritte)" }),
+        h("p", { class: "muted small" }, "Noch nie mit Meta oder TikTok gearbeitet? ", h("a", { href: "/assets/hilfe/meta-tracking.html", target: "_blank", rel: "noopener", text: "Ausführliche Schritt-für-Schritt-Anleitung öffnen" }), "."),
         h("ol", { class: "track-steps" },
           h("li", null, "Öffne den ", h("a", { href: "https://business.facebook.com/events_manager2", target: "_blank", rel: "noopener", text: "Meta Events Manager" }), " und wähle dein Pixel (oder „Datenquelle verbinden → Web“, falls du noch keins hast). Die Pixel-ID steht oben."),
-          h("li", null, "Dort: Einstellungen → Conversions API → „Zugriffstoken generieren“ und kopieren."),
+          h("li", null, "Dort: Einstellungen → Conversions API. Falls dort noch „Direkte Integration einrichten“ steht, das zuerst anklicken (Meta verknüpft dann die API). Danach „Zugriffstoken generieren“ und kopieren."),
           h("li", null, "Beides unten einfügen und auf „Speichern & prüfen“ klicken. RLSD prüft sofort und schickt ein Testereignis.")),
         field("1. Pixel-ID", mId), field("2. Zugriffstoken", mTok, "Wird verschlüsselt gespeichert und nie wieder angezeigt. Ohne Token läuft nur der Browser-Pixel, mit Token kommen die Ereignisse zusätzlich vom Server."),
         h("details", { class: "track-adv" }, h("summary", { text: "Erweitert" }),
-          field("Klick-Ereignis", ev), field("Test-Code (optional)", mTest, "Mit Test-Code erscheinen Ereignisse nur unter „Test-Ereignisse“ in Meta und zählen nicht für Kampagnen. Danach wieder leeren."))));
-      body.appendChild(h("section", { class: "panel" }, h("h2", { text: "TikTok (optional)" }),
-        field("Pixel-Code", tId), field("Events-API-Token", tTok, "TikTok Events Manager → Web-Ereignisse → Einstellungen → Events API."),
+          field("Klick-Ereignis", ev), field("Test-Code (optional)", mTest, "Mit Test-Code erscheinen Ereignisse nur unter „Test-Ereignisse“ in Meta und zählen nicht für Kampagnen. Gilt automatisch nur 2 Stunden, danach laufen echte Ereignisse wieder normal."))));
+      var tTest = h("input", { value: t.test_code || "", placeholder: "Nur zum Testen, z. B. TEST12345" });
+      body.appendChild(h("section", { class: "panel" }, h("h2", { text: "TikTok einrichten (optional)" }),
+        h("p", { class: "muted small" }, "Neu bei TikTok-Werbung? ", h("a", { href: "/assets/hilfe/tiktok-tracking.html", target: "_blank", rel: "noopener", text: "Ausführliche TikTok-Anleitung öffnen" }), "."),
+        h("ol", { class: "track-steps" },
+          h("li", null, "Öffne den ", h("a", { href: "https://ads.tiktok.com", target: "_blank", rel: "noopener", text: "TikTok Ads Manager" }), " (oben Tools → Events → Web-Ereignisse) und lege einen Pixel an oder wähle deinen. Den Pixel-Code findest du in der Pixel-Übersicht."),
+          h("li", null, "Dort bei „Events API“ das Zugriffstoken generieren und kopieren."),
+          h("li", null, "Beides hier einfügen und „Speichern & prüfen“ klicken. RLSD sendet sofort ein Testereignis.")),
+        field("1. Pixel-Code", tId), field("2. Zugriffstoken", tTok, "Wird verschlüsselt gespeichert und nie wieder angezeigt. Ohne Token läuft nur der Browser-Pixel."),
+        h("details", { class: "track-adv" }, h("summary", { text: "Erweitert" }),
+          field("Test-Code (optional)", tTest, "Mit Test-Code erscheinen Ereignisse nur unter „Test-Ereignisse“ in TikTok. Gilt automatisch nur 2 Stunden.")),
         t.id ? h("div", { class: "modal-actions" }, h("button", { class: "btn", type: "button", text: "Testereignis senden", onclick: function () { runTest("tiktok"); } })) : null));
-      body.appendChild(msg);
       body.appendChild(h("div", { class: "modal-actions" },
         h("button", { class: "btn primary", type: "button", text: "Speichern & prüfen", onclick: function (e) {
-          var btn = e.target; btn.disabled = true; msg.className = "small"; msg.textContent = "Speichere und prüfe …";
+          var btn = e.target; btn.disabled = true; btn.textContent = "Prüfe …";
           var payload = {
             meta: mId.value.trim() ? { id: mId.value, token: mTok.value, test_code: mTest.value, click_event: ev.value } : (m.id ? null : undefined),
-            tiktok: tId.value.trim() ? { id: tId.value, token: tTok.value } : (t.id ? null : undefined),
+            tiktok: tId.value.trim() ? { id: tId.value, token: tTok.value, test_code: tTest.value } : (t.id ? null : undefined),
           };
           api("workspaces/" + ws.slug + "/tracking", { method: "PUT", body: payload }).then(function (r) {
             draw(r);
-            if (r.check) { var el = body.querySelector("p.small[style]"); if (el) { el.textContent = (r.check.ok ? "✓ " : "✗ ") + r.check.message; el.className = "small " + (r.check.ok ? "ok" : "bad"); } }
-          }).catch(function (err) { btn.disabled = false; msg.className = "small bad"; msg.textContent = "✗ " + err.message; });
+            var cs = [r.check, r.check_tiktok].filter(Boolean);
+            if (cs.length) say(cs.every(function (c) { return c.ok; }), cs.map(function (c) { return c.message; }).join(" ")); else say(true, "Gespeichert.");
+          }).catch(function (err) { btn.disabled = false; btn.textContent = "Speichern & prüfen"; say(false, err.message); });
         } })));
 
       function runTest(p) {
-        msg.textContent = "Sende Testereignis …";
         api("workspaces/" + ws.slug + "/tracking/test", { method: "POST", body: { provider: p } })
-          .then(function (r) { msg.textContent = (r.ok ? "✓ " : "✗ ") + r.message; msg.className = "small " + (r.ok ? "ok" : "bad"); })
-          .catch(function (e) { msg.textContent = "✗ " + e.message; msg.className = "small bad"; });
+          .then(function (r) { say(r.ok, r.message); })
+          .catch(function (e) { say(false, e.message); });
       }
     }
     api("workspaces/" + ws.slug + "/tracking").then(draw).catch(function (e) { body.innerHTML = ""; body.appendChild(h("p", { class: "bad", text: e.message })); });
@@ -1607,14 +1736,14 @@
     var relCheck = h("input", { type: "checkbox", checked: state.show_releases });
     relCheck.addEventListener("change", function () { state.show_releases = relCheck.checked; dirty = true; refresh(); });
     // Bio-Baukasten: Blöcke (Link, Social-Icons, Release, Text, Überschrift, Bild) mit Klickzähler je Block
-    var BLOCK_LABEL = { custom_link: "Link", socials: "Social-Icons", release: "Release", heading: "Überschrift", text: "Text", image: "Bild", video: "Embed (Video/Audio)" };
+    var BLOCK_LABEL = { custom_link: "Link", socials: "Social-Icons", release: "Release", heading: "Überschrift", text: "Text", image: "Bild", video: "Embed (Video/Audio)", email_signup: "E-Mail-Liste" };
     var blocksWrap = h("div", { class: "blocks-list" });
     var wsLinksP = null;
     function wsLinks() { return wsLinksP || (wsLinksP = api("workspaces/" + encodeURIComponent(ws.slug)).then(function (w) { return w.links || []; }).catch(function () { return []; })); }
     function newId() { return (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, function (c) { var r = Math.random() * 16 | 0; return (c === "x" ? r : (r & 3 | 8)).toString(16); }); }
     function blocksChanged() { dirty = true; refresh(); }
     function addBlock(kind, data) {
-      var b = { id: newId(), kind: kind, data: data || ({ custom_link: { label: "", url: "", service: "" }, socials: { items: [{ service: "instagram", url: "" }] }, release: { link_id: "" }, heading: { text: "" }, text: { text: "" }, image: { url: "", alt: "", href: "" }, video: { url: "", title: "" } })[kind], visible: true, clicks: 0, item_clicks: [] };
+      var b = { id: newId(), kind: kind, data: data || ({ custom_link: { label: "", url: "", service: "" }, socials: { items: [{ service: "instagram", url: "" }] }, release: { link_id: "" }, heading: { text: "" }, text: { text: "" }, image: { url: "", alt: "", href: "" }, video: { url: "", title: "" }, email_signup: { title: "Bleib auf dem Laufenden", text: "", button: "Eintragen" } })[kind], visible: true, clicks: 0, item_clicks: [] };
       state.blocks.push(b); return b;
     }
     function moveBlock(i, dir) { var j = i + dir; if (j < 0 || j >= state.blocks.length) return; var t = state.blocks[i]; state.blocks[i] = state.blocks[j]; state.blocks[j] = t; drawBlocks(); blocksChanged(); }
@@ -1669,6 +1798,10 @@
       }
       if (b.kind === "heading") return h("div", { class: "block-fields" }, textIn(d, "text", "Überschrift, z. B. Neu", 80));
       if (b.kind === "text") return h("div", { class: "block-fields" }, textIn(d, "text", "Text", 600, true));
+      if (b.kind === "email_signup") {
+        return h("div", { class: "block-fields" }, textIn(d, "title", "Überschrift, z. B. Bleib auf dem Laufenden", 80), textIn(d, "text", "Optionaler Text, z. B. Neue Releases direkt ins Postfach", 200), textIn(d, "button", "Beschriftung des Knopfs", 24),
+          h("p", { class: "muted tiny", text: "Die Einwilligung (mit Link zur Datenschutzerklärung) und die Bestätigungs-Mail (Double-Opt-in) laufen automatisch. Die Fans findest du links unter „Fans“." }));
+      }
       if (b.kind === "video") {
         var vu = h("input", { placeholder: "YouTube, Vimeo, Spotify, SoundCloud, Apple Music oder Deezer-Link" });
         vu.value = d.url || "";
@@ -1729,7 +1862,7 @@
       drawBlocks(); blocksChanged();
     } });
     function latestReleases(list, n) { return list.filter(function (l) { return l.status === "published" && ["release", "prerelease"].indexOf(l.type) >= 0 && l.id !== data.id; }).slice(0, n); }
-    var addBar = h("div", { class: "block-add" }, ["custom_link", "socials", "release", "video", "heading", "text", "image"].map(function (k) {
+    var addBar = h("div", { class: "block-add" }, ["custom_link", "socials", "release", "video", "email_signup", "heading", "text", "image"].map(function (k) {
       return h("button", { type: "button", class: "chip-btn", text: "+ " + BLOCK_LABEL[k], onclick: function () { addBlock(k); drawBlocks(); blocksChanged(); } });
     }));
     var latestBtn = h("button", { type: "button", class: "btn small", text: "Release-Liste automatisch", title: "Zeigt die neuesten Releases des Workspace, ohne sie einzeln anzulegen", onclick: function () {
@@ -1879,6 +2012,29 @@
             h("button", { type: "button", class: "icon-btn", title: "Kopieren", text: "⧉", onclick: function () { copy(u); } }),
             h("button", { type: "button", class: "icon-btn", title: "QR-Code", text: "▦", onclick: function () { openQr(u, (data.title || data.slug) + (c.code ? " – " + c.name : "")); } }));
         })),
+      (function () {
+        // Kampagnen-Link: Kanal + Kampagnenname → fertiger Link mit utm_campaign zum Kopieren
+        var chSel = h("select", null, [{ code: "", name: "Standard-Link" }].concat(channels).map(function (c) { return h("option", { value: c.code, text: c.name }); }));
+        var camp = h("input", { placeholder: "Kampagnenname, z. B. winter-release", maxlength: "60" });
+        var out = h("code", { class: "camp-out" });
+        var svcs = (data.link_destinations || []).filter(function (d) { return d.url && !d.country && d.service !== "custom"; }).map(function (d) { return d.service; });
+        svcs = svcs.filter(function (x, i) { return svcs.indexOf(x) === i; });
+        var goSel = h("select", null, h("option", { value: "", text: "Ziel: Zwischenseite (Standard)" }),
+          svcs.map(function (k) { return h("option", { value: k, text: "Direkt zu " + ((SVC[k] || {}).label || k) }); }));
+        function build() {
+          var name = camp.value.toLowerCase().replace(/[^a-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60);
+          var u = url + (chSel.value ? "/" + chSel.value : "") + (goSel.value ? "/" + goSel.value : "") + (name ? "?utm_campaign=" + encodeURIComponent(name) : "");
+          out.textContent = u.replace(/^https?:\/\//, "");
+          return u;
+        }
+        chSel.addEventListener("change", build); goSel.addEventListener("change", build); camp.addEventListener("input", build); build();
+        return h("div", { class: "camp-box" },
+          h("h3", { text: "Kampagnen-Link bauen" }),
+          h("p", { class: "muted small", text: "Wähle Kanal und Ziel und gib der Kampagne einen Namen. „Direkt zu …“ überspringt die Zwischenseite, dann sendet RLSD nur nach früherer Zustimmung Ereignisse an Meta/TikTok. Für Anzeigen die Zwischenseite wählen." }),
+          h("div", { class: "camp-row" }, chSel, goSel, camp),
+          h("div", { class: "camp-result" }, out,
+            h("button", { type: "button", class: "icon-btn", title: "Kopieren", text: "⧉", onclick: function () { copy(build()); } })));
+      })(),
       channels.length ? null : h("p", { class: "muted small", style: "margin-top:8px" }, "Noch keine Kanäle – ", h("a", { href: "#/w/" + ws.slug, text: "im Workspace anlegen" }), ".")) : null;
 
     var stats = data.stats ? h("section", { class: "panel" },
@@ -2035,7 +2191,7 @@
         }).join("") + "</nav>" : "");
     } else {
       var cover = s.cover_url ? '<img class="cover" src="' + esc(s.cover_url) + '" alt="">' : '<div class="cover cover-fallback"></div>';
-      head = '<div class="cover-wrap">' + cover + (chip ? '<span class="chip">' + chip + "</span>" : "") + "</div>" +
+      head = '<div class="cover-wrap">' + cover + "</div>" + (chip ? '<p class="chip-row"><span class="chip">' + chip + "</span></p>" : "") +
         "<h1>" + esc(s.title || "Titel") + "</h1>" + (s.artist ? '<p class="artist">' + esc(s.artist) + "</p>" : "");
     }
     var bgUrl = s.bg_src === "image" ? s.bg_image : s.bg_src === "cover" ? s.cover_url : "";
@@ -2063,6 +2219,7 @@
           var r = (s._rel || {})[d.link_id]; if (!r) return "";
           return '<div class="releases block-release"><a class="rel">' + (r.cover_url ? '<img src="' + esc(r.cover_url) + '" alt="">' : '<span class="rel-ph"></span>') + "<b>" + esc(r.title || r.slug) + "</b>" + (r.artist ? "<small>" + esc(r.artist) + "</small>" : "") + "</a></div>";
         }
+        if (b.kind === "email_signup") return '<div class="block-signup"><p class="choose block-heading">' + esc(d.title || "Bleib auf dem Laufenden") + "</p>" + (d.text ? '<p class="bio-text">' + esc(d.text) + "</p>" : "") + '<input class="signup-mail" placeholder="Deine E-Mail-Adresse" disabled><label class="signup-consent"><input type="checkbox" disabled><span>Einwilligung …</span></label><button class="signup-btn" type="button">' + esc(d.button || "Eintragen") + "</button></div>";
         if (b.kind === "video") return d.url ? '<div class="block-video is-audio"><a class="video-play"><span class="video-btn"></span><span class="video-title">' + esc(d.title || "Abspielen") + "</span></a></div>" : "";
         if (b.kind === "image") return /^https:\/\//.test(d.url || "") ? '<figure class="block-img"><img src="' + esc(d.url) + '" alt=""></figure>' : "";
         return "";
@@ -2388,7 +2545,7 @@
   }
 
   // Eigene Seiten im Workspace: /settings, /team, /channels, /export, /import
-  var WS_PAGES = { settings: openSettings, team: openTeam, channels: openChannels, tracking: openTracking, domains: openDomains, export: openExport, import: openImport };
+  var WS_PAGES = { settings: openSettings, team: openTeam, channels: openChannels, tracking: openTracking, domains: openDomains, export: openExport, import: openImport, fans: openFans };
   function viewWsPage(slug, section) {
     return api("workspaces/" + encodeURIComponent(slug)).then(function (ws) {
       var rank = ROLE_RANK[ws.my_role] || 0;

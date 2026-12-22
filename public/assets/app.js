@@ -147,4 +147,20 @@
       box.innerHTML = ""; box.appendChild(f);
     });
   });
+
+  // E-Mail-Liste: Anmeldung ohne Seitenwechsel, ohne JavaScript funktioniert das Formular trotzdem
+  document.querySelectorAll("form[data-signup]").forEach(function (f) {
+    f.addEventListener("submit", function (e) {
+      e.preventDefault();
+      var btn = f.querySelector(".signup-btn"), msg = f.querySelector(".signup-msg");
+      btn.disabled = true;
+      fetch(f.action, { method: "POST", headers: { Accept: "application/json" }, body: new FormData(f), credentials: "same-origin" })
+        .then(function (r) { return r.json().catch(function () { return { ok: false, message: "Das hat nicht geklappt." }; }); })
+        .then(function (d) {
+          msg.hidden = false; msg.textContent = d.message || ""; msg.className = "signup-msg" + (d.ok ? "" : " bad");
+          if (d.ok) { f.querySelectorAll("input,button").forEach(function (x) { x.disabled = true; }); } else { btn.disabled = false; }
+        })
+        .catch(function () { msg.hidden = false; msg.className = "signup-msg bad"; msg.textContent = "Keine Verbindung. Bitte später noch einmal versuchen."; btn.disabled = false; });
+    });
+  });
 })();

@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>TikTok-Tracking einrichten – Schritt für Schritt</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font:17px/1.65 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;color:#0f172a;background:#fbfbfe}
+main{max-width:760px;margin:0 auto;padding:32px 20px 80px}
+h1{font-size:2rem;line-height:1.15;letter-spacing:-.02em;margin:0 0 8px}
+h2{font-size:1.35rem;margin:44px 0 10px;padding-top:8px;border-top:1px solid #e8eaf2}
+h2 span{display:inline-grid;place-items:center;width:30px;height:30px;border-radius:50%;background:#5B5BF7;color:#fff;font-size:.95rem;margin-right:8px}
+p,li{margin:8px 0}
+ol,ul{padding-left:22px}
+.lead{color:#5b6478}
+.box{background:#fff;border:1px solid #e8eaf2;border-radius:14px;padding:14px 18px;margin:16px 0}
+.tip{border-left:4px solid #5B5BF7}
+.warn{border-left:4px solid #f59e0b;background:#fffaf0}
+.ok{border-left:4px solid #22c55e}
+code{background:#f3f3fb;padding:1px 6px;border-radius:6px;font-size:.92em}
+a{color:#5B5BF7}
+details{background:#fff;border:1px solid #e8eaf2;border-radius:12px;padding:10px 16px;margin:10px 0}
+summary{cursor:pointer;font-weight:700}
+.toc a{display:block;padding:3px 0}
+</style>
+</head>
+<body>
+<main>
+<h1>TikTok-Tracking einrichten</h1>
+<p class="lead">Diese Anleitung ist für alle, die noch nie mit TikTok-Werbung gearbeitet haben. Am Ende weiß TikTok, wie viele Menschen auf deinen Link klicken und zu Spotify und Co. weitergehen. Plane etwa 30 bis 45 Minuten ein, plus die Wartezeit für die Identitätsprüfung. Du richtest es nur einmal ein. Für Meta (Facebook und Instagram) gibt es eine <a href="/assets/hilfe/meta-tracking.html">eigene Anleitung</a>.</p>
+
+<div class="box toc"><strong>Inhalt</strong>
+<a href="#s1">1. TikTok-Ads-Konto anlegen</a>
+<a href="#s2">2. Identität bestätigen</a>
+<a href="#s3">3. Pixel (Datenquelle) erstellen</a>
+<a href="#s4">4. Den Einrichtungs-Assistenten durchklicken</a>
+<a href="#s5">5. In RLSD eintragen und prüfen</a>
+<a href="#s6">6. Selbst testen</a>
+<a href="#s7">7. Kampagne mit dem richtigen Ziel</a>
+<a href="#probleme">Wenn etwas nicht klappt</a>
+</div>
+
+<div class="box tip"><strong>Gut zu wissen:</strong> RLSD zählt Besuche und Klicks immer selbst, auch ganz ohne TikTok. Die Einrichtung hier ist nur nötig, wenn du TikTok-Anzeigen schalten und TikTok mitteilen willst, welche Klicks etwas gebracht haben. Das Anlegen von Konto und Pixel ist kostenlos. Kosten entstehen erst, wenn du eine Kampagne startest.</div>
+
+<h2 id="s1"><span>1</span>TikTok-Ads-Konto anlegen</h2>
+<p>Das normale TikTok-Profil reicht nicht. Du brauchst ein Werbekonto (TikTok Ads Manager).</p>
+<ol>
+<li>Öffne <a href="https://ads.tiktok.com" target="_blank" rel="noopener">ads.tiktok.com</a> und melde dich mit deinem TikTok-Profil oder deiner E-Mail-Adresse an.</li>
+<li>Wähle den Kontotyp <strong>„Unternehmen“</strong>, nicht „Persönlich“.</li>
+<li>Trage Unternehmensname, Land, Zeitzone und Währung ein. <strong>Land und Währung lassen sich später nicht mehr ändern.</strong></li>
+<li>Bei der Branche passt <strong>„Musik und Podcast“</strong>. Nimm nicht „Sonstiges“, das führt bei der Werbefreigabe später oft zu Nachfragen.</li>
+<li>Gib die Adresse deiner Link-Seite als Website an, mit https:// davor, zum Beispiel <code>https://rlsd.me/dein-workspace</code>.</li>
+<li>Bestätige die E-Mail-Adresse über den Link, den TikTok dir schickt.</li>
+</ol>
+
+<h2 id="s2"><span>2</span>Identität bestätigen</h2>
+<p>In der EU verlangt TikTok eine Verifizierung des Werbetreibenden, meist mit <strong>Ausweis und Selfie</strong> der verantwortlichen Person, bei Firmen teils mit zusätzlichen Nachweisen. Folge den Hinweisen im Konto („Verifizierung des Anzeigenkontos“).</p>
+<ul>
+<li>Der Name im Konto muss genau zu den Ausweisdaten passen. Abweichungen sind der häufigste Grund für Ablehnungen.</li>
+<li>Die Prüfung dauert Minuten bis wenige Tage. Ohne sie lassen sich keine Anzeigen schalten.</li>
+<li>Pixel und Events API kannst du oft schon vorher einrichten. Wenn TikTok die Seite sperrt, warte die Freigabe ab.</li>
+</ul>
+
+<h2 id="s3"><span>3</span>Pixel (Datenquelle) erstellen</h2>
+<p>Der Pixel ist der „Briefkasten“ bei TikTok, in den RLSD die Ereignisse wirft. Jeder Workspace bekommt seinen eigenen.</p>
+<ol>
+<li>Im TikTok Ads Manager oben auf <strong>„Tools“</strong> (oder „Assets“), dann <strong>„Events“</strong>.</li>
+<li>Wähle <strong>„Web-Ereignisse“</strong> und klicke auf <strong>„Datenquelle verbinden“</strong>.</li>
+<li>Typ <strong>„Web“</strong>, Verbindungsart <strong>„TikTok Pixel“</strong>.</li>
+<li>Vergib einen Namen, am besten den des Künstlers oder Labels, und gib die Website ein (https:// nicht vergessen).</li>
+<li>Wähle als Einrichtung <strong>„Manuelle Einrichtung“</strong> (Entwicklermodus). Nicht den Weg über Partner wie Shopify, WordPress oder den Google Tag Manager.</li>
+</ol>
+
+<h2 id="s4"><span>4</span>Den Einrichtungs-Assistenten durchklicken</h2>
+<p>TikTok führt dich jetzt durch einen Assistenten mit 8 Schritten. Die meisten kannst du einfach mit „Weiter“ überspringen, weil RLSD sie selbst erledigt.</p>
+<table style="border-collapse:collapse;width:100%;font-size:.95rem">
+<tr><td style="padding:6px 8px;border-bottom:1px solid #e8eaf2"><strong>1 Pixel erstellen</strong></td><td style="padding:6px 8px;border-bottom:1px solid #e8eaf2">Schon erledigt. Notiere den <strong>Pixel-Code</strong> (Buchstaben und Ziffern, zum Beispiel <code>DCL6FV3C77UE25AUQBU0</code>).</td></tr>
+<tr><td style="padding:6px 8px;border-bottom:1px solid #e8eaf2"><strong>2 Installations-Code</strong></td><td style="padding:6px 8px;border-bottom:1px solid #e8eaf2">Den angezeigten JavaScript-Code ignorieren und weiterklicken. RLSD lädt den Pixel selbst.</td></tr>
+<tr><td style="padding:6px 8px;border-bottom:1px solid #e8eaf2"><strong>3 Konfigurationen</strong></td><td style="padding:6px 8px;border-bottom:1px solid #e8eaf2">„Automatischer erweiterter Abgleich“ <strong>aus lassen</strong> (RLSD-Seiten haben keine Formulare). „Erstanbieter-Cookies erlauben“ kann an bleiben. Weiter.</td></tr>
+<tr><td style="padding:6px 8px;border-bottom:1px solid #e8eaf2"><strong>4 Ereignisse einrichten</strong></td><td style="padding:6px 8px;border-bottom:1px solid #e8eaf2">Nichts auswählen, weiter. RLSD sendet <code>ViewContent</code> (Besuch) und <code>ClickButton</code> (Klick) selbst.</td></tr>
+<tr><td style="padding:6px 8px;border-bottom:1px solid #e8eaf2"><strong>5 Pixel-Setup verifizieren</strong></td><td style="padding:6px 8px;border-bottom:1px solid #e8eaf2">Überspringen. Pixel Helper (Chrome-Erweiterung) ist nicht nötig.</td></tr>
+<tr><td style="padding:6px 8px;border-bottom:1px solid #e8eaf2"><strong>6 Geschäfts-Trichter</strong></td><td style="padding:6px 8px;border-bottom:1px solid #e8eaf2">Die Vorlage („E-Commerce“) ist für Online-Shops. Nichts ändern, weiter.</td></tr>
+<tr><td style="padding:6px 8px;border-bottom:1px solid #e8eaf2"><strong>7 Ereignis-API</strong></td><td style="padding:6px 8px;border-bottom:1px solid #e8eaf2">Das ist der wichtige Schritt. Den manuellen Weg wählen und <strong>„Zugriffstoken generieren“</strong> klicken. Das Token kopieren.</td></tr>
+<tr><td style="padding:6px 8px"><strong>8 eAPI-Setup verifizieren</strong></td><td style="padding:6px 8px">Überspringen. Die Prüfung macht RLSD in Schritt 5 dieser Anleitung.</td></tr>
+</table>
+<div class="box warn"><strong>Das Token ist wie ein Passwort.</strong> Gib es nie weiter, schicke es nicht per Chat oder E-Mail und poste keine Screenshots, auf denen es zu lesen ist. Trage es nur selbst im RLSD-Admin ein. Geht es verloren, erzeugst du ein neues. Du findest die Stelle später wieder unter Events → deinem Pixel → „Einstellungen“ bzw. „Events API“.</div>
+
+<h2 id="s5"><span>5</span>In RLSD eintragen und prüfen</h2>
+<ol>
+<li>Melde dich im RLSD-Admin an, öffne den Workspace und links <strong>„Tracking“</strong>.</li>
+<li>Scrolle zum Bereich <strong>„TikTok einrichten“</strong>.</li>
+<li>Trage den Pixel-Code und das Zugriffstoken ein (ohne Leerzeichen am Anfang oder Ende).</li>
+<li>Klicke auf <strong>„Speichern &amp; prüfen“</strong>.</li>
+</ol>
+<div class="box ok"><strong>Alles richtig:</strong> Oben erscheint ein grüner Balken „TikTok-Pixel ist verbunden, Testereignis angekommen.“ Ein roter Balken nennt die Ursache (siehe „Wenn etwas nicht klappt“).</div>
+
+<h2 id="s6"><span>6</span>Selbst testen</h2>
+<ol>
+<li>Öffne bei TikTok deinen Pixel, Reiter <strong>„Testevents“</strong>. In der rechten Spalte „Serverseitige Ereignisse testen“ steht ein <strong>Test-Code</strong> (zum Beispiel <code>TEST48652</code>).</li>
+<li>Trage den Test-Code in RLSD unter „TikTok einrichten“ → „Erweitert“ ein und speichere.</li>
+<li>Öffne <strong>auf dem Handy in einem privaten Tab</strong> einen deiner Links. Du darfst dort <em>nicht</em> im RLSD-Admin angemeldet sein, eigene Aufrufe zählt RLSD absichtlich nicht.</li>
+<li>Tippe im Cookie-Hinweis auf <strong>„Zustimmen“</strong> und dann auf einen Streaming-Dienst.</li>
+<li>Bei TikTok unter „Testevents“ erscheinen <strong>„Inhalt anzeigen“</strong> (ViewContent) und <strong>„Schaltflächen-Klick“</strong> (ClickButton), jeweils als „Server“. Ein Warndreieck bei den neuen Einträgen sollte nicht mehr da sein.</li>
+<li>Mehr musst du nicht tun: Der Test-Code gilt in RLSD automatisch nur 2 Stunden.</li>
+</ol>
+<div class="box tip">Der Status „Nicht bereit für die Kampagne“ und die Diagnose-Zahl bleiben, bis echte Ereignisse ohne Test-Code eingegangen sind. Das ist normal.</div>
+
+<h2 id="s7"><span>7</span>Kampagne mit dem richtigen Ziel</h2>
+<ol>
+<li>Im Ads Manager „Kampagnen“ → „Erstellen“.</li>
+<li>Als Ziel <strong>„Website-Conversions“</strong> wählen.</li>
+<li>Als Datenquelle deinen Pixel und als Ereignis <code>ClickButton</code> auswählen. Das ist der Klick zu Spotify und Co.</li>
+<li>Als Ziel-Link deinen RLSD-Link verwenden, am besten mit einem Kanal-Kürzel wie <code>/ttads</code>. Dann zeigt das RLSD-Dashboard, dass die Klicks aus deiner TikTok-Werbung kommen.</li>
+<li>Starte klein, mit einem niedrigen Tagesbudget, bis du siehst, dass die Zahlen stimmen.</li>
+</ol>
+
+<h2 id="probleme">Wenn etwas nicht klappt</h2>
+<details><summary>TikTok lehnt das Token ab</summary><p>Erzeuge im Einrichtungs-Assistenten (Schritt 7 „Ereignis-API“) ein neues Zugriffstoken und trage es in RLSD ein. Das Token muss zu genau diesem Pixel gehören.</p></details>
+<details><summary>„TikTok kennt diesen Pixel-Code nicht“</summary><p>Prüfe den Pixel-Code im Events Manager (oben beim Pixel-Namen). Kopiere ihn komplett, ohne Leerzeichen.</p></details>
+<details><summary>Ich finde „Zugriffstoken generieren“ nicht</summary><p>Du musst beim Pixel die Einrichtung „Manuell“ gewählt haben, und im Assistenten Schritt 7 „Ereignis-API“ erreichen. Schließt du den Assistenten, findest du die Seite wieder über Events → dein Pixel → „Einstellungen“.</p></details>
+<details><summary>Das Konto wird verifiziert oder ist gesperrt</summary><p>Folge den Hinweisen im Konto zur Identitätsprüfung. Der Name muss zu den Ausweisdaten passen. Bis zur Freigabe kannst du keine Anzeigen schalten.</p></details>
+<details><summary>Im Testbereich kommt nichts an</summary><p>Hast du den Test-Code in RLSD eingetragen, passt er zum aktuellen Code bei TikTok, und hast du im Cookie-Hinweis auf „Zustimmen“ getippt? Ohne Zustimmung sendet RLSD nichts. Außerdem muss der Link auf dem Handy in einem privaten Tab geöffnet werden, ohne RLSD-Anmeldung.</p></details>
+<details><summary>Ein Eintrag zeigt ein Warndreieck „keine Inhalts-ID“</summary><p>Das betrifft nur ältere Testereignisse aus der Einrichtung. Neue Ereignisse enthalten die Inhalts-ID. Klicke im Testbereich auf „Alle Aktivitäten löschen“ und teste neu.</p></details>
+
+<p class="lead" style="margin-top:40px">Nach der Einrichtung musst du nichts mehr tun. Im RLSD-Dashboard siehst du unter „Quellen“ und „Server-Ereignisse“, woher die Klicks kommen und ob TikTok sie erhält.</p>
+</main>
+</body>
+</html>
