@@ -967,7 +967,7 @@
       body.appendChild(h("section", { class: "panel" }, h("h2", { text: "Meta einrichten (3 Schritte)" }),
         h("ol", { class: "track-steps" },
           h("li", null, "Öffne den ", h("a", { href: "https://business.facebook.com/events_manager2", target: "_blank", rel: "noopener", text: "Meta Events Manager" }), " und wähle dein Pixel (oder „Datenquelle verbinden → Web“, falls du noch keins hast). Die Pixel-ID steht oben."),
-          h("li", null, "Dort: Einstellungen → Conversions API → „Zugriffstoken generieren“ und kopieren."),
+          h("li", null, "Dort: Einstellungen → Conversions API. Falls dort noch „Direkte Integration einrichten“ steht, das zuerst anklicken (Meta verknüpft dann die API). Danach „Zugriffstoken generieren“ und kopieren."),
           h("li", null, "Beides unten einfügen und auf „Speichern & prüfen“ klicken. RLSD prüft sofort und schickt ein Testereignis.")),
         field("1. Pixel-ID", mId), field("2. Zugriffstoken", mTok, "Wird verschlüsselt gespeichert und nie wieder angezeigt. Ohne Token läuft nur der Browser-Pixel, mit Token kommen die Ereignisse zusätzlich vom Server."),
         h("details", { class: "track-adv" }, h("summary", { text: "Erweitert" }),
