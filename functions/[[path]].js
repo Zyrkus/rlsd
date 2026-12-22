@@ -12,7 +12,7 @@
 // /admin und /api/admin haben eigene, spezifischere Routen.
 import { loadLink, loadLinkByShort, loadReleases, loadWorkspaceLegal, insert, select } from "./_lib/supabase.js";
 import { workspaceForHost, SHORT } from "./_lib/domains.js";
-import { renderLanding, renderNotFound, renderHome, renderLegal, renderWorkspaceLegal } from "./_lib/render.js";
+import { renderLanding, renderNotFound, renderHome, renderLegal, renderWorkspaceLegal, pickLang } from "./_lib/render.js";
 import {
   hasConsent, deviceType, referrerHost, sendCapiEvent, sendTikTokEvent, combineStatus, getCookie,
   visitorId, detectSource, validSource, loadTracking, metaClickEvent,
@@ -64,7 +64,7 @@ export async function onRequestGet(context) {
   }
 
   if (parts.length === 0) {
-    if (customHost) return notFound(brand);
+    if (customHost) return notFound(brand, request);
     return new Response(renderHome({ brand, contactEmail: env.CONTACT_EMAIL, operator: env.OPERATOR_NAME }), { headers: htmlHeaders(300) });
   }
   if (parts[0] === "go" && (parts[1] === "confirm" || parts[1] === "unsub")) return handleConfirm(context, parts[2], parts[1]);
@@ -152,7 +152,7 @@ export async function onRequestGet(context) {
       console.error(err);
     }
   }
-  if (!link) return notFound(brand);
+  if (!link) return notFound(brand, request);
 
   // Keine Dienste für dieses Land: auf die Fallback-URL weiterleiten
   const available = pickDestinations(link.link_destinations || [], request.cf?.country);
@@ -248,9 +248,12 @@ export async function onRequestGet(context) {
     blockReleases,
     autoReleases,
     signupEnabled: mailConfigured(env),
+    // Link-Vorschauen (Bots) bleiben Deutsch
+    lang: device === "bot" ? "de" : pickLang(request.headers.get("Accept-Language")),
   });
   // Eigene Aufrufe und Bots bekommen eine Seite ohne Pixel: die darf nie im gemeinsamen Zwischenspeicher landen
   const headers = ownVisit || device === "bot" ? { ...htmlHeaders(0), "Cache-Control": "private, no-store" } : htmlHeaders(0, 15);
+  headers.Vary = "Accept-Language";
   return new Response(html, { headers });
 }
 
@@ -425,8 +428,8 @@ export async function onRequestPost(context) {
   return done();
 }
 
-function notFound(brand) {
-  return new Response(renderNotFound(brand), { status: 404, headers: htmlHeaders(30) });
+function notFound(brand, request) {
+  return new Response(renderNotFound(brand, pickLang(request.headers.get("Accept-Language"))), { status: 404, headers: { ...htmlHeaders(30), Vary: "Accept-Language" } });
 }
 
 // maxAge: Browser, sMaxAge: gemeinsamer Zwischenspeicher (Cloudflare). Landingpages: Browser immer neu fragen, damit

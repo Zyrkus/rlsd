@@ -16,10 +16,19 @@ const TYPE_CHIP = {
 
 const safeColor = (c, fallback) => (/^#[0-9a-fA-F]{6}$/.test(c || "") ? c : fallback);
 
+// ---------- Sprache der Fan-Seiten ----------
+// Deutsch, wenn der Browser Deutsch bevorzugt (oder nichts angibt), sonst Englisch.
+export function pickLang(acceptLanguage) {
+  const first = String(acceptLanguage || "").split(",")[0].trim().toLowerCase();
+  return !first || first === "*" || /^de\b/.test(first) ? "de" : "en";
+}
+
 // ---------- Landingpage eines Links ----------
 export const STYLES = ["cards", "brand", "minimal", "outline"];
 
-export function renderLanding({ link, country, brand, pixelId, tiktokId = null, clickEvent = "lead", source = null, query, channel = null, releases = [], workspaceSlug = "", blockReleases = {}, autoReleases = {}, signupEnabled = false }) {
+export function renderLanding({ link, country, brand, pixelId, tiktokId = null, clickEvent = "lead", source = null, query, channel = null, releases = [], workspaceSlug = "", blockReleases = {}, autoReleases = {}, signupEnabled = false, lang = "de" }) {
+  const t = (de, en) => (lang === "en" ? en : de);
+  const locale = t("de-DE", "en-GB");
   const destinations = pickDestinations(link.link_destinations || [], country);
   const passThrough = new URLSearchParams();
   for (const k of ["utm_source", "utm_medium", "utm_campaign", "utm_content", "fbclid", "ttclid"]) {
@@ -62,7 +71,7 @@ export function renderLanding({ link, country, brand, pixelId, tiktokId = null, 
       return `<a class="svc" href="${esc(href)}" data-service="${esc(d.service)}" rel="nofollow" style="--svc:${color};--svc-fg:${info.fg};--svc-ink:${ink}">
         <span class="svc-badge" aria-hidden="true">${iconSvg(d.service, 22)}</span>
         <span class="svc-name">${esc(name)}</span>
-        <span class="svc-action">${esc(isBio && d.service === "custom" ? "Öffnen" : info.action)}</span></a>`;
+        <span class="svc-action">${esc(isBio && d.service === "custom" ? t("Öffnen", "Open") : info.action)}</span></a>`;
     })
     .join("\n");
 
@@ -74,11 +83,11 @@ export function renderLanding({ link, country, brand, pixelId, tiktokId = null, 
   const showRows = shows
     .map((sh) => {
       const d = new Date(sh.starts_on + "T12:00:00");
-      const day = d.toLocaleDateString("de-DE", { day: "2-digit" });
-      const mon = d.toLocaleDateString("de-DE", { month: "short" }).replace(".", "");
+      const day = d.toLocaleDateString(locale, { day: "2-digit" });
+      const mon = d.toLocaleDateString(locale, { month: "short" }).replace(".", "");
       const btn = sh.ticket_url
         ? `<a class="show-btn" href="${esc(goHref("show", sh.id))}" rel="nofollow">${esc(sh.action_text || "Tickets")}</a>`
-        : `<span class="show-btn off">${esc(sh.action_text || "Bald")}</span>`;
+        : `<span class="show-btn off">${esc(sh.action_text || t("Bald", "Soon"))}</span>`;
       return `<div class="show"><span class="show-date"><b>${esc(day)}</b>${esc(mon)}</span>
         <span class="show-info"><b>${esc(sh.title)}</b>${sh.venue ? `<small>${esc(sh.venue)}</small>` : ""}</span>${btn}</div>`;
     })
@@ -95,7 +104,7 @@ export function renderLanding({ link, country, brand, pixelId, tiktokId = null, 
 
   const goBlock = (id, item) => `/go/${encodeURIComponent(link.id)}/block/${encodeURIComponent(id)}${item != null ? "/" + item : ""}${qs ? "?" + qs : ""}`;
   const releaseGrid = releases.length && !blockMode
-    ? `<p class="choose">Neueste Releases</p><div class="releases">${releases
+    ? `<p class="choose">${t("Neueste Releases", "Latest releases")}</p><div class="releases">${releases
         .map(
           (r) => `<a class="rel" href="/${esc(workspaceSlug)}/${esc(r.slug)}">${
             r.cover_url ? `<img src="${esc(r.cover_url)}" alt="" loading="lazy" width="200" height="200">` : `<span class="rel-ph"></span>`
@@ -114,15 +123,15 @@ export function renderLanding({ link, country, brand, pixelId, tiktokId = null, 
   const hosted = !!(wsInfo.imprint && wsInfo.imprint.name);
   const imprintHref = hosted ? `/${wsInfo.slug}/impressum` : extImprint ? wsInfo.imprint_url : "/impressum";
   const privacyHref = hosted ? `/${wsInfo.slug}/datenschutz` : extPrivacy ? wsInfo.privacy_url : "/datenschutz";
-  const blocksHtml = blockMode ? renderBlocks(link.link_blocks, { goHref: goBlock, releases: blockReleases, autoReleases, scheme, img: (u) => link.block_img?.[u] || u, signup: signupEnabled ? { linkId: link.id, privacyHref, sender: owner || brand, channel } : null }) : "";
+  const blocksHtml = blockMode ? renderBlocks(link.link_blocks, { goHref: goBlock, releases: blockReleases, autoReleases, scheme, img: (u) => link.block_img?.[u] || u, lang, signup: signupEnabled ? { linkId: link.id, privacyHref, sender: owner || brand, channel } : null }) : "";
   const fromSpotify = /scdn\.co|spotifycdn\.com/.test(link.cover_original || "");
   const spotifyUrl = (link.link_destinations || []).find((d) => d.service === "spotify" && /^https:\/\/open\.spotify\.com\//.test(d.url || ""))?.url;
   const spotifyCredit = fromSpotify
-    ? ` · <span class="credit">Cover &amp; Infos: ${spotifyUrl ? `<a href="${esc(spotifyUrl)}" rel="noopener">Spotify</a>` : "Spotify"}</span>`
+    ? ` · <span class="credit">Cover &amp; ${t("Infos", "info")}: ${spotifyUrl ? `<a href="${esc(spotifyUrl)}" rel="noopener">Spotify</a>` : "Spotify"}</span>`
     : "";
   const chip = isPrerelease ? "Pre-Release" : TYPE_CHIP[link.type] ?? "";
   const description = link.settings?.description || "";
-  const choose = isPrerelease ? "Folge vorab auf" : link.type === "tour" ? "Weitere Links" : "Wähle deinen Dienst";
+  const choose = isPrerelease ? t("Folge vorab auf", "Follow ahead on") : link.type === "tour" ? t("Weitere Links", "More links") : t("Wähle deinen Dienst", "Choose your service");
 
   const head = isBio
     ? `<div class="bio-head">${
@@ -144,22 +153,22 @@ export function renderLanding({ link, country, brand, pixelId, tiktokId = null, 
   ${link.artist ? `<p class="artist">${esc(link.artist)}</p>` : ""}
   ${
     isPrerelease
-      ? `<div class="countdown" data-release="${esc(link.release_date)}T00:00:00" aria-label="Zeit bis zum Release">
-      <div><b data-k="d">–</b><span>Tage</span></div><div><b data-k="h">–</b><span>Std</span></div>
-      <div><b data-k="m">–</b><span>Min</span></div><div><b data-k="s">–</b><span>Sek</span></div></div>
-      <p class="sub">Erscheint am ${esc(new Date(link.release_date + "T00:00:00").toLocaleDateString("de-DE", { day: "numeric", month: "long", year: "numeric" }))}</p>`
+      ? `<div class="countdown" data-release="${esc(link.release_date)}T00:00:00" aria-label="${t("Zeit bis zum Release", "Time until release")}">
+      <div><b data-k="d">–</b><span>${t("Tage", "Days")}</span></div><div><b data-k="h">–</b><span>${t("Std", "Hrs")}</span></div>
+      <div><b data-k="m">–</b><span>Min</span></div><div><b data-k="s">–</b><span>${t("Sek", "Sec")}</span></div></div>
+      <p class="sub">${t("Erscheint am", "Out on")} ${esc(new Date(link.release_date + "T00:00:00").toLocaleDateString(locale, { day: "numeric", month: "long", year: "numeric" }))}</p>`
       : ""
   }`;
 
   return `<!doctype html>
-<html lang="de">
+<html lang="${lang === "en" ? "en" : "de"}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>${esc(title)}</title>
-<meta name="description" content="${esc(description || title + " – jetzt auf deinem Lieblingsdienst hören")}">
+<meta name="description" content="${esc(description || title + t(" – jetzt auf deinem Lieblingsdienst hören", " – listen now on your favourite service"))}">
 <meta property="og:title" content="${esc(link.og_title || title)}">
-<meta property="og:description" content="${esc(link.og_description || description || "Jetzt hören auf Spotify, Apple Music, YouTube Music und mehr")}">
+<meta property="og:description" content="${esc(link.og_description || description || t("Jetzt hören auf Spotify, Apple Music, YouTube Music und mehr", "Listen now on Spotify, Apple Music, YouTube Music and more"))}">
 ${link.og_image || link.cover_original ? `<meta property="og:image" content="${esc(link.og_image || link.cover_original)}">` : ""}
 <meta name="twitter:card" content="summary_large_image">
 <meta name="theme-color" content="${scheme === "dark" ? "#0b0b12" : "#f6f6fb"}">
@@ -170,21 +179,21 @@ ${link.og_image || link.cover_original ? `<meta property="og:image" content="${e
 <div class="backdrop${bgImage ? ` has-photo dim-${bgDim} blur-${bgBlur} fade-${bgFade}` : ""}" aria-hidden="true">${bgImage ? `<div class="backdrop-photo" style="background-image:url('${bgImage}')"></div>` : ""}${cover && !bgImage ? `<div class="backdrop-img" style="background-image:url('${cover}')"></div>` : ""}</div>
 <main class="card">
   ${head}
-  ${shows.length ? `<p class="choose">Tourdaten</p><div class="shows">${showRows}</div>` : link.type === "tour" ? `<p class="sub">Neue Termine folgen bald.</p>` : ""}
-  ${rows ? `${isBio ? "" : `<p class="choose">${choose}</p>`}<nav class="services">${rows}</nav>` : shows.length || isBio ? "" : `<p class="choose">${choose}</p><p class="empty">Links folgen in Kürze.</p>`}
+  ${shows.length ? `<p class="choose">${t("Tourdaten", "Tour dates")}</p><div class="shows">${showRows}</div>` : link.type === "tour" ? `<p class="sub">${t("Neue Termine folgen bald.", "New dates coming soon.")}</p>` : ""}
+  ${rows ? `${isBio ? "" : `<p class="choose">${choose}</p>`}<nav class="services">${rows}</nav>` : shows.length || isBio ? "" : `<p class="choose">${choose}</p><p class="empty">${t("Links folgen in Kürze.", "Links coming soon.")}</p>`}
   ${blockMode ? `<div class="blocks">${blocksHtml}</div>` : releaseGrid}
 </main>
 <footer>
-  ${owner ? `<span class="owner">Eine Seite von ${esc(owner)}</span>` : ""}
-  <span><a href="${esc(imprintHref)}"${extImprint ? ' rel="noopener"' : ""}>Impressum</a> · <a href="${esc(privacyHref)}"${extPrivacy ? ' rel="noopener"' : ""}>Datenschutz</a> ·
+  ${owner ? `<span class="owner">${t("Eine Seite von", "A page by")} ${esc(owner)}</span>` : ""}
+  <span><a href="${esc(imprintHref)}"${extImprint ? ' rel="noopener"' : ""}>${t("Impressum", "Imprint")}</a> · <a href="${esc(privacyHref)}"${extPrivacy ? ' rel="noopener"' : ""}>${t("Datenschutz", "Privacy")}</a> ·
   <button type="button" class="linklike" id="consent-reopen">Cookies</button></span>
   <span class="powered">Powered by <b>${esc(brand)}</b>${spotifyCredit}</span>
 </footer>
 <div id="consent" class="consent" role="dialog" aria-live="polite" hidden>
-  <p><b>Kurz gefragt:</b> Dürfen wir messen, über welche Werbung du hierher gekommen bist (${esc([pixelId ? "Meta Pixel" : "", tiktokId ? "TikTok Pixel" : ""].filter(Boolean).join(" und ") || "Werbe-Pixel")})? Nur mit deiner Zustimmung. <a href="${esc(privacyHref)}">Details</a></p>
+  <p><b>${t("Kurz gefragt:", "Quick question:")}</b> ${t("Dürfen wir messen, über welche Werbung du hierher gekommen bist", "May we measure which ad brought you here")} (${esc([pixelId ? "Meta Pixel" : "", tiktokId ? "TikTok Pixel" : ""].filter(Boolean).join(t(" und ", " and ")) || t("Werbe-Pixel", "ad pixel"))})? ${t("Nur mit deiner Zustimmung.", "Only with your consent.")} <a href="${esc(privacyHref)}">Details</a></p>
   <div class="consent-actions">
-    <button type="button" id="consent-deny">Ablehnen</button>
-    <button type="button" id="consent-accept">Zustimmen</button>
+    <button type="button" id="consent-deny">${t("Ablehnen", "Decline")}</button>
+    <button type="button" id="consent-accept">${t("Zustimmen", "Accept")}</button>
   </div>
 </div>
 <script src="/assets/app.js?v=20261222c" defer></script>
@@ -192,11 +201,12 @@ ${link.og_image || link.cover_original ? `<meta property="og:image" content="${e
 </html>`;
 }
 
-export function renderNotFound(brand) {
-  return `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Nicht gefunden</title><link rel="stylesheet" href="/assets/styles.css"></head>
+export function renderNotFound(brand, lang = "de") {
+  const t = (de, en) => (lang === "en" ? en : de);
+  return `<!doctype html><html lang="${lang === "en" ? "en" : "de"}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${t("Nicht gefunden", "Not found")}</title><link rel="stylesheet" href="/assets/styles.css"></head>
 <body><div class="backdrop" aria-hidden="true"></div><main class="card"><div class="cover cover-fallback" aria-hidden="true"></div>
-<h1>Link nicht gefunden</h1><p class="artist">Dieser Link existiert nicht oder ist noch nicht veröffentlicht.</p></main>
+<h1>${t("Link nicht gefunden", "Link not found")}</h1><p class="artist">${t("Dieser Link existiert nicht oder ist noch nicht veröffentlicht.", "This link doesn't exist or isn't published yet.")}</p></main>
 <footer><span class="powered">Powered by <b>${esc(brand)}</b></span></footer></body></html>`;
 }
 
