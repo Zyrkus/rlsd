@@ -182,9 +182,9 @@
     var path = "workspaces/" + encodeURIComponent(ws.slug) + "/ads";
     var data = null, link = null, img = null, tab = "creative";
     // Design-Wahl je Workspace in diesem Browser merken
-    var PREF = "rlsd.ads." + ws.slug, design = { layout: "center", bg: "color", accent: "", font: "sans", icons: false, video: "cover" };
+    var PREF = "rlsd.ads." + ws.slug, design = { layout: "center", bg: "color", accent: "", font: "sans", icons: false, video: "cover", bars: false, vbg: "cover", vblur: 2, vdim: 1, vfade: 0 };
     try { var saved = JSON.parse(localStorage.getItem(PREF) || "{}"); Object.keys(design).forEach(function (k) { if (typeof saved[k] === typeof design[k]) design[k] = saved[k]; }); } catch (e) { /* egal */ }
-    var photo = null, finished = false, credit = null;
+    var photo = null, finished = false, credit = null, videoPhoto = null;
     var syncs = [], templateCanvases = [], styleCanvases = [];
     // Kurzvideo: hochgeladener Song, laufende Wiedergabe und fertige Aufnahme
     var audio = null, audioContext = null, playing = null, clip = null, videoCanvas = null, onClip = null, silent = false;
@@ -219,13 +219,22 @@
         return (seen[k] = true);
       }).slice(0, 6).map(function (k) { return ui.services[k].icon; });
     }
+    // Dienste mit Name und Zeichen für den Stil „Linkseite“
+    function servicesOf(l) {
+      var seen = {};
+      return (l.link_destinations || []).map(function (d) { return d.service; }).filter(function (k) {
+        if (seen[k] || k === "custom" || !(ui.services[k] || {}).label || ui.services[k].group === "social") return false;
+        return (seen[k] = true);
+      }).slice(0, 3).map(function (k) { return { label: ui.services[k].label, icon: ui.services[k].icon }; });
+    }
+    function videoBg() { return { bg: design.vbg, blur: design.vblur, dim: design.vdim, fade: design.vfade, photo: videoPhoto }; }
     function draw() {
       if (!img || !link) return;
       var o = { layout: design.layout, bg: design.bg, accent: design.accent, font: design.font, icons: design.icons ? iconsOf(link) : [], photo: photo, finished: finished,
         badge: badge.value.trim(), title: title.value.trim(), artist: artist.value.trim(), cta: cta.value.trim() };
       FORMATS.forEach(function (f) { render(canvases[f.key], f, img, o); });
       copyPreview();
-      o.video = design.video;
+      o.video = design.video; o.bars = design.bars; o.services = servicesOf(link); o.videoBg = videoBg();
       if (videoCanvas && !playing && window.rlsdVideo) window.rlsdVideo.still(DRAW, videoCanvas, img, o, silent);
       drawStyles(o);
     }
@@ -240,7 +249,7 @@
       });
     }
     function options() {
-      return { video: design.video, layout: "center", bg: design.bg, accent: design.accent, font: design.font, icons: design.icons ? iconsOf(link) : [], photo: photo,
+      return { video: design.video, bars: design.bars, services: servicesOf(link), videoBg: videoBg(), layout: "center", bg: design.bg, accent: design.accent, font: design.font, icons: design.icons ? iconsOf(link) : [], photo: photo,
         badge: badge.value.trim(), title: title.value.trim(), artist: artist.value.trim(), cta: cta.value.trim() };
     }
     function stopPlaying() { if (playing) playing.stop(); playing = null; }
@@ -462,8 +471,14 @@
         navigator.share({ files: [clipFile()] }).catch(function () { /* abgebrochen */ });
       } });
       function clipFile() { return new File([clip.blob], link.slug + "-video." + (clip.blob.type === "video/mp4" ? "mp4" : "webm"), { type: clip.blob.type }); }
+      var bars = h("input", { type: "checkbox" }); bars.checked = design.bars;
+      bars.addEventListener("change", function () { change("bars", bars.checked); });
+      var barsBox = h("label", { class: "check" }, bars, h("span", { text: "Pegelbalken zum Takt zeigen" }));
+      var back = backgroundPicker();
       function mode() {
+        back.hidden = design.video === "full";
         songBox.hidden = rightsBox.hidden = startField.hidden = silent;
+        barsBox.hidden = silent || ["cover", "vinyl", "full"].indexOf(design.video) < 0;
         silentHint.hidden = !silent;
         listen.textContent = silent || !audio ? "Vorschau" : "Vorschau mit Ton";
       }
@@ -518,14 +533,49 @@
       s.appendChild(h("div", { class: "ad-videobox" },
         h("div", { class: "ad-vprev" }, zoneBox(h, "fit", 35, [videoCanvas, player]), zoneToggle(h, s)),
         h("div", null,
-          stylePicker(), soundBox, silentHint, songBox,
+          stylePicker(mode), back, soundBox, silentHint, songBox,
           h("div", { class: "ad-pair" }, startField, field("Länge", length)),
-          rightsBox,
+          barsBox, rightsBox,
           h("div", { class: "ad-actions" }, record, listen, stop, save, share), status)));
       mode();
       return s;
     }
-    function stylePicker() {
+    // Hintergrund des Kurzvideos, gleiche Auswahl und Regler wie bei der Teilen-Karte
+    function backgroundPicker() {
+      var share = window.rlsdShare;
+      function seg(label, options, key, after) {
+        var box = h("div", { class: "segmented", role: "group", "aria-label": label }, options.map(function (o) {
+          return h("button", { type: "button", class: design[key] === o[0] ? "on" : "", text: o[1], onclick: function (e) {
+            box.querySelectorAll("button").forEach(function (b) { b.classList.remove("on"); });
+            e.currentTarget.classList.add("on");
+            change(key, o[0]);
+            if (after) after(o[0]);
+          } });
+        }));
+        return box;
+      }
+      var file = h("input", { type: "file", accept: "image/jpeg,image/png,image/webp", hidden: true });
+      var pickPhoto = h("button", { type: "button", class: "btn small", onclick: function () { file.click(); } });
+      var effects = h("div", { class: "ad-fx" }, share.EFFECTS.map(function (f) {
+        return h("div", { class: "field" }, h("span", { class: "ad-label", text: f[1] }), seg(f[1], f[2].map(function (t, i) { return [i, t]; }), "v" + f[0]));
+      }));
+      function sync() {
+        pickPhoto.hidden = design.vbg !== "image";
+        pickPhoto.textContent = videoPhoto ? "Anderes Foto wählen" : "Foto wählen";
+        effects.hidden = !(design.vbg === "cover" || (design.vbg === "image" && videoPhoto));
+      }
+      file.addEventListener("change", function () {
+        var f = file.files[0]; if (!f) return;
+        var url = URL.createObjectURL(f);
+        file.value = "";
+        loadImage(url, function (im) { videoPhoto = im; dropClip(); sync(); draw(); }, "Dieses Bild kann nicht gelesen werden");
+      });
+      var box = h("div", { class: "field ad-vbg" }, h("span", { class: "ad-label", text: "Hintergrund" }),
+        seg("Hintergrund", share.BACKGROUNDS, "vbg", function (v) { sync(); if (v === "image" && !videoPhoto) file.click(); }), pickPhoto, file, effects);
+      sync();
+      return box;
+    }
+    function stylePicker(changed) {
       styleCanvases = [];
       var box = h("div", { class: "ad-templates", role: "group", "aria-label": "Stil" }, window.rlsdVideo.styles.map(function (v) {
         var c = h("canvas", { "aria-hidden": "true", "data-style": v[0] }); styleCanvases.push(c);
@@ -533,6 +583,7 @@
           box.querySelectorAll("button").forEach(function (b) { b.setAttribute("aria-pressed", "false"); });
           e.currentTarget.setAttribute("aria-pressed", "true");
           change("video", v[0]);
+          changed();
         } }, c, h("span", { text: v[1] }));
       }));
       return h("div", { class: "field ad-styles" }, h("span", { class: "ad-label", text: "Stil" }), box);
