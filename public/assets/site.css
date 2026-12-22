@@ -292,3 +292,5 @@ body{background:#fff}
 .hero .phone-row i{border-radius:8px}
 .hero .phone-row b{border-radius:99px;background:var(--soft);color:#0a0a0a}
 .hero .float{border-radius:14px}
+@media (max-width:900px){.types{grid-template-columns:1fr 1fr}.type:last-child{grid-column:1/-1}}
+@media (max-width:520px){.types{grid-template-columns:1fr}.type:last-child{grid-column:auto}}
