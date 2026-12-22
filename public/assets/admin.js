@@ -325,7 +325,8 @@
         system = h("nav", { class: "ws-sections", "aria-label": "System" },
           h("p", { class: "nav-label", text: "System" }),
           item("team", "Nutzer", { href: "#/users", on: !!ctx && ctx.section === "users" }),
-          item("domains", "Label-Konten", { href: "#/accounts", on: !!ctx && ctx.section === "accounts" }));
+          item("domains", "Label-Konten", { href: "#/accounts", on: !!ctx && ctx.section === "accounts" }),
+          item("chart", "Designs", { href: "#/designs", on: !!ctx && ctx.section === "designs" }));
       }
       var side = h("aside", { class: "side" },
         h("a", { class: "brand", href: "#/" }, h("span", { class: "logo-mark" }), h("span", { text: ME.brand })),
@@ -468,6 +469,55 @@
     return h("section", { class: "page-card roster-card" }, h("h2", { text: "Roster · letzte " + days + " Tage" }), box);
   }
 
+  // ---------- Design-Nutzung (nur Betreiber) ----------
+  // Alle wählbaren Designs, damit auch nie genutzte mit 0 erscheinen
+  var DESIGNS = [
+    ["video_stil", "Kurzvideo: Stil", { cover: "Cover", glas: "Glas", linkseite: "Linkseite", vinyl: "Vinyl", full: "Vollbild", player: "Player" }],
+    ["video_hintergrund", "Kurzvideo: Hintergrund", { color: "Coverfarbe", dark: "Dunkel", light: "Hell", cover: "Cover", image: "Eigenes Foto" }],
+    ["video_text", "Kurzvideo: Textgröße", { klein: "Klein", normal: "Normal", gross: "Groß" }],
+    ["video_balken", "Kurzvideo: Pegelbalken", { an: "An", aus: "Aus" }],
+    ["video_ton", "Kurzvideo: Ton", { song: "Mit eigenem Song", stumm: "Ohne Ton" }],
+    ["vorlage", "Werbemittel: Vorlage", { freitag: "Neu am Freitag", draussen: "Jetzt draußen", single: "Neue Single", nachts: "Nachts", eigen: "Selbst angepasst" }],
+    ["layout", "Werbemittel: Layout", { center: "Cover mittig", full: "Bild groß", poster: "Poster" }],
+    ["hintergrund", "Werbemittel: Hintergrund", { color: "Coverfarbe", blur: "Unscharf", dark: "Dunkel", light: "Hell" }],
+    ["schrift", "Werbemittel: Schrift", { sans: "Modern", serif: "Klassisch" }],
+    ["bild", "Werbemittel: Bild", { cover: "Cover", eigen: "Eigenes Bild", stock: "Stock-Foto", fertig: "Fertige Anzeige" }],
+    ["text", "Werbemittel: Textgröße", { klein: "Klein", normal: "Normal", gross: "Groß" }],
+    ["teilen_format", "Teilen-Bild: Format", { story: "Story 9:16" }],
+    ["teilen_hintergrund", "Teilen-Bild: Hintergrund", { color: "Coverfarbe", dark: "Dunkel", light: "Hell", cover: "Cover", image: "Eigenes Foto" }],
+    ["teilen_stil", "Teilen-Bild: Stil", { cover: "Cover", vinyl: "Vinyl", player: "Player" }],
+    ["teilen_text", "Teilen-Bild: Textgröße", { klein: "Klein", normal: "Normal", gross: "Groß" }],
+  ];
+  function viewDesigns(days) {
+    if (!ME.user.operator) { location.hash = "#/"; return Promise.resolve(); }
+    days = days === 0 || days === 90 ? days : 30;
+    return api("designs?days=" + days).then(function (data) {
+      var count = {};
+      data.rows.forEach(function (r) { (count[r.kind] = count[r.kind] || {})[r.design] = Number(r.uses); });
+      var cards = DESIGNS.map(function (group) {
+        var got = count[group[0]] || {}, names = group[2];
+        var keys = Object.keys(names).concat(Object.keys(got).filter(function (k) { return !names[k]; }));
+        if (!keys.length) return null;
+        var total = keys.reduce(function (n, k) { return n + (got[k] || 0); }, 0);
+        keys.sort(function (a, b) { return (got[b] || 0) - (got[a] || 0); });
+        return h("section", { class: "page-card" }, h("h2", { text: group[1] }),
+          h("p", { class: "muted small", text: total ? total + " Nutzungen" : "Noch keine Nutzung" }),
+          h("ul", { class: "design-list" }, keys.map(function (k) {
+            var share = total ? Math.round((got[k] || 0) / total * 100) : 0;
+            return h("li", null, h("span", { text: names[k] || k }), h("b", { text: (got[k] || 0) + " · " + share + " %" }),
+              h("i", { style: "width:" + share + "%", "aria-hidden": "true" }));
+          })));
+      });
+      var range = h("div", { class: "segmented", role: "group", "aria-label": "Zeitraum" }, [[30, "30 Tage"], [90, "90 Tage"], [0, "Alles"]].map(function (o) {
+        return h("button", { type: "button", class: o[0] === days ? "on" : "", text: o[1], onclick: function () { viewDesigns(o[0]).catch(onError); } });
+      }));
+      return shell({ section: "designs" }, [
+        h("header", { class: "page-head" }, h("div", null, h("h1", { text: "Designs" }), h("p", { class: "muted", text: "Wie oft welches Design heruntergeladen, geteilt oder beworben wurde. Ohne Personen, Workspaces oder Links." }))),
+        range, h("div", { class: "design-grid" }, cards),
+      ]);
+    });
+  }
+
   // ---------- Label-Konten (nur Betreiber) ----------
   function viewAccounts() {
     if (!ME.user.operator) { location.hash = "#/"; return Promise.resolve(); }
@@ -558,12 +608,15 @@
     return { close: close };
   }
 
+  // Zählt anonym, welches Design genutzt wird. Ein Fehler dabei stört nie die eigentliche Aktion.
+  function track(uses) { api("designs", { method: "POST", body: { uses: uses } }).catch(function () { /* egal */ }); }
+
   function openShare(link, url) {
     // Ziel des QR-Codes: kurz gültige Teilen-Seite ohne Anmeldung
     var phoneLink = link.id ? function () {
       return api("links/" + link.id + "/share-token").then(function (d) { return location.origin + "/assets/teilen#" + d.token; });
     } : null;
-    window.rlsdShare.open(link, url, { h: h, modal: modalBox, toast: toast, copy: copy, slugify: slugify, phoneLink: phoneLink });
+    window.rlsdShare.open(link, url, { h: h, modal: modalBox, toast: toast, copy: copy, slugify: slugify, phoneLink: phoneLink, track: track });
   }
 
   // ---------- Workspace ----------
@@ -2623,7 +2676,7 @@
     var body = h("div", null, h("p", { class: "muted", text: "Lade …" }));
     modalBox("Werbung – " + ws.name, body);
     if (!ME.user.operator || !window.rlsdAds) { location.hash = "#/w/" + ws.slug; return; }
-    window.rlsdAds(body, ws, { h: h, api: api, toast: toast, onError: onError, services: SVC });
+    window.rlsdAds(body, ws, { h: h, api: api, toast: toast, onError: onError, services: SVC, track: track });
   }
   function viewWsPage(slug, section) {
     return api("workspaces/" + encodeURIComponent(slug)).then(function (ws) {
@@ -2665,6 +2718,7 @@
     else if (p[0] === "users") job = viewUsers();
     else if (p[0] === "umzug") job = viewMove();
     else if (p[0] === "accounts") job = viewAccounts();
+    else if (p[0] === "designs") job = viewDesigns();
     else if (p[0] === "w" && p[1] && p[2] === "stats") job = viewStats(decodeURIComponent(p[1]), parseInt(p[3], 10));
     else if (p[0] === "w" && p[1] && WS_PAGES[p[2]]) job = viewWsPage(decodeURIComponent(p[1]), p[2]);
     else if (p[0] === "w" && p[1]) job = viewWorkspace(decodeURIComponent(p[1]));

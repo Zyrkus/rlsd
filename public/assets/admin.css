@@ -741,3 +741,9 @@ ul.plain li{padding:4px 0}
 .share-page h1{font-size:1.3rem;margin:0 0 14px}
 .share-page .modal-actions{display:none}
 .sharecard-phone[hidden]{display:none}
+/* Design-Nutzung */
+.design-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:16px;margin-top:16px}
+.design-grid .page-card{margin:0}
+.design-list{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:10px}
+.design-list li{display:grid;grid-template-columns:1fr auto;gap:4px 10px;font-size:.9rem}
+.design-list i{grid-column:1/-1;display:block;height:6px;border-radius:3px;background:var(--ink)}

@@ -15,6 +15,8 @@
   var SIZES = [[0.82, "Klein"], [1, "Normal"], [1.22, "Groß"]];
   var SANS = "system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif";
 
+  function sizeName(v) { return v < 1 ? "klein" : v > 1 ? "gross" : "normal"; }
+
   function badgeFor(link) {
     if ((link.type === "release" || link.type === "prerelease") && link.release_date) {
       var today = new Date(); today = new Date(today.getTime() - today.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
@@ -204,11 +206,14 @@
 
     var views = FORMATS.map(function (f) {
       var canvas = h("canvas", { "aria-label": "Vorschau " + f.label });
+      // Für die anonyme Design-Statistik
+      function track() { if (ui.track) ui.track([["teilen_format", f.key], ["teilen_stil", style], ["teilen_hintergrund", look.bg], ["teilen_text", sizeName(textSize)]]); }
       var save = h("button", { type: "button", class: "btn small" + (canShare ? "" : " primary"), text: "Herunterladen", disabled: true, onclick: function () {
         var file = files[f.key]; if (!file) return;
         var a = h("a", { href: URL.createObjectURL(file), download: file.name });
         document.body.appendChild(a); a.click(); a.remove();
         setTimeout(function () { URL.revokeObjectURL(a.href); }, 10000);
+        track();
       } });
       // Direkt ans Handy-Menü (Instagram, WhatsApp …); der Link liegt dann schon in der Zwischenablage
       var send = canShare ? h("button", { type: "button", class: "btn small primary", text: "Teilen", disabled: true, onclick: function () {
@@ -217,7 +222,7 @@
         // (Story: nur der Link, für den Sticker).
         if (f.sticker) ui.copy(url, "Link kopiert (für den Sticker)");
         else ui.copy(message.value, "Text kopiert, falls er fehlt: einfügen");
-        navigator.share({ files: [file], text: message.value }).catch(function (err) { if (err.name !== "AbortError") ui.toast("Teilen ging nicht, bitte herunterladen", "err"); });
+        navigator.share({ files: [file], text: message.value }).then(track).catch(function (err) { if (err.name !== "AbortError") ui.toast("Teilen ging nicht, bitte herunterladen", "err"); });
       } }) : null;
       var el = h("figure", { class: "sharecard-item " + f.key },
         h("div", { class: "sharecard-frame" }, f.sticker ? window.rlsdDraw.zoneBox(h, "fill", 20, canvas) : canvas, f.sticker ? h("span", { class: "sharecard-sticker", text: "Platz für den Link-Sticker" }) : null),

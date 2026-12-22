@@ -8,6 +8,7 @@ import {
   isOperatorEmail, generateLoginCode, listAllUsers, authSetEmail, authDeleteUser, createUser, deleteUserRows,
 } from "../../_lib/users.js";
 import { roster } from "../../_lib/accounts.js";
+import { recordUses, designStats } from "../../_lib/designs.js";
 import { scan, detectInput, serviceFromUrl } from "../../_lib/scan.js";
 import { scanCache } from "../../_lib/scan-cache.js";
 import { nextRescan, runRescan } from "../../_lib/rescan.js";
@@ -130,6 +131,20 @@ export async function onRequest(context) {
     if (parts[0] === "roster" && parts.length === 1 && method === "GET") {
       const days = [7, 30, 90].includes(Number(url.searchParams.get("days"))) ? Number(url.searchParams.get("days")) : 30;
       return json({ days, rows: await roster(env, await listWorkspaces(env, access), days) });
+    }
+
+    // Design-Nutzung: zählen darf jeder Angemeldete, ansehen nur der Betreiber. Kein Nutzer, Workspace oder Link wird gespeichert.
+    if (parts[0] === "designs" && parts.length === 1) {
+      if (method === "POST") {
+        const body = await request.json().catch(() => ({}));
+        await recordUses(env, body.uses);
+        return json({ ok: true });
+      }
+      if (method === "GET") {
+        if (!access.op) return fail(403, "Dafür fehlt dir die Berechtigung.");
+        const days = [0, 30, 90].includes(Number(url.searchParams.get("days"))) ? Number(url.searchParams.get("days")) : 30;
+        return json({ days, rows: await designStats(env, days) });
+      }
     }
 
     if (parts[0] === "accounts") {

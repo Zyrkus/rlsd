@@ -162,10 +162,10 @@
 
   // Fertige Vorlagen: ein Tipp setzt Layout, Farben und Texte
   var TEMPLATES = [
-    { name: "Neu am Freitag", layout: "center", bg: "blur", font: "sans", accent: "", badge: "Neu am Freitag", cta: "Jetzt anhören" },
-    { name: "Jetzt draußen", layout: "full", bg: "color", font: "sans", accent: "#FFFFFF", badge: "Jetzt draußen", cta: "Jetzt streamen" },
-    { name: "Neue Single", layout: "poster", bg: "light", font: "serif", accent: "#14161C", badge: "Neue Single", cta: "Reinhören" },
-    { name: "Nachts", layout: "center", bg: "dark", font: "sans", accent: "#FACC15", badge: "Jetzt überall hören", cta: "Jetzt anhören" },
+    { key: "freitag", name: "Neu am Freitag", layout: "center", bg: "blur", font: "sans", accent: "", badge: "Neu am Freitag", cta: "Jetzt anhören" },
+    { key: "draussen", name: "Jetzt draußen", layout: "full", bg: "color", font: "sans", accent: "#FFFFFF", badge: "Jetzt draußen", cta: "Jetzt streamen" },
+    { key: "single", name: "Neue Single", layout: "poster", bg: "light", font: "serif", accent: "#14161C", badge: "Neue Single", cta: "Reinhören" },
+    { key: "nachts", name: "Nachts", layout: "center", bg: "dark", font: "sans", accent: "#FACC15", badge: "Jetzt überall hören", cta: "Jetzt anhören" },
   ];
   // Schutzzone nur in der Vorschau, nie im Bild: rot ist, was die App verdecken kann
   function zoneBox(h, cls, bottom, children) {
@@ -259,6 +259,21 @@
       return { video: design.video, bars: design.bars, services: servicesOf(link), videoBg: videoBg(), textScale: design.vsize, layout: "center", bg: design.bg, accent: design.accent, font: design.font, icons: design.icons ? iconsOf(link) : [], photo: photo,
         badge: badge.value.trim(), title: title.value.trim(), artist: artist.value.trim(), cta: cta.value.trim() };
     }
+    // Für die anonyme Design-Statistik: was gerade eingestellt ist
+    function imageUses() {
+      var t = TEMPLATES.filter(function (t) { return t.layout === design.layout && t.bg === design.bg && t.font === design.font && t.accent === design.accent; })[0];
+      var picture = photo ? (finished ? "fertig" : credit ? "stock" : "eigen") : "cover";
+      if (picture === "fertig") return [["bild", picture]];
+      return [["vorlage", t ? t.key : "eigen"], ["layout", design.layout], ["hintergrund", design.bg], ["schrift", design.font], ["bild", picture], ["text", sizeName(design.tsize)]];
+    }
+    function sizeName(v) { return v < 1 ? "klein" : v > 1 ? "gross" : "normal"; }
+    function videoUses() {
+      var uses = [["video_stil", design.video], ["video_ton", silent ? "stumm" : "song"], ["video_text", sizeName(design.vsize)]];
+      if (design.video !== "full") uses.push(["video_hintergrund", design.vbg]);
+      if (!silent && ["cover", "vinyl", "full"].indexOf(design.video) >= 0) uses.push(["video_balken", design.bars ? "an" : "aus"]);
+      return uses;
+    }
+    function track(uses) { if (ui.track) ui.track(uses); }
     function stopPlaying() { if (playing) playing.stop(); playing = null; }
     // Nach jeder Änderung passt das aufgenommene Video nicht mehr
     function dropClip() { stopPlaying(); if (clip) { clip = null; if (onClip) onClip(); } }
@@ -422,12 +437,12 @@
       var head = h("div", { class: "ad-head" }, field("Release", linkSel), h("div", { class: "field" }, h("span", { class: "ad-label", text: "Vorlage" }), templates));
       var previews = h("div", { class: "ad-previews" }, FORMATS.map(function (f) {
         canvases[f.key] = h("canvas", { "aria-label": "Vorschau " + f.label });
-        return h("figure", null, f.bottom ? zoneBox(h, "fill", 35, canvases[f.key]) : canvases[f.key], h("button", { type: "button", class: "btn small", title: f.label + " herunterladen", text: "↓ " + f.label, onclick: function () { download(f); } }));
+        return h("figure", null, f.bottom ? zoneBox(h, "fill", 35, canvases[f.key]) : canvases[f.key], h("button", { type: "button", class: "btn small", title: f.label + " herunterladen", text: "↓ " + f.label, onclick: function () { download(f); if (img) track(imageUses()); } }));
       }));
       var output = h("div", { class: "ad-output" }, previews);
       output.appendChild(zoneToggle(h, output));
       output.appendChild(h("div", { class: "ad-actions" },
-        h("button", { type: "button", class: "btn primary", text: "Alle 3 herunterladen", onclick: function () { if (!img) return download(FORMATS[0]); FORMATS.forEach(download); } }),
+        h("button", { type: "button", class: "btn primary", text: "Alle 3 herunterladen", onclick: function () { if (!img) return download(FORMATS[0]); FORMATS.forEach(download); track(imageUses()); } }),
         nextButton("Weiter zur Kampagne →", "campaign")));
       var icons = h("input", { type: "checkbox" }); icons.checked = design.icons;
       icons.addEventListener("change", function () { change("icons", icons.checked); });
@@ -473,9 +488,10 @@
       var save = h("button", { type: "button", class: "btn", text: "Video herunterladen", hidden: true, onclick: function () {
         var a = h("a", { href: clip.url, download: link.slug + "-video." + (clip.blob.type === "video/mp4" ? "mp4" : "webm") });
         document.body.appendChild(a); a.click(); a.remove();
+        track(videoUses());
       } });
       var share = h("button", { type: "button", class: "btn", text: "Teilen oder aufs Handy sichern", hidden: true, onclick: function () {
-        navigator.share({ files: [clipFile()] }).catch(function () { /* abgebrochen */ });
+        navigator.share({ files: [clipFile()] }).then(function () { track(videoUses()); }).catch(function () { /* abgebrochen */ });
       } });
       function clipFile() { return new File([clip.blob], link.slug + "-video." + (clip.blob.type === "video/mp4" ? "mp4" : "webm"), { type: clip.blob.type }); }
       var bars = h("input", { type: "checkbox" }); bars.checked = design.bars;
@@ -679,7 +695,7 @@
           return (video ? uploadClip(btn, clip) : Promise.resolve(null)).then(function (id) {
             if (id) body.video_id = id;
             return api(path + "/campaigns", { method: "POST", body: body });
-          }).then(function () { toast("Kampagne pausiert angelegt"); return load(); });
+          }).then(function () { track(video ? videoUses() : imageUses()); toast("Kampagne pausiert angelegt"); return load(); });
         });
       } });
       s.appendChild(h("div", { class: "ad-compose" },
