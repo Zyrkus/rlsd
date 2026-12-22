@@ -740,4 +740,7 @@ ul.plain li{padding:4px 0}
 .share-page header{margin-bottom:14px}
 .share-page h1{font-size:1.3rem;margin:0 0 14px}
 .share-page .modal-actions{display:none}
+/* Am Handy zuerst Bilder und Teilen, die Anpassungen darunter (ändert nur die Reihenfolge) */
+.share-page .sharecard-options{order:1;border-top:1px solid var(--line);padding-top:14px}
+.share-page .sharecard-options::before{content:"Anpassen";flex:0 0 100%;font-weight:700}
 .sharecard-phone[hidden]{display:none}
