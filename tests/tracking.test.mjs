@@ -1,7 +1,7 @@
 // Tracking: Besucher-Code, Quellen-Erkennung, Bot-/Rechenzentrumsfilter, Verschlüsselung, Ampel
 import assert from "node:assert/strict";
 import { visitorId, detectSource, deviceType, encryptSecret, decryptSecret, metaClickEvent, combineStatus, sendCapiEvent } from "../functions/_lib/tracking.js";
-import { judgeHealth, checkMeta } from "../functions/api/admin/[[path]].js";
+import { judgeHealth, checkMeta, checkTikTok } from "../functions/api/admin/[[path]].js";
 
 const req = (headers = {}, cf = {}) => ({ headers: new Headers(headers), cf });
 const U = (q = "") => new URL("https://rlsd.me/x" + q);
@@ -90,4 +90,10 @@ globalThis.fetch = async () => new Response(JSON.stringify({ error: { code: 190,
 const c2 = await checkMeta(env, rq, { id: "1930716454778055", token: "t".repeat(30) });
 assert.equal(c2.ok, false);
 assert.match(c2.message, /abgelaufen/);
+globalThis.fetch = async () => new Response(JSON.stringify({ code: 0, message: "OK" }), { status: 200 });
+const t1 = await checkTikTok(env, rq, { id: "C1AB2CD3EF4GH5IJ6KL7", token: "t".repeat(30) });
+assert.equal(t1.ok, true);
+globalThis.fetch = async () => new Response(JSON.stringify({ code: 40001, message: "Access token is invalid" }), { status: 200 });
+const t2 = await checkTikTok(env, rq, { id: "C1AB2CD3EF4GH5IJ6KL7", token: "t".repeat(30) });
+assert.equal(t2.ok, false);
 console.log("tracking.test.mjs: alle Tests bestanden");

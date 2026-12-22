@@ -682,6 +682,22 @@ export async function checkMeta(env, request, cfg) {
   }
 }
 
+export async function checkTikTok(env, request, cfg) {
+  try {
+    const page = new URL("/", request.url);
+    const t = await sendTikTokEvent(env, request, page, { event: "ViewContent", eventId: "setup-" + crypto.randomUUID(), tiktok: cfg, sourceUrl: page.toString(), testCode: cfg.testCode || "TEST_RLSD", properties: { content_name: "RLSD Einrichtung" } });
+    if (t.status === "sent") return { ok: true, message: "TikTok-Pixel ist verbunden, Testereignis angekommen." };
+    const m = /401|40001|40002|access/i.test(`${t.status} ${t.detail}`)
+      ? "TikTok lehnt das Token ab. Erzeuge im TikTok Events Manager ein neues (Events API → Zugriffstoken generieren) und achte darauf, dass es zu diesem Pixel gehört."
+      : /40002|40105|pixel|event_source/i.test(`${t.status} ${t.detail}`)
+        ? "TikTok kennt diesen Pixel-Code nicht, oder das Token gehört zu einem anderen Pixel."
+        : "TikTok hat das Testereignis abgelehnt.";
+    return { ok: false, message: m + (t.detail ? ` (TikTok: „${t.detail}“)` : "") };
+  } catch {
+    return { ok: false, message: "TikTok ist gerade nicht erreichbar. Bitte gleich nochmal versuchen." };
+  }
+}
+
 async function saveTracking(env, ws, body, request) {
   const now = new Date().toISOString();
   for (const p of PROVIDERS) {
@@ -717,7 +733,12 @@ async function saveTracking(env, ws, body, request) {
     const c = (await loadTracking(env, ws.id, { fresh: true })).meta;
     check = c?.token ? await checkMeta(env, request, c) : { ok: true, message: "Pixel gespeichert. Der Browser-Pixel läuft. Mit Token kommen die Ereignisse zusätzlich vom Server (genauer)." };
   }
-  return json({ ...(await trackingStatus(env, ws)), check });
+  let checkTt = null;
+  if (body.tiktok && String(body.tiktok.id || "").trim()) {
+    const c = (await loadTracking(env, ws.id, { fresh: true })).tiktok;
+    checkTt = c?.token ? await checkTikTok(env, request, c) : { ok: true, message: "TikTok-Pixel gespeichert. Der Browser-Pixel läuft. Mit Token kommen die Ereignisse zusätzlich vom Server." };
+  }
+  return json({ ...(await trackingStatus(env, ws)), check, check_tiktok: checkTt });
 }
 
 // Testereignis senden: zeigt sofort, ob Meta/TikTok es annehmen (mit Test-Code erscheint es im Events Manager unter „Test-Ereignisse“)
