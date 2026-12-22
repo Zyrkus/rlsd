@@ -1257,7 +1257,7 @@
   // ---------- Link-Editor ----------
   // Neuer Link, Schritt 1: Link-Art wählen, danach geht es im Editor weiter
   var TYPE_HINT = {
-    release: "Song, EP oder Album, das schon erschienen ist", prerelease: "Kommt bald: mit Countdown und Pre-Save-Button",
+    release: "Song, EP oder Album, das schon erschienen ist", prerelease: "Kommt bald: Seite mit Countdown",
     playlist: "Playlist oder Sammlung auf den Streamingdiensten", bio: "Link-in-Bio: Profil mit Social-Icons und Release-Liste",
     podcast: "Podcast oder einzelne Folge", tour: "Tourdaten mit Ticket-Klicks pro Show", content: "Eigene Buttons: Tickets, Merch, Videos …",
   };
