@@ -139,3 +139,27 @@ body{background:#fff}
 .cta-band{background:#0a0a0a;color:#fff}
 .cmp-yes{color:#0a0a0a}
 .soon{color:#0a0a0a;background:var(--soft)}
+
+/* ===== Erweiterte Hauptseite: Kennzahlen, Link-Arten, Tracking-Ablauf, FAQ ===== */
+.stats{max-width:1080px;margin:36px auto 0;padding:0 clamp(16px,5vw,56px);display:grid;grid-template-columns:repeat(4,1fr);gap:14px}
+.stats div{background:var(--soft);border-radius:18px;padding:18px 20px;text-align:center}
+.stats b{display:block;font-size:2rem;letter-spacing:-.03em;font-weight:850}
+.stats span{color:var(--muted);font-size:.92rem}
+.types{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}
+.type{background:#fff;border:1px solid var(--line);border-radius:18px;padding:18px 20px;display:grid;gap:4px;align-content:start}
+.type b{font-size:1.05rem}.type span{color:var(--muted);font-size:.93rem}
+.flow{grid-template-columns:repeat(3,1fr)}
+.track-split{margin-top:56px}
+.track-split h2{font-size:clamp(1.5rem,3vw,2rem);letter-spacing:-.02em}
+.track-split .cta-row{margin-top:22px}
+.audience{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+.audience article{background:#fff;border:1px solid var(--line);border-radius:22px;padding:28px}
+.audience h3{font-size:1.25rem;margin-bottom:6px}
+.faq-list{max-width:760px;margin:0 auto;display:grid;gap:10px}
+.faq details{background:#fff;border:1px solid var(--line);border-radius:16px;padding:14px 20px}
+.faq summary{cursor:pointer;font-weight:700}
+.faq details p{color:var(--muted);margin-top:10px;font-size:.98rem}
+@media (max-width:900px){
+  .stats,.types{grid-template-columns:1fr 1fr}
+  .flow,.audience{grid-template-columns:1fr}
+}
