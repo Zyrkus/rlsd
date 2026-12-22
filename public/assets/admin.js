@@ -557,6 +557,10 @@
     return { close: close };
   }
 
+  function openShare(link, url) {
+    window.rlsdShare.open(link, url, { h: h, modal: modalBox, toast: toast, copy: copy, slugify: slugify });
+  }
+
   // ---------- Workspace ----------
   // Merkt sich Ansicht, Sortierung und Typ-Filter pro Browser (nur Komfort; ohne Speicher läuft alles trotzdem)
   var LIST_PREF_KEY = "rlsd.listprefs";
@@ -666,6 +670,7 @@
       }
       function actions(l, url) {
         return [
+          h("button", { class: "btn small", type: "button", text: "Teilen", title: "Story- und Quadrat-Bild zum Link", onclick: function () { openShare(l, url); } }),
           h("button", { class: "icon-btn", type: "button", title: "Link kopieren", "aria-label": "Link kopieren", text: "⧉", onclick: function () { copy(url); } }),
           h("a", { class: "icon-btn", href: url, target: "_blank", rel: "noopener", title: "Öffnen", "aria-label": "Öffnen", text: "↗" }),
         ].concat(isEditor && (l.type === "release" || l.type === "prerelease") ? [
@@ -2064,6 +2069,7 @@
     var url = data.id ? linkUrl(ws.slug, data.slug, data.short_code) : null;
     var share = url ? h("div", { class: "share" },
       h("code", { text: url.replace(/^https?:\/\//, "") }),
+      h("button", { class: "btn small primary", type: "button", text: "Teilen", onclick: function () { openShare(data, url); } }),
       h("button", { class: "btn small", type: "button", text: "Kopieren", onclick: function () { copy(url); } }),
       h("a", { class: "btn small", href: url, target: "_blank", rel: "noopener", text: "Öffnen ↗" })) : null;
 
