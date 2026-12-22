@@ -581,3 +581,14 @@ a.tab{text-decoration:none}
 .switch input:checked+.switch-ui::after{transform:translateX(18px)}
 .switch input:focus-visible+.switch-ui{outline:2px solid #2563eb;outline-offset:2px}
 .block-card.off .block-head b{opacity:.5}
+
+/* Roster-Übersicht und Label-Konten */
+.roster-card{margin-bottom:20px;overflow-x:auto}
+.roster{width:100%;border-collapse:collapse;font-size:14px}
+.roster th,.roster td{text-align:left;padding:9px 12px 9px 0;border-bottom:1px solid var(--line);white-space:nowrap}
+.roster th{font-weight:600;color:var(--muted,#667)}
+.roster td:last-child{white-space:normal}
+.inline-form{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0 12px}
+ul.plain{list-style:none;padding:0;margin:0 0 4px}
+ul.plain li{padding:4px 0}
+.page-card+.page-card{margin-top:16px}

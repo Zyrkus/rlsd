@@ -7,6 +7,7 @@ import {
   listMembers, addMember, setMemberRole, removeMember, countOwners, normEmail, validEmail,
   isOperatorEmail, generateLoginCode, listAllUsers, authSetEmail, authDeleteUser, createUser, deleteUserRows,
 } from "../../_lib/users.js";
+import { roster } from "../../_lib/accounts.js";
 import { scan, detectInput, serviceFromUrl } from "../../_lib/scan.js";
 import { scanCache } from "../../_lib/scan-cache.js";
 import { nextRescan, runRescan } from "../../_lib/rescan.js";
@@ -103,6 +104,8 @@ export async function onRequest(context) {
         domains: { cnameTarget: cnameTarget(env), auto: pagesEnabled(env) },
         defaultWorkspace: env.DEFAULT_WORKSPACE || null,
         user: { id: access.uid || null, email: access.email, name: access.name || null, operator: access.op },
+        // Label-Konten: Artist-Limit und wie viele Plätze belegt sind
+        accounts: (access.accounts || []).map((a) => ({ id: a.id, name: a.name, limit: a.limit, used: a.workspaceIds.length })),
         services: Object.entries(SERVICES).map(([key, s]) => ({ key, label: s.label, color: s.color, fg: s.fg, ink: s.ink, group: s.group, action: s.action, icon: s.icon })),
         groups: GROUPS,
         scanner: { tidal: !!(env.TIDAL_CLIENT_ID && env.TIDAL_CLIENT_SECRET), spotify: !!(env.SPOTIFY_CLIENT_ID && env.SPOTIFY_CLIENT_SECRET), youtube: !!env.YOUTUBE_API_KEY },
@@ -117,11 +120,20 @@ export async function onRequest(context) {
       return json({ ok: true });
     }
 
+    if (parts[0] === "roster" && parts.length === 1 && method === "GET") {
+      const days = [7, 30, 90].includes(Number(url.searchParams.get("days"))) ? Number(url.searchParams.get("days")) : 30;
+      return json({ days, rows: await roster(env, await listWorkspaces(env, access), days) });
+    }
+
+    if (parts[0] === "accounts") {
+      if (!access.op) return fail(403, "Label-Konten verwaltet der Betreiber.");
+      return await accountsRoute(env, parts.slice(1), method, request);
+    }
+
     if (parts[0] === "workspaces") {
       if (parts.length === 1 && method === "GET") return json(await listWorkspaces(env, access));
       if (parts.length === 1 && method === "POST") {
-        if (!access.op) return fail(403, "Neue Workspaces legt der Betreiber an.");
-        return await createWorkspace(env, await request.json());
+        return await createWorkspace(env, await request.json(), access);
       }
       if (parts.length >= 2) {
         const ws = await wsBySlug(env, parts[1]);
@@ -301,14 +313,106 @@ async function listWorkspaces(env, access) {
   return rows.map((w) => ({ ...w, my_role: roleIn(access, w.id) }));
 }
 
-async function createWorkspace(env, body) {
+async function createWorkspace(env, body, access) {
+  // Betreiber immer; Label-Verwalter innerhalb ihres Kontos, solange Plätze frei sind
+  let account = null;
+  if (!access.op) {
+    const mine = access.accounts || [];
+    account = mine.find((a) => a.id === body.account_id) || (mine.length === 1 ? mine[0] : null);
+    if (!account) return fail(403, mine.length ? "Bitte das Label-Konto wählen." : "Neue Workspaces legt der Betreiber an.");
+    if (account.workspaceIds.length >= account.limit) return fail(403, `Das Konto „${account.name}“ hat alle ${account.limit} Plätze belegt.`);
+  }
   const name = clean(body.name, 80);
   if (!name) return fail(400, "Bitte einen Namen eingeben.", "name");
   const slug = body.slug ? slugify(body.slug) : slugify(name);
   if (!SLUG.test(slug)) return fail(400, "Kurzname: nur Kleinbuchstaben, Zahlen und Bindestriche.", "slug");
   if (RESERVED.has(slug)) return fail(400, `„${slug}“ ist reserviert.`, "slug");
-  const [ws] = await insertReturning(env, "workspaces", [{ name, slug }]);
+  const [alias] = await select(env, "workspace_slug_aliases", `select=workspace_id&slug=eq.${slug}&limit=1`);
+  if (alias) return fail(409, `Die URL „${slug}“ ist schon vergeben.`, "slug");
+  const [ws] = await insertReturning(env, "workspaces", [{ name, slug, ...(account ? { account_id: account.id } : {}) }]);
   return json(ws, 201);
+}
+
+// Label-Konten verwalten (nur Betreiber):
+//   GET|POST /accounts · PUT /accounts/:id
+//   POST /accounts/:id/members {email} · DELETE /accounts/:id/members/:userId
+//   POST /accounts/:id/workspaces {slug} · DELETE /accounts/:id/workspaces/:slug
+async function accountsRoute(env, rest, method, request) {
+  const body = method === "GET" || method === "DELETE" ? {} : await request.json().catch(() => ({}));
+  const limit = () => (Number.isInteger(Number(body.limit)) && Number(body.limit) >= 0 && Number(body.limit) <= 1000 ? Number(body.limit) : null);
+
+  if (!rest.length && method === "GET") {
+    const [accounts, members, workspaces] = await Promise.all([
+      select(env, "accounts", "select=id,name,workspace_limit&order=name.asc"),
+      select(env, "account_members", "select=account_id,user_id"),
+      select(env, "workspaces", "select=id,slug,name,account_id&order=name.asc"),
+    ]);
+    const users = members.length ? await select(env, "app_users", `select=id,email,name&id=in.(${members.map((m) => m.user_id).join(",")})`) : [];
+    const byId = Object.fromEntries(users.map((u) => [u.id, u]));
+    return json({
+      accounts: accounts.map((a) => ({
+        id: a.id,
+        name: a.name,
+        limit: a.workspace_limit,
+        members: members.filter((m) => m.account_id === a.id).map((m) => ({ user_id: m.user_id, email: byId[m.user_id]?.email || "?" })),
+        workspaces: workspaces.filter((w) => w.account_id === a.id).map((w) => ({ slug: w.slug, name: w.name })),
+      })),
+      free: workspaces.filter((w) => !w.account_id).map((w) => ({ slug: w.slug, name: w.name })),
+    });
+  }
+  if (!rest.length && method === "POST") {
+    const name = clean(body.name, 80);
+    if (!name) return fail(400, "Bitte einen Namen eingeben.", "name");
+    const n = body.limit === undefined ? 10 : limit();
+    if (n === null) return fail(400, "Limit: eine Zahl zwischen 0 und 1000.", "limit");
+    const [row] = await insertReturning(env, "accounts", [{ name, workspace_limit: n }]);
+    return json(row, 201);
+  }
+
+  const [id, sub, key] = rest;
+  if (!UUID.test(id || "")) return fail(404, "Konto nicht gefunden.");
+  const [account] = await select(env, "accounts", `select=id&id=eq.${id}&limit=1`);
+  if (!account) return fail(404, "Konto nicht gefunden.");
+
+  if (!sub && method === "PUT") {
+    const patch = {};
+    if (body.name !== undefined) {
+      patch.name = clean(body.name, 80);
+      if (!patch.name) return fail(400, "Bitte einen Namen eingeben.", "name");
+    }
+    if (body.limit !== undefined) {
+      patch.workspace_limit = limit();
+      if (patch.workspace_limit === null) return fail(400, "Limit: eine Zahl zwischen 0 und 1000.", "limit");
+    }
+    if (Object.keys(patch).length) await update(env, "accounts", `id=eq.${id}`, patch);
+    return json({ ok: true });
+  }
+  if (sub === "members" && !key && method === "POST") {
+    const email = normEmail(body.email);
+    if (!validEmail(email)) return fail(400, "Bitte eine gültige E-Mail-Adresse eingeben.", "email");
+    const user = await createUser(env, email, clean(body.name, 80));
+    const [dup] = await select(env, "account_members", `select=user_id&account_id=eq.${id}&user_id=eq.${user.id}`);
+    if (dup) return fail(409, "Diese Person ist schon im Konto.", "email");
+    await insert(env, "account_members", [{ account_id: id, user_id: user.id }]);
+    let mailed = false;
+    try { mailed = (await sendLoginCode(env, email)).ok === true; } catch (e) { console.error("Einladungsmail", e && e.message); }
+    return json({ ok: true, mailed }, 201);
+  }
+  if (sub === "members" && UUID.test(key || "") && method === "DELETE") {
+    await remove(env, "account_members", `account_id=eq.${id}&user_id=eq.${key}`);
+    return json({ ok: true });
+  }
+  if (sub === "workspaces" && !key && method === "POST") {
+    const ws = await wsBySlug(env, String(body.slug || ""));
+    if (!ws) return fail(404, "Workspace nicht gefunden.", "slug");
+    await update(env, "workspaces", `id=eq.${ws.id}`, { account_id: id });
+    return json({ ok: true });
+  }
+  if (sub === "workspaces" && SLUG.test(key || "") && method === "DELETE") {
+    await update(env, "workspaces", `slug=eq.${key}&account_id=eq.${id}`, { account_id: null });
+    return json({ ok: true });
+  }
+  return fail(404, "Unbekannte Route.");
 }
 
 // Name und rechtliche Angaben (optional) – erscheinen im Seitenfuß aller Links des Workspace
