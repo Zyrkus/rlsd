@@ -131,6 +131,10 @@
     if (WS_BASE[ws]) return WS_BASE[ws] + "/s/" + code;
     return ME.shortBase + code;
   }
+  // Adresse zum Teilen: bevorzugt die Kurz-URL (rlsd.me/<code>), sonst die lange Adresse
+  function linkUrl(ws, slug, code) {
+    return code ? shortUrl(ws, code) : publicUrl(ws, slug);
+  }
 
   var TYPES = [
     ["release", "Release"], ["prerelease", "Pre-Release"], ["playlist", "Playlist"], ["bio", "Bio"],
@@ -202,6 +206,32 @@
   }
 
   // ---------- Grundgerüst ----------
+  // Workspace-Marke: Logo, sonst Anfangsbuchstabe
+  function wsMark(w, cls) {
+    return w.logo_url ? h("img", { class: cls + " has-img", src: w.logo_url, alt: "", loading: "lazy" })
+      : h("span", { class: cls, text: w.name.charAt(0).toUpperCase() });
+  }
+  // Logo hochladen: quadratisch zuschneiden, PNG (Transparenz bleibt), max. 512 px
+  function uploadLogoFile(file, done) {
+    if (!/^image\/(jpeg|png|webp)$/.test(file.type)) { toast("Bitte JPEG, PNG oder WebP wählen", "err"); return Promise.resolve(); }
+    return new Promise(function (resolve) {
+      var img = new Image(), objUrl = URL.createObjectURL(file);
+      img.onload = function () {
+        URL.revokeObjectURL(objUrl);
+        var side = Math.min(img.width, img.height), k = Math.min(1, 512 / side);
+        var cv = document.createElement("canvas"); cv.width = cv.height = Math.round(side * k);
+        cv.getContext("2d").drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, cv.width, cv.height);
+        cv.toBlob(function (blob) {
+          if (!blob) { toast("Bild konnte nicht gelesen werden", "err"); resolve(); return; }
+          fetch("/api/admin/cover", { method: "POST", headers: { "Content-Type": "image/png" }, body: blob, credentials: "same-origin" })
+            .then(function (res) { return res.json().catch(function () { return {}; }).then(function (d) { if (!res.ok) throw new Error(d.error || "Upload fehlgeschlagen"); return d; }); })
+            .then(function (d) { done(d.url); }).catch(onError).then(resolve);
+        }, "image/png");
+      };
+      img.onerror = function () { URL.revokeObjectURL(objUrl); toast("Bild konnte nicht gelesen werden", "err"); resolve(); };
+      img.src = objUrl;
+    });
+  }
   function loadWorkspaces(force) {
     if (workspacesCache && !force) return Promise.resolve(workspacesCache);
     return api("workspaces").then(function (list) { workspacesCache = list; return list; });
@@ -243,7 +273,7 @@
         listBox.innerHTML = "";
         list.filter(function (w) { return !q || (w.name + " " + w.slug).toLowerCase().indexOf(q) >= 0; }).forEach(function (w) {
           listBox.appendChild(h("a", { href: "#/w/" + w.slug, class: "ws-item" + (w.slug === activeSlug ? " active" : "") },
-            h("span", { class: "ws-dot", text: w.name.charAt(0).toUpperCase() }), h("span", { class: "ws-name", text: w.name }), h("em", { text: String(count(w)) })));
+            wsMark(w, "ws-dot"), h("span", { class: "ws-name", text: w.name }), h("em", { text: String(count(w)) })));
         });
       }
       drawList("");
@@ -251,7 +281,7 @@
         switcher.appendChild(h("button", { type: "button", class: "ws-current", "aria-expanded": "false", onclick: function (e) {
           var open = switcher.classList.toggle("open"); e.currentTarget.setAttribute("aria-expanded", open ? "true" : "false");
         } },
-          h("span", { class: "ws-dot on", text: active.name.charAt(0).toUpperCase() }),
+          wsMark(active, "ws-dot on"),
           h("span", { class: "ws-name", text: active.name }), navIcon("chevron", 16)));
       } else {
         switcher.appendChild(h("p", { class: "nav-label", text: "Workspaces" }));
@@ -359,11 +389,11 @@
           var count = wsCount(w), lbl = count + (count === 1 ? " Link" : " Links");
           listEl.appendChild(prefs.view === "list"
             ? h("a", { class: "link-row ws-row", href: "#/w/" + w.slug },
-                h("span", { class: "ws-avatar", text: w.name.charAt(0).toUpperCase() }),
+                wsMark(w, "ws-avatar"),
                 h("div", { class: "link-main" }, h("b", { text: w.name }), h("span", { class: "muted", text: "/" + w.slug })),
                 h("span", { class: "count", text: lbl }))
             : h("a", { class: "ws-card", href: "#/w/" + w.slug },
-                h("span", { class: "ws-avatar", text: w.name.charAt(0).toUpperCase() }),
+                wsMark(w, "ws-avatar"),
                 h("div", null, h("h3", { text: w.name }), h("p", { class: "muted", text: "/" + w.slug })),
                 h("span", { class: "count", text: lbl })));
         });
@@ -487,7 +517,9 @@
       function openReasons(l) {
         if (l.status === "archived") return [];
         var out = [];
-        var sug = (l.scan_found || []).filter(function (f) { return f && f.fuzzy; });
+        // Nur Vorschläge, die noch nicht als Ziel eingetragen sind (sonst ist es längst erledigt)
+        var haveSvc = (l.link_destinations || []).filter(function (d) { return !d.country; }).map(function (d) { return d.service; });
+        var sug = (l.scan_found || []).filter(function (f) { return f && f.fuzzy && haveSvc.indexOf(f.service) < 0; });
         if (sug.length) out.push(sug.length + (sug.length === 1 ? " Vorschlag wartet" : " Vorschläge warten"));
         if (l.type === "release" || l.type === "prerelease") {
           var have = (l.link_destinations || []).filter(function (d) { return !d.country; }).map(function (d) { return d.service; });
@@ -559,7 +591,7 @@
         ] : []);
       }
       function rowEl(l) {
-        var url = publicUrl(ws.slug, l.slug);
+        var url = linkUrl(ws.slug, l.slug, l.short_code);
         return h("div", { class: "link-row" },
           h("div", { class: "sel-wrap" }, l.cover_url ? h("img", { class: "thumb", src: l.cover_url, alt: "", loading: "lazy" }) : h("div", { class: "thumb ph" }), checkEl(l)),
           h("a", { class: "link-main", href: "#/l/" + l.id },
@@ -577,7 +609,7 @@
             h("a", { class: "btn small", href: "#/l/" + l.id, text: isEditor ? "Bearbeiten" : "Ansehen" })));
       }
       function cardEl(l) {
-        var url = publicUrl(ws.slug, l.slug);
+        var url = linkUrl(ws.slug, l.slug, l.short_code);
         return h("div", { class: "link-card" },
           h("a", { class: "card-cover", href: "#/l/" + l.id, "aria-label": (l.title || l.slug) + (isEditor ? " bearbeiten" : " ansehen") },
             l.cover_url ? h("img", { src: l.cover_url, alt: "", loading: "lazy" }) : h("span", { class: "card-ph", text: (l.title || l.slug || "?").charAt(0).toUpperCase() }),
@@ -739,6 +771,23 @@
     var I = ws.imprint || {};
     var mode = I.name ? "hosted" : ws.imprint_url ? "link" : "std";
     var name = h("input", { value: ws.name || "", maxlength: 80 });
+    var logoUrl = ws.logo_url || "";
+    var logoThumb = h("div", { class: "logo-thumb" });
+    var logoFile = h("input", { type: "file", accept: "image/jpeg,image/png,image/webp", class: "sr", tabindex: "-1" });
+    var logoUp = h("button", { class: "btn small", type: "button", text: "Logo hochladen" });
+    var logoDel = h("button", { class: "linklike", type: "button", text: "Entfernen" });
+    function drawLogo() {
+      logoThumb.innerHTML = "";
+      logoThumb.appendChild(wsMark({ name: name.value || ws.name || "?", logo_url: logoUrl }, "ws-avatar big"));
+      logoDel.hidden = !logoUrl;
+      logoUp.textContent = logoUrl ? "Logo ersetzen" : "Logo hochladen";
+    }
+    logoUp.addEventListener("click", function () { logoFile.click(); });
+    logoDel.addEventListener("click", function () { logoUrl = ""; drawLogo(); });
+    logoFile.addEventListener("change", function () {
+      logoUp.disabled = true; logoUp.textContent = "Lade hoch …";
+      uploadLogoFile(logoFile.files[0], function (url) { logoUrl = url; }).then(function () { logoUp.disabled = false; drawLogo(); });
+    });
     var slugIn = h("input", { value: ws.slug || "", maxlength: 80, autocapitalize: "off", spellcheck: "false" });
     var legal = h("input", { value: ws.legal_name || "", maxlength: 120, placeholder: "leer = " + (ws.name || "Name des Workspace") });
     var imp = h("input", { value: ws.imprint_url || "", type: "url", placeholder: "https://deine-seite.de/impressum" });
@@ -768,21 +817,30 @@
       h("p", { class: "muted small", text: "Wir erstellen daraus dein Impressum und eine passende Datenschutzerklärung – unter " + ME.baseUrl.replace(/^https?:\/\//, "") + "/" + ws.slug + "/impressum." }));
     function sync() { linkBox.hidden = mode !== "link"; hostBox.hidden = mode !== "hosted"; }
     var save = h("button", { class: "btn primary", type: "button", text: "Speichern" });
-    var m = modalBox("Einstellungen – " + ws.name, h("div", { class: "settings" },
-      row("Name", name),
-      row("Workspace-URL", slugIn, "Adresse deiner Links: " + ME.baseUrl.replace(/^https?:\/\//, "") + "/" + ws.slug + "/… Die alte Adresse leitet automatisch auf die neue weiter, bestehende Links und QR-Codes funktionieren weiter."),
-      row("Im Seitenfuß angezeigt als", legal, "„Eine Seite von …“"),
-      h("h3", { class: "sub-head", text: "Impressum & Datenschutz deiner Links" }),
-      h("div", { class: "choices" },
-        opt("std", "Standard von " + ME.brand, "Links verweisen auf Impressum und Datenschutz von " + ME.brand + "."),
-        opt("link", "Meine Website", "Ich habe eigene Seiten und verlinke sie."),
-        opt("hosted", "Hier anlegen", "Ich habe keine eigene Website – " + ME.brand + " zeigt mein Impressum.")),
-      linkBox, hostBox, err,
-      h("div", { class: "modal-actions" }, save)));
-    sync();
+    var card = function (title, sub, kids) {
+      return h("section", { class: "set-card" }, h("header", null, h("h3", { text: title }), sub ? h("p", { class: "muted small", text: sub }) : null), kids);
+    };
+    var m = modalBox("Einstellungen – " + ws.name, h("div", { class: "settings sections" },
+      card("Profil", "So erscheint dieser Workspace im Backend.", h("div", { class: "profile-grid" },
+        h("div", { class: "logo-col" }, logoThumb, h("div", { class: "cover-actions" }, logoUp, logoDel, logoFile),
+          h("p", { class: "hint-text", text: "Quadratisch ist am besten. JPEG, PNG oder WebP." })),
+        h("div", { class: "profile-fields" },
+          row("Name", name),
+          row("Workspace-URL", slugIn, "Deine Links liegen unter " + ME.baseUrl.replace(/^https?:\/\//, "") + "/" + ws.slug + "/… Ändern ist gefahrlos: Die alte Adresse leitet weiter, Links und QR-Codes laufen weiter.")))),
+      card("Anzeige auf den Link-Seiten", "Was Besucher im Seitenfuß deiner Links sehen.",
+        row("Im Seitenfuß angezeigt als", legal, "Erscheint als „Eine Seite von …“. Leer = Name des Workspace.")),
+      card("Impressum & Datenschutz", "Pflichtangaben im Seitenfuß aller Links dieses Workspace.", h("div", null,
+        h("div", { class: "choices" },
+          opt("std", "Standard von " + ME.brand, "Links verweisen auf Impressum und Datenschutz von " + ME.brand + "."),
+          opt("link", "Meine Website", "Ich habe eigene Seiten und verlinke sie."),
+          opt("hosted", "Hier anlegen", "Ich habe keine eigene Website – " + ME.brand + " zeigt mein Impressum.")),
+        linkBox, hostBox)),
+      h("div", { class: "set-save" }, err, save)));
+    sync(); drawLogo();
+    name.addEventListener("input", function () { if (!logoUrl) drawLogo(); });
     save.addEventListener("click", function () {
       err.textContent = ""; save.disabled = true;
-      var body = { name: name.value, slug: slugIn.value, legal_name: legal.value, imprint_url: "", privacy_url: "", imprint: null };
+      var body = { name: name.value, slug: slugIn.value, logo_url: logoUrl, legal_name: legal.value, imprint_url: "", privacy_url: "", imprint: null };
       if (mode === "link") { body.imprint_url = imp.value; body.privacy_url = pri.value; }
       if (mode === "hosted") { body.imprint = {}; Object.keys(f).forEach(function (k) { body.imprint[k] = f[k].value; }); }
       api("workspaces/" + ws.slug, { method: "PUT", body: body })
@@ -1084,6 +1142,7 @@
       redirect_returning: !!(data.settings && data.settings.redirect_returning),
       show_releases: data.settings ? !!data.settings.show_releases : true,
       description: (data.settings && data.settings.description) || "",
+      blocks: (data.link_blocks || []).map(function (b) { return { id: b.id, kind: b.kind, data: b.data || {}, visible: b.visible !== false, clicks: b.clicks || 0, item_clicks: b.item_clicks || [] }; }),
       shows: (data.link_shows || []).map(function (sh) {
         return { starts_on: sh.starts_on, title: sh.title || "", venue: sh.venue || "", ticket_url: sh.ticket_url || "", action_text: sh.action_text || "", visible: sh.visible !== false };
       }),
@@ -1353,6 +1412,24 @@
       upcIn.value = state.upc; isrcIn.value = state.isrc; slugIn.value = state.slug; checkSlug();
     }
 
+    // Je nach Link-Art nur die passenden Felder zeigen (Bio: Name + Profilbild, kein Datum, keine Codes, kein Scanner)
+    function applyTypeUI() {
+      var t = state.type, root = document.querySelector(".editor-form");
+      if (!root) return;
+      var rel = t === "release" || t === "prerelease";
+      var scannable = rel || t === "playlist" || t === "podcast";
+      var q = function (sel) { return root.querySelector(sel); };
+      if (q(".scan-panel")) q(".scan-panel").hidden = !scannable;
+      if (q(".codes-more")) q(".codes-more").hidden = !rel;
+      dateWrap.hidden = !rel;
+      var tl = titleIn.closest(".field") && titleIn.closest(".field").querySelector("label");
+      if (tl) tl.textContent = t === "bio" ? "Name" : "Titel";
+      titleIn.placeholder = t === "bio" ? "Name des Artists oder Labels" : t === "tour" ? "Titel der Tour" : "Songtitel, Playlist-Name …";
+      var al = artistIn.closest(".field");
+      if (al) al.hidden = t === "bio" || t === "tour";
+      var cl = q(".cover-label"); if (cl) cl.textContent = t === "bio" ? "Profilbild" : "Cover";
+      var ch = q(".cover-hint"); if (ch) ch.textContent = t === "bio" ? "Eigenes Bild hochladen (JPEG, PNG, WebP; wird quadratisch zugeschnitten). Erscheint rund oben auf der Seite." : "Kommt beim Scannen automatisch – oder eigenes Bild hochladen (JPEG, PNG, WebP; wird quadratisch zugeschnitten).";
+    }
     var rescanBtn = h("button", { class: "btn small", type: "button", text: "↻ Jetzt nachscannen", onclick: function () {
       rescanBtn.disabled = true; rescanBtn.textContent = "Scanne …";
       api("workspaces/" + ws.slug + "/rescan", { method: "POST", body: { ids: [data.id] } })
@@ -1372,18 +1449,18 @@
         state.type = t[0]; dirty = true;
         typeSeg.querySelectorAll("button").forEach(function (b) { b.classList.remove("on"); });
         e.currentTarget.classList.add("on");
-        dateWrap.hidden = !(state.type === "prerelease" || state.type === "release");
         showsPanel.hidden = state.type !== "tour";
         bioPanel.hidden = state.type !== "bio";
+        applyTypeUI();
         refresh();
       } });
     }));
     function syncType() {
       typeSeg.querySelectorAll("button").forEach(function (b, i) { b.classList.toggle("on", TYPES[i][0] === state.type); });
       dateIn.value = state.release_date || "";
-      dateWrap.hidden = !(state.type === "prerelease" || state.type === "release");
       showsPanel.hidden = state.type !== "tour";
       bioPanel.hidden = state.type !== "bio";
+      applyTypeUI();
     }
     var dateWrap = field("Release-Datum", dateIn, "Bei Pre-Releases läuft bis zu diesem Tag ein Countdown.");
     dateWrap.hidden = !(state.type === "prerelease" || state.type === "release");
@@ -1587,11 +1664,156 @@
     descIn.addEventListener("input", function () { state.description = descIn.value; dirty = true; refresh(); });
     var relCheck = h("input", { type: "checkbox", checked: state.show_releases });
     relCheck.addEventListener("change", function () { state.show_releases = relCheck.checked; dirty = true; refresh(); });
+    // Bio-Baukasten: Blöcke (Link, Social-Icons, Release, Text, Überschrift, Bild) mit Klickzähler je Block
+    var BLOCK_LABEL = { custom_link: "Link", socials: "Social-Icons", release: "Release", heading: "Überschrift", text: "Text", image: "Bild", video: "Embed (Video/Audio)" };
+    var blocksWrap = h("div", { class: "blocks-list" });
+    var wsLinksP = null;
+    function wsLinks() { return wsLinksP || (wsLinksP = api("workspaces/" + encodeURIComponent(ws.slug)).then(function (w) { return w.links || []; }).catch(function () { return []; })); }
+    function newId() { return (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, function (c) { var r = Math.random() * 16 | 0; return (c === "x" ? r : (r & 3 | 8)).toString(16); }); }
+    function blocksChanged() { dirty = true; refresh(); }
+    function addBlock(kind, data) {
+      var b = { id: newId(), kind: kind, data: data || ({ custom_link: { label: "", url: "", service: "" }, socials: { items: [{ service: "instagram", url: "" }] }, release: { link_id: "" }, heading: { text: "" }, text: { text: "" }, image: { url: "", alt: "", href: "" }, video: { url: "", title: "" } })[kind], visible: true, clicks: 0, item_clicks: [] };
+      state.blocks.push(b); return b;
+    }
+    function moveBlock(i, dir) { var j = i + dir; if (j < 0 || j >= state.blocks.length) return; var t = state.blocks[i]; state.blocks[i] = state.blocks[j]; state.blocks[j] = t; drawBlocks(); blocksChanged(); }
+    function textIn(obj, key, ph, max, multi) {
+      var el = h(multi ? "textarea" : "input", { placeholder: ph, maxlength: max, rows: multi ? 3 : undefined });
+      el.value = obj[key] || "";
+      el.addEventListener("input", function () { obj[key] = el.value; blocksChanged(); });
+      return el;
+    }
+    function blockBody(b) {
+      var d = b.data;
+      if (b.kind === "custom_link") {
+        var u = h("input", { placeholder: "https://… (Link einfügen, das Icon wird erkannt)" });
+        u.value = d.url || "";
+        u.addEventListener("input", function () { d.url = u.value.trim(); var svc = detectService(d.url); d.service = svc || ""; blocksChanged(); });
+        u.addEventListener("paste", function () { setTimeout(function () { u.value = extractSource(u.value); d.url = u.value.trim(); d.service = detectService(d.url) || ""; if (!d.label && SVC[d.service]) { d.label = SVC[d.service].label; drawBlocks(); } blocksChanged(); }, 30); });
+        return h("div", { class: "block-fields" }, textIn(d, "label", "Beschriftung, z. B. Tickets", 60), u);
+      }
+      if (b.kind === "socials") {
+        var rows = h("div", { class: "social-rows" });
+        (function drawItems() {
+          rows.innerHTML = "";
+          d.items.forEach(function (it, n) {
+            var sel = h("select", { "aria-label": "Netzwerk" }, ME.services.filter(function (x) { return x.group === "social"; }).map(function (x) { return h("option", { value: x.key, text: x.label, selected: x.key === it.service }); }));
+            sel.addEventListener("change", function () { it.service = sel.value; blocksChanged(); });
+            var url = h("input", { placeholder: "https://…" }); url.value = it.url || "";
+            url.addEventListener("input", function () { it.url = url.value.trim(); var svc = detectService(it.url); if (svc && (SVC[svc] || {}).group === "social") { it.service = svc; sel.value = svc; } blocksChanged(); });
+            var cnt = b.item_clicks && b.item_clicks[n] ? h("span", { class: "muted tiny", text: fmt(b.item_clicks[n]) + " Klicks" }) : null;
+            rows.appendChild(h("div", { class: "social-row" }, sel, url, cnt,
+              h("button", { type: "button", class: "icon-btn", title: "Entfernen", text: "✕", disabled: d.items.length < 2, onclick: function () { d.items.splice(n, 1); drawItems(); blocksChanged(); } })));
+          });
+          rows.appendChild(h("button", { type: "button", class: "chip-btn", text: "+ Icon", onclick: function () { d.items.push({ service: "tiktok", url: "" }); drawItems(); blocksChanged(); } }));
+        })();
+        return rows;
+      }
+      if (b.kind === "release" && d.auto) {
+        var cnt = h("select", { "aria-label": "Anzahl" }, [3, 6, 9, 12, 24].map(function (n) { return h("option", { value: n, text: n + " neueste Releases", selected: n === (d.count || 6) }); }));
+        cnt.addEventListener("change", function () { d.count = parseInt(cnt.value, 10); blocksChanged(); });
+        return h("div", { class: "block-fields" }, cnt, h("p", { class: "muted tiny", text: "Automatisch: neue Releases erscheinen hier von selbst, nichts von Hand anlegen. Klicks werden je Platz gezählt." }));
+      }
+      if (b.kind === "release") {
+        var rsel = h("select", { "aria-label": "Release" }, h("option", { value: "", text: "Lade Releases …" }));
+        wsLinks().then(function (list) {
+          rsel.innerHTML = "";
+          rsel.appendChild(h("option", { value: "", text: "Release wählen …" }));
+          list.filter(function (l) { return l.type !== "bio" && l.id !== data.id; }).forEach(function (l) {
+            rsel.appendChild(h("option", { value: l.id, text: [l.artist, l.title].filter(Boolean).join(" – ") + (l.status === "published" ? "" : " (Entwurf)"), selected: l.id === d.link_id }));
+          });
+        });
+        rsel.addEventListener("change", function () { d.link_id = rsel.value; blocksChanged(); });
+        return h("div", { class: "block-fields" }, rsel, h("p", { class: "muted tiny", text: "Nur veröffentlichte Releases erscheinen auf der Seite." }));
+      }
+      if (b.kind === "heading") return h("div", { class: "block-fields" }, textIn(d, "text", "Überschrift, z. B. Neu", 80));
+      if (b.kind === "text") return h("div", { class: "block-fields" }, textIn(d, "text", "Text", 600, true));
+      if (b.kind === "video") {
+        var vu = h("input", { placeholder: "YouTube, Vimeo, Spotify, SoundCloud, Apple Music oder Deezer-Link" });
+        vu.value = d.url || "";
+        vu.addEventListener("input", function () { d.url = vu.value.trim(); blocksChanged(); });
+        vu.addEventListener("paste", function () { setTimeout(function () { vu.value = extractSource(vu.value); d.url = vu.value.trim(); blocksChanged(); }, 30); });
+        return h("div", { class: "block-fields" }, vu, textIn(d, "title", "Optionaler Titel über dem Player", 80),
+          h("p", { class: "muted tiny", text: "Der Player lädt erst nach dem Antippen (kein Datenabfluss beim Seitenaufruf). Das Antippen zählt als Klick." }));
+      }
+      var up = h("button", { type: "button", class: "btn small", text: d.url ? "Bild ersetzen" : "Bild hochladen" });
+      var file = h("input", { type: "file", accept: "image/jpeg,image/png,image/webp", class: "sr", tabindex: "-1" });
+      up.addEventListener("click", function () { file.click(); });
+      file.addEventListener("change", function () { uploadImage(file.files[0], up, "Bild hochladen", false, function (url) { d.url = url; file.value = ""; drawBlocks(); blocksChanged(); }, 1200); });
+      var thumb = d.url ? h("img", { class: "block-thumb", src: d.url, alt: "" }) : null;
+      return h("div", { class: "block-fields" }, h("div", { class: "block-img-row" }, thumb, up, file), textIn(d, "alt", "Bildbeschreibung (für Screenreader)", 120), textIn(d, "href", "Optional: Link beim Antippen, https://…", 1000));
+    }
+    function drawBlocks() {
+      blocksWrap.innerHTML = "";
+      if (!state.blocks.length) blocksWrap.appendChild(h("p", { class: "muted small", text: "Noch keine Blöcke. Unten Links einfügen oder Blöcke hinzufügen." }));
+      state.blocks.forEach(function (b, i) {
+        blocksWrap.appendChild(h("div", { class: "block-card" + (b.visible ? "" : " off") },
+          h("div", { class: "block-head" },
+            h("b", { text: BLOCK_LABEL[b.kind] || b.kind }),
+            h("span", { class: "block-clicks", title: "Klicks der letzten 30 Tage", text: b.clicks ? fmt(b.clicks) + " Klicks" : "" }),
+            h("span", { class: "block-actions" },
+              h("button", { type: "button", class: "icon-btn", title: "Nach oben", text: "↑", disabled: i === 0, onclick: function () { moveBlock(i, -1); } }),
+              h("button", { type: "button", class: "icon-btn", title: "Nach unten", text: "↓", disabled: i === state.blocks.length - 1, onclick: function () { moveBlock(i, 1); } }),
+              h("button", { type: "button", class: "icon-btn", title: b.visible ? "Ausblenden" : "Einblenden", text: b.visible ? "Aktiv" : "Aus", onclick: function () { b.visible = !b.visible; drawBlocks(); blocksChanged(); } }),
+              h("button", { type: "button", class: "icon-btn", title: "Löschen", text: "✕", onclick: function () { state.blocks.splice(i, 1); drawBlocks(); blocksChanged(); } }))),
+          blockBody(b)));
+      });
+    }
+    // Schnell-Anlage: Links einfügen (einer pro Zeile, optional „Text https://…“) – Social-Profile werden zur Icon-Leiste, der Rest zu Link-Blöcken
+    var quickIn = h("textarea", { rows: 4, placeholder: "Links hier einfügen, einer pro Zeile\nInstagram, TikTok, Spotify-Profil, Tickets …\nMit eigenem Text: Tickets https://…", "aria-label": "Links einfügen" });
+    function quickAdd() {
+      var lines = quickIn.value.split(/\n+/), added = 0;
+      lines.forEach(function (line) {
+        var m = line.match(/https:\/\/\S+/); if (!m) return;
+        var url = m[0].replace(/[),.;]+$/, ""), text = line.replace(m[0], "").replace(/[:\-–|]+\s*$/, "").trim().slice(0, 60);
+        var svc = detectService(url), info = SVC[svc] || null;
+        if (info && info.group === "social" && !text) {
+          var soc = state.blocks.filter(function (b) { return b.kind === "socials"; })[0] || addBlock("socials", { items: [] });
+          if (!soc.data.items.some(function (it) { return it.url === url; })) { soc.data.items.push({ service: svc, url: url }); added++; }
+        } else {
+          var host = ""; try { host = new URL(url).hostname.replace(/^www\./, ""); } catch (e) {}
+          addBlock("custom_link", { label: text || (info && info.label) || host || "Link", url: url, service: svc || "" }); added++;
+        }
+      });
+      if (!added) { toast("Kein Link mit https:// gefunden", "err"); return; }
+      quickIn.value = ""; drawBlocks(); blocksChanged(); toast(added + (added === 1 ? " Block angelegt" : " Blöcke angelegt"));
+    }
+    var fromDestBtn = h("button", { type: "button", class: "btn small", text: "Aus bisherigen Links übernehmen", onclick: function () {
+      state.destinations.filter(function (x) { return x.url; }).forEach(function (x) {
+        var info = SVC[x.service] || {};
+        if (info.group === "social") { var soc = state.blocks.filter(function (b) { return b.kind === "socials"; })[0] || addBlock("socials", { items: [] }); soc.data.items.push({ service: x.service, url: x.url }); }
+        else addBlock("custom_link", { label: x.label || info.label || "Link", url: x.url, service: x.service === "custom" ? "" : x.service });
+      });
+      if (state.show_releases) addBlock("release", { auto: true, count: 6 });
+      drawBlocks(); blocksChanged();
+    } });
+    function latestReleases(list, n) { return list.filter(function (l) { return l.status === "published" && ["release", "prerelease"].indexOf(l.type) >= 0 && l.id !== data.id; }).slice(0, n); }
+    var addBar = h("div", { class: "block-add" }, ["custom_link", "socials", "release", "video", "heading", "text", "image"].map(function (k) {
+      return h("button", { type: "button", class: "chip-btn", text: "+ " + BLOCK_LABEL[k], onclick: function () { addBlock(k); drawBlocks(); blocksChanged(); } });
+    }));
+    var latestBtn = h("button", { type: "button", class: "btn small", text: "Release-Liste automatisch", title: "Zeigt die neuesten Releases des Workspace, ohne sie einzeln anzulegen", onclick: function () {
+      addBlock("release", { auto: true, count: 6 }); drawBlocks(); blocksChanged();
+    } });
+    var allBtn = h("button", { type: "button", class: "btn small", text: "Alle Releases einzeln einfügen", onclick: function () {
+      wsLinks().then(function (list) {
+        var have = state.blocks.filter(function (b) { return b.kind === "release"; }).map(function (b) { return b.data.link_id; });
+        var add = latestReleases(list, 40).filter(function (l) { return have.indexOf(l.id) < 0; });
+        if (!add.length) { toast("Keine weiteren veröffentlichten Releases gefunden"); return; }
+        add.forEach(function (l) { addBlock("release", { link_id: l.id }); }); drawBlocks(); blocksChanged(); toast(add.length + " Releases eingefügt");
+      });
+    } });
+    state._rel = {};
+    if (state.type === "bio" || state.blocks.length) wsLinks().then(function (list) { list.forEach(function (l) { state._rel[l.id] = l; }); refresh(); });
+    drawBlocks();
     var bioPanel = h("section", { class: "panel" },
       h("h2", null, h("span", { class: "step", text: "★" }), "Bio-Seite"),
       field("Beschreibung", descIn),
-      h("label", { class: "check" }, relCheck, h("span", { text: "Neueste Releases dieses Workspace automatisch anzeigen" })),
-      h("p", { class: "muted small", text: "Social-Profile (Instagram, TikTok …) aus „Dienste & Buttons“ erscheinen als Icon-Leiste oben, alles andere als Buttons. Das Cover wird als rundes Profilbild genutzt." }));
+      h("h3", { class: "blocks-title", text: "Blöcke" }),
+      h("p", { class: "muted small", text: "Die Seite besteht aus Blöcken in dieser Reihenfolge. Jeder Klick wird je Block gezählt (auch je Social-Icon) und läuft durch dein Pixel-Tracking." }),
+      blocksWrap, addBar,
+      h("div", { class: "quick-add" }, h("label", { text: "Schnell-Anlage" }), quickIn,
+        h("div", { class: "quick-actions" }, h("button", { type: "button", class: "btn small primary", text: "Blöcke erzeugen", onclick: quickAdd }), latestBtn, allBtn, state.destinations.some(function (x) { return x.url; }) ? fromDestBtn : null)),
+      h("label", { class: "check" }, relCheck, h("span", { text: "Ohne Blöcke: neueste Releases automatisch anzeigen" })),
+      h("p", { class: "muted small", text: "Sobald Blöcke angelegt sind, ersetzen sie die bisherigen „Dienste & Buttons“ auf der Bio-Seite. Das Cover wird als rundes Profilbild genutzt." }));
     bioPanel.hidden = state.type !== "bio";
 
     // Erweitert: Tags, Fallback, Social Card, Wiederkehrende Besucher
@@ -1650,6 +1872,7 @@
         settings: { redirect_returning: state.redirect_returning, show_releases: state.show_releases, description: state.description },
         shows: state.type === "tour" ? state.shows : [],
         destinations: state.destinations,
+        blocks: state.type === "bio" ? state.blocks.map(function (b) { return { id: b.id, kind: b.kind, data: b.data, visible: b.visible }; }) : [],
       };
       api(isNew ? "links" : "links/" + data.id, { method: isNew ? "POST" : "PUT", body: body })
         .then(function (saved) {
@@ -1661,7 +1884,7 @@
         .then(function () { saveBtn.disabled = false; });
     }
 
-    var url = data.id ? publicUrl(ws.slug, data.slug) : null;
+    var url = data.id ? linkUrl(ws.slug, data.slug, data.short_code) : null;
     var share = url ? h("div", { class: "share" },
       h("code", { text: url.replace(/^https?:\/\//, "") }),
       h("button", { class: "btn small", type: "button", text: "Kopieren", onclick: function () { copy(url); } }),
@@ -1757,7 +1980,7 @@
         share),
       h("div", { class: "editor" },
         tabbed(h("div", { class: "editor-form" },
-          h("section", { class: "panel" },
+          h("section", { class: "panel scan-panel" },
             h("h2", null, h("span", { class: "step", text: "1" }), "Link einfügen"),
             h("p", { class: "muted small", text: "Einfach einfügen – Titel, Cover, Artist und alle auffindbaren Dienste kommen automatisch." }),
             srcBox, srcHint, scanResult, scanNotes,
@@ -1776,10 +1999,10 @@
             h("h2", null, h("span", { class: "step", text: "3" }), "Details"),
             isNew ? h("p", { class: "muted small type-note" }, "Art: ", h("b", { text: TYPE_LABEL[state.type] || state.type }), " – ", h("button", { class: "linklike", type: "button", text: "ändern", onclick: function (e) { e.currentTarget.parentNode.replaceWith(field("Art des Links", typeSeg)); } })) : field("Art des Links", typeSeg, "Z. B. von Pre-Release auf Release umstellen, sobald der Song erschienen ist."),
             h("div", { class: "grid2" }, field("Titel", titleIn), field("Artist", artistIn)),
-            h("div", { class: "cover-field" }, coverThumb, h("div", { class: "cover-edit" }, h("label", { text: "Cover" }), h("p", { class: "hint-text", text: "Kommt beim Scannen automatisch – oder eigenes Bild hochladen (JPEG, PNG, WebP; wird quadratisch zugeschnitten)." }),
+            h("div", { class: "cover-field" }, coverThumb, h("div", { class: "cover-edit" }, h("label", { class: "cover-label", text: "Cover" }), h("p", { class: "hint-text cover-hint", text: "Kommt beim Scannen automatisch – oder eigenes Bild hochladen (JPEG, PNG, WebP; wird quadratisch zugeschnitten)." }),
                 h("div", { class: "cover-actions" }, coverUpBtn, coverRemoveBtn), coverFile)),
             dateWrap,
-            h("details", { class: "more" }, h("summary", { text: "Codes (UPC / ISRC)" }), h("div", { class: "grid2" }, field("UPC", upcIn), field("ISRC", isrcIn)))),
+            h("details", { class: "more codes-more" }, h("summary", { text: "Codes (UPC / ISRC)" }), h("div", { class: "grid2" }, field("UPC", upcIn), field("ISRC", isrcIn)))),
           h("section", { class: "panel" },
             h("h2", null, h("span", { class: "step", text: "4" }), "Dienste & Buttons"),
             h("div", { class: "any-link" }, anyLink, h("span", { class: "muted small", text: "Beliebigen Link einfügen – der Dienst wird automatisch erkannt." })),
@@ -1807,7 +2030,7 @@
           h("div", { class: "phone-frame" }, frame),
           sharePanel,
           stats))
-    ], { slug: ws.slug, name: ws.name, role: data.my_role, section: isNew ? "new" : "edit" });
+    ], { slug: ws.slug, name: ws.name, role: data.my_role, section: isNew ? "new" : "edit" }).then(function (r) { applyTypeUI(); return r; });
   }
 
   // Editor in Reiter aufteilen: Inhalt, Dienste, Design, Erweitert (Aktionsleiste bleibt immer sichtbar)
@@ -1837,7 +2060,8 @@
   // Vorschau mit denselben Styles wie die echte Landingpage
   function previewHtml(s) {
     var isBio = s.type === "bio";
-    var dests = s.destinations.filter(function (d) { return d.url; });
+    var blockMode = isBio && s.blocks && s.blocks.length > 0;
+    var dests = blockMode ? [] : s.destinations.filter(function (d) { return d.url; });
     var socials = isBio ? dests.filter(function (d) { return (SVC[d.service] || {}).group === "social"; }) : [];
     var buttons = isBio ? dests.filter(function (d) { return (SVC[d.service] || {}).group !== "social"; }) : dests;
     function icon(key, size) { return '<svg viewBox="0 0 24 24" width="' + size + '" height="' + size + '" fill="currentColor"><path d="' + esc((SVC[key] || SVC.custom || {}).icon || "") + '"/></svg>'; }
@@ -1869,11 +2093,40 @@
         }).join("") + "</nav>" : "");
     } else {
       var cover = s.cover_url ? '<img class="cover" src="' + esc(s.cover_url) + '" alt="">' : '<div class="cover cover-fallback"></div>';
-      head = '<div class="cover-wrap">' + cover + (chip ? '<span class="chip">' + chip + "</span>" : "") + "</div>" +
+      head = '<div class="cover-wrap">' + cover + "</div>" + (chip ? '<p class="chip-row"><span class="chip">' + chip + "</span></p>" : "") +
         "<h1>" + esc(s.title || "Titel") + "</h1>" + (s.artist ? '<p class="artist">' + esc(s.artist) + "</p>" : "");
     }
     var bgUrl = s.bg_src === "image" ? s.bg_image : s.bg_src === "cover" ? s.cover_url : "";
-    var releasesHint = isBio && s.show_releases ? '<p class="choose">Neueste Releases</p><p class="sub">Erscheinen hier automatisch</p>' : "";
+    var blockHtml = "";
+    if (blockMode) {
+      var dark = s.scheme === "dark" || s.scheme === "glass";
+      blockHtml = '<div class="blocks">' + s.blocks.filter(function (b) { return b.visible; }).map(function (b) {
+        var d = b.data;
+        if (b.kind === "heading") return d.text ? '<p class="choose block-heading">' + esc(d.text) + "</p>" : "";
+        if (b.kind === "text") return d.text ? '<p class="bio-text block-text">' + esc(d.text) + "</p>" : "";
+        if (b.kind === "socials") return '<nav class="socials block-socials">' + d.items.filter(function (it) { return it.url; }).map(function (it) {
+          var info = SVC[it.service] || {}; return '<a style="--svc-ink:' + (dark ? (lumDark(info.color) ? "#F5F6FB" : info.color) : info.ink) + '">' + icon(it.service, 22) + "</a>";
+        }).join("") + "</nav>";
+        if (b.kind === "custom_link") {
+          if (!d.url) return "";
+          var info2 = SVC[d.service] || SVC.custom || { color: "#64748b" };
+          return '<nav class="services block-link"><a class="svc" style="--svc:' + info2.color + ';--svc-fg:' + (info2.fg || "#fff") + ';--svc-ink:' + (dark ? (lumDark(info2.color) ? "#F5F6FB" : info2.color) : (info2.ink || info2.color)) + '"><span class="svc-badge">' + icon(d.service || "custom", 22) +
+            '</span><span class="svc-name">' + esc(d.label || "Link") + '</span><span class="svc-action">Öffnen</span></a></nav>';
+        }
+        if (b.kind === "release" && d.auto) {
+          var autoList = Object.keys(s._rel || {}).map(function (k) { return s._rel[k]; }).filter(function (l) { return l.status === "published" && ["release", "prerelease", "playlist"].indexOf(l.type) >= 0; }).slice(0, d.count || 6);
+          return '<div class="releases block-releases">' + autoList.map(function (r) { return '<a class="rel">' + (r.cover_url ? '<img src="' + esc(r.cover_url) + '" alt="">' : '<span class="rel-ph"></span>') + "<b>" + esc(r.title || r.slug) + "</b>" + (r.artist ? "<small>" + esc(r.artist) + "</small>" : "") + "</a>"; }).join("") + "</div>";
+        }
+        if (b.kind === "release") {
+          var r = (s._rel || {})[d.link_id]; if (!r) return "";
+          return '<div class="releases block-release"><a class="rel">' + (r.cover_url ? '<img src="' + esc(r.cover_url) + '" alt="">' : '<span class="rel-ph"></span>') + "<b>" + esc(r.title || r.slug) + "</b>" + (r.artist ? "<small>" + esc(r.artist) + "</small>" : "") + "</a></div>";
+        }
+        if (b.kind === "video") return d.url ? '<div class="block-video is-audio"><a class="video-play"><span class="video-btn"></span><span class="video-title">' + esc(d.title || "Abspielen") + "</span></a></div>" : "";
+        if (b.kind === "image") return /^https:\/\//.test(d.url || "") ? '<figure class="block-img"><img src="' + esc(d.url) + '" alt=""></figure>' : "";
+        return "";
+      }).join("") + "</div>";
+    }
+    var releasesHint = isBio && s.show_releases && !blockMode ? '<p class="choose">Neueste Releases</p><p class="sub">Erscheinen hier automatisch</p>' : "";
     return '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
       '<link rel="stylesheet" href="/assets/styles.css"><style>:root{--accent:' + esc(s.accent) + '}body{padding:18px 12px}.card{animation:none}</style></head>' +
       '<body class="style-' + esc(s.style) + ' scheme-' + (s.scheme === "light" ? "light" : "dark") + (s.scheme === "glass" ? " scheme-glass" : "") + ' type-' + esc(s.type) + '">' +
@@ -1882,7 +2135,7 @@
       (showHtml ? '<p class="choose">Tourdaten</p><div class="shows">' + showHtml + "</div>" : "") +
       (rows ? (isBio ? "" : '<p class="choose">' + (s.type === "prerelease" ? "Folge vorab auf" : s.type === "tour" ? "Weitere Links" : "Wähle deinen Dienst") + "</p>") +
         '<nav class="services">' + rows + "</nav>" : (showHtml || isBio ? "" : '<p class="empty">Noch keine Dienste</p>')) +
-      releasesHint + "</main></body></html>";
+      blockHtml + releasesHint + "</main></body></html>";
   }
 
   // QR-Code als SVG anzeigen und herunterladen (SVG für Druck, PNG für Social/Web)

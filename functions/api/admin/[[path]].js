@@ -11,6 +11,7 @@ import { scan, detectInput, serviceFromUrl } from "../../_lib/scan.js";
 import { scanCache } from "../../_lib/scan-cache.js";
 import { nextRescan, runRescan } from "../../_lib/rescan.js";
 import { SERVICES, GROUPS } from "../../_lib/services.js";
+import { sanitizeBlocks } from "../../_lib/blocks.js";
 import { validateCustomHost, validateShortCode, checkDns, cnameTarget, pagesEnabled, pagesAddDomain, pagesGetDomain, pagesRemoveDomain, clearHostCache } from "../../_lib/domains.js";
 
 const SLUG = /^[a-z0-9][a-z0-9-]{0,79}$/;
@@ -280,7 +281,7 @@ async function listWorkspaces(env, access) {
     if (!ids.length) return [];
     filter = `&id=in.(${ids.join(",")})`;
   }
-  const rows = await select(env, "workspaces", `select=id,slug,name,created_at,links(count)${filter}&order=name.asc`);
+  const rows = await select(env, "workspaces", `select=id,slug,name,logo_url,created_at,links(count)${filter}&order=name.asc`);
   return rows.map((w) => ({ ...w, my_role: roleIn(access, w.id) }));
 }
 
@@ -314,6 +315,14 @@ async function updateWorkspace(env, slug, body) {
   const imp = url(body.imprint_url, "imprint_url");
   const pri = url(body.privacy_url, "privacy_url");
   if (!imp.ok || !pri.ok) return fail(400, "Bitte eine vollständige Adresse mit https:// eingeben.", !imp.ok ? imp.field : pri.field);
+  // Logo: nur eigene hochgeladene Bilder (Storage-Bucket „covers“) oder leer = entfernen
+  let logo = ws.logo_url ?? null;
+  if (body.logo_url !== undefined) {
+    const l = clean(body.logo_url, 500);
+    const base = `${(env.SUPABASE_URL || "").trim().replace(/\/+$/, "")}/storage/v1/object/public/covers/`;
+    if (l && !l.startsWith(base)) return fail(400, "Bitte das Logo über „Logo hochladen“ hinzufügen.", "logo_url");
+    logo = l;
+  }
   // Workspace-URL (Kurzname) ändern: alte URL bleibt als Weiterleitung gültig
   let newSlug = ws.slug;
   if (typeof body.slug === "string" && body.slug.trim()) {
@@ -343,7 +352,7 @@ async function updateWorkspace(env, slug, body) {
     await insert(env, "workspace_slug_aliases", [{ slug: ws.slug, workspace_id: ws.id }]);
   }
   await update(env, "workspaces", `id=eq.${ws.id}`, {
-    name, slug: newSlug, legal_name: clean(body.legal_name, 120),
+    name, slug: newSlug, logo_url: logo, legal_name: clean(body.legal_name, 120),
     imprint_url: imprint ? null : imp.v, privacy_url: imprint ? null : pri.v, imprint,
   });
   if (newSlug !== ws.slug) clearHostCache();
@@ -721,7 +730,7 @@ async function testTracking(env, ws, request, body) {
 }
 
 async function getWorkspace(env, slug, myRole) {
-  const [ws] = await select(env, "workspaces", `select=id,slug,name,plan,legal_name,imprint_url,privacy_url,imprint,channels(id,code,name,kind,position),workspace_domains(id,host,status,checked_at)&slug=eq.${encodeURIComponent(slug)}`);
+  const [ws] = await select(env, "workspaces", `select=id,slug,name,plan,logo_url,legal_name,imprint_url,privacy_url,imprint,channels(id,code,name,kind,position),workspace_domains(id,host,status,checked_at)&slug=eq.${encodeURIComponent(slug)}`);
   if (!ws) return fail(404, "Workspace nicht gefunden.");
   ws.channels = (ws.channels || []).sort((a, b) => a.code.localeCompare(b.code));
   const links = await select(
@@ -739,11 +748,21 @@ async function getLink(env, id, myRole) {
   const [link] = await select(
     env,
     "links",
-    `select=*,workspaces(id,slug,name,workspace_domains(host,status),channels(id,code,name,kind)),link_destinations(id,service,label,url,country,position,source),link_shows(id,starts_on,title,venue,ticket_url,action_text,visible)&id=eq.${id}`
+    `select=*,workspaces(id,slug,name,workspace_domains(host,status),channels(id,code,name,kind)),link_destinations(id,service,label,url,country,position,source),link_shows(id,starts_on,title,venue,ticket_url,action_text,visible),link_blocks(id,position,kind,data,visible)&id=eq.${id}`
   );
   if (!link) return fail(404, "Link nicht gefunden.");
   link.link_destinations.sort((a, b) => (a.position ?? 999) - (b.position ?? 999));
   link.link_shows = (link.link_shows || []).sort((a, b) => a.starts_on.localeCompare(b.starts_on));
+  link.link_blocks = (link.link_blocks || []).sort((a, b) => (a.position ?? 0) - (b.position ?? 0));
+  // Klicks je Block (30 Tage); bei Icon-Leisten zusätzlich je Icon
+  const blockClicks = link.type === "bio" && link.link_blocks.length
+    ? await rpc(env, "rlsd_block_clicks", { p_link: id, p_since: new Date(Date.now() - 30 * 864e5).toISOString() }).catch(() => [])
+    : [];
+  for (const b of link.link_blocks) {
+    const rows = (blockClicks || []).filter((r) => r.block_id === b.id);
+    b.clicks = rows.reduce((n, r) => n + Number(r.clicks || 0), 0);
+    if (b.kind === "socials" || (b.kind === "release" && b.data?.auto)) b.item_clicks = (b.kind === "socials" ? b.data.items || [] : Array.from({ length: b.data.count || 6 })).map((_, i) => Number(rows.find((r) => r.item === i)?.clicks || 0));
+  }
   if (link.workspaces?.channels) link.workspaces.channels.sort((a, b) => a.code.localeCompare(b.code));
   const [totals] = await select(env, "link_totals_30d", `select=*&link_id=eq.${id}`);
   const byService = await select(env, "link_clicks_by_service_30d", `select=service,clicks&link_id=eq.${id}&order=clicks.desc`);
@@ -848,6 +867,9 @@ function validateLink(body) {
 
 async function saveLink(env, id, body) {
   const { errors, link, destinations, shows } = validateLink(body || {});
+  // Bio-Blöcke nur ersetzen, wenn der Editor sie mitschickt
+  const blockCheck = Array.isArray(body?.blocks) ? sanitizeBlocks(body.blocks) : null;
+  if (blockCheck) errors.push(...blockCheck.errors);
   if (errors.length) return json({ error: errors[0][1], field: errors[0][0], errors }, 400);
 
   let saved;
@@ -867,6 +889,10 @@ async function saveLink(env, id, body) {
   }
   if (shows.length) {
     await insert(env, "link_shows", shows.map((sh) => ({ ...sh, link_id: saved.id })));
+  }
+  if (blockCheck) {
+    await remove(env, "link_blocks", `link_id=eq.${saved.id}`);
+    if (blockCheck.blocks.length && link.type === "bio") await insert(env, "link_blocks", blockCheck.blocks.map((b) => ({ ...b, link_id: saved.id })));
   }
   return json(saved, id ? 200 : 201);
 }
