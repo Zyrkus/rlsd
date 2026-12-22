@@ -1,4 +1,4 @@
-import { pickDestinations, serviceInfo, iconSvg } from "./services.js";
+import { pickDestinations, serviceInfo, iconSvg, SERVICES, GROUPS } from "./services.js";
 import { renderBlocks } from "./blocks.js";
 
 export const esc = (s) =>
@@ -330,6 +330,16 @@ export function renderHome({ brand, contactEmail, operator = "" }) {
   const svcs = ["spotify", "apple_music", "youtube_music", "deezer", "amazon_music", "tidal", "soundcloud", "beatport", "bandcamp", "audiomack", "shazam", "bandsintown"]
     .map((k) => `<span style="--c:${serviceInfo(k).ink}">${iconSvg(k, 18)}${esc(serviceInfo(k).label)}</span>`)
     .join("");
+  const allSvcs = Object.keys(GROUPS)
+    .map((g) => {
+      const items = Object.keys(SERVICES)
+        .filter((k) => SERVICES[k].group === g)
+        .sort((a, b) => SERVICES[a].order - SERVICES[b].order)
+        .map((k) => `<span style="--c:${serviceInfo(k).ink || serviceInfo(k).color}">${iconSvg(k, 16)}${esc(serviceInfo(k).label)}</span>`)
+        .join("");
+      return items ? `<div class="svc-group"><h4>${esc(GROUPS[g])}</h4><div>${items}</div></div>` : "";
+    })
+    .join("");
   const row = (k) => {
     const i = serviceInfo(k);
     return `<div class="phone-row" style="--c:${i.color};--fg:${i.fg}"><i>${iconSvg(k, 15)}</i>${esc(i.label)}<b>Play</b></div>`;
@@ -380,7 +390,8 @@ export function renderHome({ brand, contactEmail, operator = "" }) {
   </div>
 </section>
 
-<section class="services-strip" aria-label="Unterstützte Dienste"><p>Funktioniert mit</p><div>${svcs}</div></section>
+<section class="services-strip" aria-label="Unterstützte Dienste"><p>Funktioniert mit</p><div>${svcs}</div>
+  <details class="all-svcs"><summary>Alle ${Object.keys(SERVICES).length} Ziele anzeigen</summary><div class="svc-groups">${allSvcs}</div></details></section>
 
 <section class="stats" aria-label="Auf einen Blick">
   <div><b>16</b><span>Musikdienste, dazu Podcast, Tickets &amp; Social</span></div>
