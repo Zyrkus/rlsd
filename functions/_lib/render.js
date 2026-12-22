@@ -240,7 +240,7 @@ export function renderHome({ brand, contactEmail, operator = "" }) {
     ["share", "Kanal-Links und QR-Codes", "Für jeden Kanal ein eigener Link (z. B. /song/ig oder /song/01) mit QR-Code. So siehst du, ob Story, Anzeige, Flyer oder Newsletter geklickt wird. Gedruckte QR-Codes laufen nie ins Leere."],
     ["link", "Kurzlinks und eigene Domain", "Jeder Link hat einen Kurzcode (rlsd.me/abc234), der sich ändern lässt, der alte bleibt gültig. Label-Pakete bekommen eigene Domains wie link.deinlabel.de."],
     ["globe", "Länderspezifische Ziele", "Eigener Spotify-Link für Österreich, andere Ziele je Land. Dazu lässt sich die Reihenfolge der Dienste festlegen."],
-    ["brush", "Eigenes Design", "39 Dienste mit Original-Logos, vier Button-Stile (Karten, Markenfarbe, Minimal, Pille), hell oder dunkel, Cover als Hintergrund, eigenes Logo, Social Card für WhatsApp, Instagram und Co."],
+    ["brush", "Eigenes Design", "16 Musikdienste, 6 Podcast-Apps, Ticket- und Social-Ziele mit Original-Logos, vier Button-Stile (Karten, Markenfarbe, Minimal, Pille), hell oder dunkel, Cover als Hintergrund, eigenes Logo, Social Card für WhatsApp, Instagram und Co."],
     ["return", "Wiederkehrende Fans direkt weiterleiten", "Wer schon einmal Spotify gewählt hat, kann beim nächsten Mal sofort dorthin springen. Weniger Klicks, mehr Streams."],
     ["stack", "Import und Ordnung", "Sammel-Import bestehender Links, Tags, Suche, Archiv und eine Ersatz-URL, falls ein Link mal nicht erreichbar ist."],
   ]);
@@ -380,10 +380,10 @@ export function renderHome({ brand, contactEmail, operator = "" }) {
   </div>
 </section>
 
-<section class="services-strip" aria-label="Unterstützte Dienste"><p>39 Dienste, darunter</p><div>${svcs}</div></section>
+<section class="services-strip" aria-label="Unterstützte Dienste"><p>Funktioniert mit</p><div>${svcs}</div></section>
 
 <section class="stats" aria-label="Auf einen Blick">
-  <div><b>39</b><span>Dienste mit Logo</span></div>
+  <div><b>16</b><span>Musikdienste, dazu Podcast, Tickets &amp; Social</span></div>
   <div><b>7</b><span>Link-Arten</span></div>
   <div><b>2</b><span>Werbenetzwerke: Meta &amp; TikTok</span></div>
   <div><b>0</b><span>gespeicherte IP-Adressen</span></div>
