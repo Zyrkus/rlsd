@@ -70,7 +70,7 @@
     [/(^|\.)pandora\.com$/, "pandora"], [/(^|\.)audiomack\.com$/, "audiomack"], [/(^|\.)napster\.com$/, "napster"],
     [/(^|\.)shazam\.com$/, "shazam"], [/(^|\.)pocketcasts\.com$|^pca\.st$/, "pocket_casts"], [/(^|\.)overcast\.fm$/, "overcast"],
     [/(^|\.)castbox\.fm$/, "castbox"], [/(^|\.)podcastaddict\.com$/, "podcast_addict"], [/(^|\.)audible\.[a-z.]+$/, "audible"],
-    [/(^|\.)bandsintown\.com$/, "bandsintown"], [/(^|\.)songkick\.com$/, "songkick"], [/(^|\.)ticketmaster\.[a-z.]+$/, "ticketmaster"],
+    [/(^|\.)bandsintown\.com$/, "bandsintown"], [/(^|\.)songkick\.com$/, "songkick"], [/(^|\.)ticketmaster\.[a-z.]+$/, "ticketmaster"], [/(^|\.)eventim(-light)?\.[a-z.]+$/, "eventim"],
     [/(^|\.)eventim\.[a-z.]+$|(^|\.)reservix\.de$|(^|\.)dice\.fm$/, "tickets"], [/(^|\.)instagram\.com$/, "instagram"],
     [/(^|\.)tiktok\.com$/, "tiktok"], [/(^|\.)facebook\.com$/, "facebook"], [/(^|\.)x\.com$|(^|\.)twitter\.com$/, "x"],
     [/(^|\.)threads\.(net|com)$/, "threads"], [/(^|\.)snapchat\.com$/, "snapchat"], [/(^|\.)twitch\.tv$/, "twitch"],

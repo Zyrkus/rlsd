@@ -82,7 +82,7 @@ const HOSTS = [
   [/(^|\.)audible\.[a-z.]+$/, "audible"],
   [/(^|\.)bandsintown\.com$/, "bandsintown"],
   [/(^|\.)songkick\.com$/, "songkick"],
-  [/(^|\.)ticketmaster\.[a-z.]+$/, "ticketmaster"],
+  [/(^|\.)ticketmaster\.[a-z.]+$/, "ticketmaster"], [/(^|\.)eventim(-light)?\.[a-z.]+$/, "eventim"],
   [/(^|\.)eventim\.[a-z.]+$|(^|\.)reservix\.de$|(^|\.)dice\.fm$|(^|\.)tixforgigs\.com$/, "tickets"],
   [/(^|\.)instagram\.com$/, "instagram"],
   [/(^|\.)tiktok\.com$/, "tiktok"],
