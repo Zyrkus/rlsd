@@ -30,13 +30,23 @@ const DIRECT_ALIAS = { apple: "apple_music", amazon: "amazon_music", ytmusic: "y
 const CODE = /^[a-z0-9]{2,12}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
+const safeDecode = (p) => { try { return decodeURIComponent(p); } catch { return p; } };
+
+// Link-Prüfer und manche Vorschau-Dienste fragen nur mit HEAD: gleiche Antwort ohne Inhalt, nichts wird gezählt
+export async function onRequestHead(context) {
+  const r = await onRequestGet(context);
+  return new Response(null, { status: r.status, headers: r.headers });
+}
+
 export async function onRequestGet(context) {
   const { request, env } = context;
   const url = new URL(request.url);
-  const parts = url.pathname.split("/").filter(Boolean).map((p) => decodeURIComponent(p).toLowerCase());
+  // Kaputt kodierte Adressen (%E0%A4) dürfen keinen Serverfehler auslösen
+  const parts = url.pathname.split("/").filter(Boolean).map((p) => safeDecode(p).toLowerCase());
   // Direktlink zu einem Dienst: /{workspace}/{link}/spotify oder mit Kanal /{workspace}/{link}/meta/spotify (auch /s/{code}/spotify)
   let directService = null;
-  if (parts.length >= 3 && parts.length <= 4) {
+  // /go/{linkId}/{dienst} ist selbst die Klick-Adresse: dort nie den Dienst abschneiden
+  if (parts.length >= 3 && parts.length <= 4 && parts[0] !== "go" && parts[0] !== "img") {
     const last = DIRECT_ALIAS[parts[parts.length - 1]] || parts[parts.length - 1].replace(/-/g, "_");
     if (SERVICES[last] && last !== "custom") {
       directService = last;
@@ -183,7 +193,7 @@ export async function onRequestGet(context) {
   // Quelle: Kanal-Link schlägt Erkennung; erkannte Quelle wird an die Klicks weitergereicht
   const source = detectSource(url, request);
   const tracking = ownVisit || device === "bot" ? { meta: null, tiktok: null } : await loadTracking(env, link.workspace_id);
-  if (device !== "bot" && !ownVisit) {
+  if (request.method === "GET" && device !== "bot" && !ownVisit) {
     const visitor = await visitorId(env, request, link.workspace_id).catch(() => null);
     context.waitUntil(
       insert(env, "visits", [
@@ -289,7 +299,7 @@ async function handleClick(context, url, parts) {
   const wsId = target.links?.workspace_id || null;
   const ch = url.searchParams.get("ch") || "";
 
-  if (device !== "bot" && !ownVisit) {
+  if (request.method === "GET" && device !== "bot" && !ownVisit) {
     context.waitUntil(
       (async () => {
         const tracking = await loadTracking(env, wsId);
@@ -395,7 +405,7 @@ export async function onRequestPost(context) {
   const parts = url.pathname.split("/").filter(Boolean);
   if (parts[0] === "go" && parts[1] === "signup") {
     const src = request.headers.get("Origin");
-    if (src && new URL(src).host !== url.host) return new Response("Forbidden", { status: 403 });
+    if (src && src !== url.origin) return new Response("Forbidden", { status: 403 });
     return handleSignup(context, parts[2], parts[3]);
   }
   if (parts[0] === "go" && (parts[1] === "confirm" || parts[1] === "unsub")) return handleConfirm(context, parts[2], parts[1]);
