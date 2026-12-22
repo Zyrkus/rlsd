@@ -977,7 +977,7 @@
       body.appendChild(h("section", { class: "panel" }, h("h2", { text: "TikTok einrichten (optional)" }),
         h("p", { class: "muted small" }, "Neu bei TikTok-Werbung? ", h("a", { href: "/assets/hilfe/tiktok-tracking.html", target: "_blank", rel: "noopener", text: "Ausführliche TikTok-Anleitung öffnen" }), "."),
         h("ol", { class: "track-steps" },
-          h("li", null, "Öffne den ", h("a", { href: "https://ads.tiktok.com/i18n/events_manager", target: "_blank", rel: "noopener", text: "TikTok Events Manager" }), " (Assets → Events → Web-Ereignisse) und lege einen Pixel an oder wähle deinen. Den Pixel-Code findest du in der Pixel-Übersicht."),
+          h("li", null, "Öffne den ", h("a", { href: "https://ads.tiktok.com", target: "_blank", rel: "noopener", text: "TikTok Ads Manager" }), " (oben Tools → Events → Web-Ereignisse) und lege einen Pixel an oder wähle deinen. Den Pixel-Code findest du in der Pixel-Übersicht."),
           h("li", null, "Dort bei „Events API“ das Zugriffstoken generieren und kopieren."),
           h("li", null, "Beides hier einfügen und „Speichern & prüfen“ klicken. RLSD sendet sofort ein Testereignis.")),
         field("1. Pixel-Code", tId), field("2. Zugriffstoken", tTok, "Wird verschlüsselt gespeichert und nie wieder angezeigt. Ohne Token läuft nur der Browser-Pixel."),
