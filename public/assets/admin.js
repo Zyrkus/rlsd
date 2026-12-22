@@ -817,20 +817,25 @@
       h("p", { class: "muted small", text: "Wir erstellen daraus dein Impressum und eine passende Datenschutzerklärung – unter " + ME.baseUrl.replace(/^https?:\/\//, "") + "/" + ws.slug + "/impressum." }));
     function sync() { linkBox.hidden = mode !== "link"; hostBox.hidden = mode !== "hosted"; }
     var save = h("button", { class: "btn primary", type: "button", text: "Speichern" });
-    var m = modalBox("Einstellungen – " + ws.name, h("div", { class: "settings" },
-      row("Name", name),
-      h("div", { class: "field" }, h("label", { text: "Logo / Profilbild" }),
-        h("div", { class: "logo-field" }, logoThumb, h("div", { class: "cover-actions" }, logoUp, logoDel, logoFile)),
-        h("p", { class: "hint-text", text: "Quadratisch am besten (JPEG, PNG, WebP, wird zugeschnitten). Erscheint in der Seitenleiste und in der Workspace-Liste." })),
-      row("Workspace-URL", slugIn, "Adresse deiner Links: " + ME.baseUrl.replace(/^https?:\/\//, "") + "/" + ws.slug + "/… Die alte Adresse leitet automatisch auf die neue weiter, bestehende Links und QR-Codes funktionieren weiter."),
-      row("Im Seitenfuß angezeigt als", legal, "„Eine Seite von …“"),
-      h("h3", { class: "sub-head", text: "Impressum & Datenschutz deiner Links" }),
-      h("div", { class: "choices" },
-        opt("std", "Standard von " + ME.brand, "Links verweisen auf Impressum und Datenschutz von " + ME.brand + "."),
-        opt("link", "Meine Website", "Ich habe eigene Seiten und verlinke sie."),
-        opt("hosted", "Hier anlegen", "Ich habe keine eigene Website – " + ME.brand + " zeigt mein Impressum.")),
-      linkBox, hostBox, err,
-      h("div", { class: "modal-actions" }, save)));
+    var card = function (title, sub, kids) {
+      return h("section", { class: "set-card" }, h("header", null, h("h3", { text: title }), sub ? h("p", { class: "muted small", text: sub }) : null), kids);
+    };
+    var m = modalBox("Einstellungen – " + ws.name, h("div", { class: "settings sections" },
+      card("Profil", "So erscheint dieser Workspace im Backend.", h("div", { class: "profile-grid" },
+        h("div", { class: "logo-col" }, logoThumb, h("div", { class: "cover-actions" }, logoUp, logoDel, logoFile),
+          h("p", { class: "hint-text", text: "Quadratisch ist am besten. JPEG, PNG oder WebP." })),
+        h("div", { class: "profile-fields" },
+          row("Name", name),
+          row("Workspace-URL", slugIn, "Deine Links liegen unter " + ME.baseUrl.replace(/^https?:\/\//, "") + "/" + ws.slug + "/… Ändern ist gefahrlos: Die alte Adresse leitet weiter, Links und QR-Codes laufen weiter.")))),
+      card("Anzeige auf den Link-Seiten", "Was Besucher im Seitenfuß deiner Links sehen.",
+        row("Im Seitenfuß angezeigt als", legal, "Erscheint als „Eine Seite von …“. Leer = Name des Workspace.")),
+      card("Impressum & Datenschutz", "Pflichtangaben im Seitenfuß aller Links dieses Workspace.", h("div", null,
+        h("div", { class: "choices" },
+          opt("std", "Standard von " + ME.brand, "Links verweisen auf Impressum und Datenschutz von " + ME.brand + "."),
+          opt("link", "Meine Website", "Ich habe eigene Seiten und verlinke sie."),
+          opt("hosted", "Hier anlegen", "Ich habe keine eigene Website – " + ME.brand + " zeigt mein Impressum.")),
+        linkBox, hostBox)),
+      h("div", { class: "set-save" }, err, save)));
     sync(); drawLogo();
     name.addEventListener("input", function () { if (!logoUrl) drawLogo(); });
     save.addEventListener("click", function () {
