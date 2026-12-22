@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Meta-Tracking einrichten – Schritt für Schritt</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font:17px/1.65 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;color:#0f172a;background:#fbfbfe}
+main{max-width:760px;margin:0 auto;padding:32px 20px 80px}
+h1{font-size:2rem;line-height:1.15;letter-spacing:-.02em;margin:0 0 8px}
+h2{font-size:1.35rem;margin:44px 0 10px;padding-top:8px;border-top:1px solid #e8eaf2}
+h2 span{display:inline-grid;place-items:center;width:30px;height:30px;border-radius:50%;background:#5B5BF7;color:#fff;font-size:.95rem;margin-right:8px}
+p,li{margin:8px 0}
+ol,ul{padding-left:22px}
+.lead{color:#5b6478}
+.box{background:#fff;border:1px solid #e8eaf2;border-radius:14px;padding:14px 18px;margin:16px 0}
+.tip{border-left:4px solid #5B5BF7}
+.warn{border-left:4px solid #f59e0b;background:#fffaf0}
+.ok{border-left:4px solid #22c55e}
+code{background:#f3f3fb;padding:1px 6px;border-radius:6px;font-size:.92em}
+a{color:#5B5BF7}
+details{background:#fff;border:1px solid #e8eaf2;border-radius:12px;padding:10px 16px;margin:10px 0}
+summary{cursor:pointer;font-weight:700}
+.toc a{display:block;padding:3px 0}
+</style>
+</head>
+<body>
+<main>
+<h1>Meta-Tracking einrichten</h1>
+<p class="lead">Diese Anleitung ist für alle, die noch nie mit Meta (Facebook und Instagram) gearbeitet haben. Am Ende weiß Meta, wie viele Menschen auf deinen Link klicken und zu Spotify und Co. weitergehen. Damit kannst du Anzeigen später genau darauf ausrichten. Plane etwa 30 Minuten ein. Du brauchst nur einmal einzurichten, danach läuft alles von selbst.</p>
+
+<div class="box toc"><strong>Inhalt</strong>
+<a href="#s0">Vorab: Was du brauchst</a>
+<a href="#s1">1. Meta-Business-Konto anlegen</a>
+<a href="#s2">2. Pixel (Datenquelle) erstellen</a>
+<a href="#s3">3. Conversions API freischalten und Token erzeugen</a>
+<a href="#s4">4. In RLSD eintragen und prüfen</a>
+<a href="#s5">5. Selbst testen</a>
+<a href="#s6">6. Pixel mit dem Werbekonto verbinden</a>
+<a href="#s7">7. Kampagne mit dem richtigen Ziel</a>
+<a href="#probleme">Wenn etwas nicht klappt</a>
+</div>
+
+<h2 id="s0">Vorab: Was du brauchst</h2>
+<ul>
+<li>Ein Facebook-Profil. Es muss kein öffentliches oder aktives Profil sein, Meta braucht es nur zur Anmeldung.</li>
+<li>Die Angaben zu deinem Unternehmen oder Projekt: offizieller Name, Adresse, <strong>Telefonnummer</strong> und E-Mail-Adresse. Meta verlangt diese Angaben vollständig, die Telefonnummer ist Pflicht.</li>
+<li>Einen RLSD-Zugang als Admin deines Workspaces.</li>
+</ul>
+<div class="box tip"><strong>Gut zu wissen:</strong> RLSD zählt Besuche und Klicks immer selbst, auch ganz ohne Meta. Die Einrichtung hier ist nur nötig, wenn du Meta-Anzeigen schalten und Meta mitteilen willst, welche Klicks etwas gebracht haben.</div>
+
+<h2 id="s1"><span>1</span>Meta-Business-Konto anlegen</h2>
+<p>Falls du schon ein Business-Konto hast, überspringe diesen Schritt.</p>
+<ol>
+<li>Öffne <a href="https://business.facebook.com" target="_blank" rel="noopener">business.facebook.com</a> und melde dich mit deinem Facebook-Profil an.</li>
+<li>Wähle „Konto erstellen“ und gib den Namen deines Unternehmens oder Projekts ein, dazu deinen Namen und deine geschäftliche E-Mail-Adresse.</li>
+<li>Trage die Unternehmensangaben ein: Adresse, <strong>Telefonnummer</strong> und, falls abgefragt, Website. Ohne vollständige Angaben lässt Meta dich nicht weitermachen.</li>
+</ol>
+<div class="box warn"><strong>Wichtig:</strong> Nimm die Angaben des Projekts, das die Werbung wirklich betreibt. Wer eine Firma für mehrere Künstler oder Labels betreut, legt für jeden Kunden ein eigenes Pixel an (Schritt 2) und trägt es im passenden RLSD-Workspace ein.</div>
+
+<h2 id="s2"><span>2</span>Pixel (Datenquelle) erstellen</h2>
+<p>Das Pixel ist der „Briefkasten“ bei Meta, in den RLSD die Ereignisse wirft. Jeder Workspace bekommt sein eigenes.</p>
+<ol>
+<li>Öffne den <a href="https://business.facebook.com/events_manager2" target="_blank" rel="noopener">Events Manager</a>.</li>
+<li>Links auf „Datenquellen“, dann den grünen Knopf „Verbinden“ oder „Datenquelle verbinden“. Wähle „Web“.</li>
+<li>Gib dem Pixel einen Namen, am besten den des Künstlers oder Labels, und bestätige.</li>
+<li>Wenn Meta nach deiner Website fragt und ein Pixel-Code für die Website gezeigt wird, brauchst du den Code nicht einzubauen. RLSD macht das für dich. Du kannst den Hinweis überspringen.</li>
+<li>Die <strong>Pixel-ID</strong> (eine lange Zahl) steht jetzt oben neben dem Pixel-Namen. Notiere sie.</li>
+</ol>
+
+<h2 id="s3"><span>3</span>Conversions API freischalten und Token erzeugen</h2>
+<p>Die Conversions API ist der zweite Weg, über den RLSD Ereignisse direkt von seinem Server an Meta schickt. Das ist wichtig, weil Browser und Handys Pixel oft blockieren. Dafür brauchst du ein Token, eine Art Schlüssel.</p>
+<ol>
+<li>Im Events Manager dein Pixel anklicken, dann oben „Einstellungen“.</li>
+<li>Nach unten bis „Conversions API“ scrollen.</li>
+<li>Steht dort „Direkte Integration einrichten“ oder „Einrichtung“, klicke darauf und gehe die Schritte durch. Wähle <strong>„Direkte Integration“</strong>, nicht „Partnerintegration“ (das ist für WordPress, Shopify, Tealium usw. und hier nicht richtig). Erst danach erscheint die Möglichkeit, ein Token zu erzeugen.</li>
+<li>Klicke auf <strong>„Zugriffstoken generieren“</strong> und kopiere den langen Text, der erscheint.</li>
+</ol>
+<div class="box warn"><strong>Das Token ist wie ein Passwort.</strong> Gib es nie weiter, schicke es nicht per Chat oder E-Mail und poste keine Screenshots, auf denen es zu lesen ist. Trage es nur selbst im RLSD-Admin ein. Geht es verloren, erzeugst du in Meta einfach ein neues.</div>
+
+<h2 id="s4"><span>4</span>In RLSD eintragen und prüfen</h2>
+<ol>
+<li>Melde dich im RLSD-Admin an und öffne den Workspace.</li>
+<li>Links auf „Tracking“.</li>
+<li>Trage unter „1. Pixel-ID“ die Zahl aus Schritt 2 ein, unter „2. Zugriffstoken“ das Token aus Schritt 3.</li>
+<li>Klicke auf <strong>„Speichern &amp; prüfen“</strong>. RLSD schickt sofort ein Testereignis an Meta.</li>
+</ol>
+<div class="box ok"><strong>Alles richtig:</strong> Oben erscheint ein grüner Balken „Pixel ist verbunden, Testereignis angekommen“. Die Ampel steht danach auf „Verbunden – wartet auf die ersten Besuche“.</div>
+<p>Ein roter Balken nennt die Ursache, zum Beispiel ein abgelaufenes Token oder eine falsche Pixel-ID. Hinweise dazu findest du unten bei „Wenn etwas nicht klappt“.</p>
+
+<h2 id="s5"><span>5</span>Selbst testen</h2>
+<p>So siehst du mit eigenen Augen, dass alles ankommt.</p>
+<ol>
+<li>Im Events Manager dein Pixel öffnen, Reiter „Events testen“. Dort steht ein <strong>Test-Code</strong> (zum Beispiel <code>TEST12345</code>), der sich bei Meta ändern kann.</li>
+<li>Im RLSD-Admin unter Tracking, „Erweitert“, den Test-Code eintragen und speichern.</li>
+<li>Öffne <strong>auf dem Handy in einem privaten Tab</strong> (Safari „Privat“ oder Chrome „Inkognito“) einen deiner Links. Du darfst dort <em>nicht</em> im RLSD-Admin angemeldet sein, eigene Aufrufe zählt RLSD absichtlich nicht.</li>
+<li>Es erscheint ein Cookie-Hinweis. Tippe auf <strong>„Zustimmen“</strong>, dann auf den Spotify-Knopf.</li>
+<li>Im Events Manager, „Events testen“, erscheinen jetzt die Ereignisse <code>ViewContent</code> (Besuch) und <code>Lead</code> (Klick), Quelle „Browser“ und „Server“.</li>
+<li><strong>Danach unbedingt den Test-Code in RLSD wieder löschen</strong> und speichern. Mit Test-Code landen Ereignisse nur im Testbereich und zählen nicht für Kampagnen.</li>
+</ol>
+<div class="box tip"><strong>Warum nur wenige zustimmen:</strong> RLSD sendet nur Daten an Meta, wenn der Besucher im Cookie-Hinweis zugestimmt hat. Viele tippen auf „Ablehnen“, das ist normal und rechtlich nötig. Gezählt werden alle Besucher trotzdem, und Meta rechnet die Lücke hoch.</div>
+
+<h2 id="s6"><span>6</span>Pixel mit dem Werbekonto verbinden</h2>
+<p>Damit eine Kampagne das Pixel nutzen darf, muss es dem Werbekonto zugewiesen sein.</p>
+<ol>
+<li>Öffne die <a href="https://business.facebook.com/settings" target="_blank" rel="noopener">Business-Einstellungen</a>.</li>
+<li>Links: „Datenquellen“, dann „Pixel“, dein Pixel auswählen.</li>
+<li>„Assets hinzufügen“ wählen, dein <strong>Werbekonto</strong> markieren und speichern.</li>
+</ol>
+<p>Hast du noch kein Werbekonto, lege es in den Business-Einstellungen unter „Konten“, „Werbekonten“ an. Meta fragt dort auch eine Zahlungsmethode ab. Erst wenn du eine Kampagne startest, entstehen Kosten.</p>
+
+<h2 id="s7"><span>7</span>Kampagne mit dem richtigen Ziel</h2>
+<ol>
+<li>Im Werbeanzeigenmanager „Erstellen“ wählen.</li>
+<li>Als Kampagnenziel <strong>„Leads“</strong> oder „Conversions“ wählen, je nach Anzeige in deinem Konto.</li>
+<li>Bei „Conversion-Ereignis“ das Ereignis <code>Lead</code> auswählen. Das ist der Klick zu Spotify und Co.</li>
+<li>Als Ziel-Link deinen RLSD-Link verwenden, am besten mit einem Kanal-Kürzel wie <code>/meta</code>. Dann sieht RLSD im Dashboard, dass die Klicks aus deiner Meta-Werbung kommen.</li>
+</ol>
+<div class="box tip">Meta braucht eine Weile, um zu lernen, wer klickt. Rechne in den ersten Tagen mit schwankenden Zahlen. Ändere in dieser Zeit nicht ständig die Einstellungen.</div>
+
+<h2 id="probleme">Wenn etwas nicht klappt</h2>
+<details><summary>„Token ungültig oder abgelaufen“</summary><p>Erzeuge in Meta ein neues Token (Schritt 3) und trage es in RLSD ein. Kopiere es komplett, ohne Leerzeichen am Anfang oder Ende.</p></details>
+<details><summary>„Meta lehnt Pixel-ID oder Token ab“</summary><p>Prüfe, ob die Pixel-ID genau die Zahl neben dem Pixel-Namen im Events Manager ist und ob du das Token in <em>diesem</em> Pixel erzeugt hast (Einstellungen, Conversions API). Ein Token eines anderen Pixels passt nicht.</p></details>
+<details><summary>Ich finde „Zugriffstoken generieren“ nicht</summary><p>Zuerst muss die Conversions API eingerichtet sein. Klicke bei „Conversions API“ auf „Direkte Integration einrichten“ und gehe die Schritte durch. Danach erscheint der Knopf.</p></details>
+<details><summary>Meta verlangt Unternehmensangaben oder eine Telefonnummer</summary><p>Das ist Pflicht beim Anlegen des Business-Kontos. Trage vollständige Angaben ein, inklusive Telefonnummer. Sie sind nur für Meta bestimmt und erscheinen nicht auf deinen Linkseiten.</p></details>
+<details><summary>Auf meinem Handy erscheint kein Cookie-Hinweis</summary><p>Du bist vermutlich im RLSD-Admin angemeldet. Eigene Aufrufe bekommen absichtlich keinen Hinweis und werden nicht gezählt. Öffne den Link in einem privaten Tab oder melde dich ab. Der Hinweis erscheint außerdem nur, wenn in diesem Workspace ein Pixel hinterlegt ist.</p></details>
+<details><summary>Im Events Manager sehe ich keine Ereignisse</summary><p>Hast du im Tracking einen Test-Code eingetragen, passt er zum aktuellen Code unter „Events testen“? Hast du im Cookie-Hinweis auf „Zustimmen“ getippt? Ohne Zustimmung sendet RLSD nichts an Meta. Der Admin zeigt dir unter „Server-Ereignisse“, was zuletzt gesendet wurde.</p></details>
+<details><summary>Die Ampel in RLSD steht auf Gelb</summary><p>Meist heißt das nur: Noch wenig Zustimmung oder noch keine Klicks mit Einwilligung. Die Hinweise unter der Ampel sagen dir genau, was fehlt.</p></details>
+<details><summary>Das Pixel zeigt ein rotes Warndreieck im Events Manager</summary><p>Bei neuen Pixeln normal, solange noch keine echten Ereignisse angekommen sind. Es verschwindet, sobald die ersten Besucher zugestimmt haben.</p></details>
+
+<p class="lead" style="margin-top:40px">Tipp: Nach der Einrichtung musst du nichts mehr tun. Schau im RLSD-Dashboard unter „Quellen“ und „Server-Ereignisse“ nach, woher deine Klicks kommen und ob Meta sie erhält.</p>
+</main>
+</body>
+</html>

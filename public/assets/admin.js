@@ -965,6 +965,7 @@
       var tTok = h("input", { type: "password", placeholder: t.has_token ? "•••••••• gespeichert – leer lassen zum Behalten" : "Token einfügen", autocomplete: "off" });
 
       body.appendChild(h("section", { class: "panel" }, h("h2", { text: "Meta einrichten (3 Schritte)" }),
+        h("p", { class: "muted small" }, "Noch nie mit Meta gearbeitet? ", h("a", { href: "/assets/hilfe/meta-tracking.html", target: "_blank", rel: "noopener", text: "Ausführliche Schritt-für-Schritt-Anleitung öffnen" }), "."),
         h("ol", { class: "track-steps" },
           h("li", null, "Öffne den ", h("a", { href: "https://business.facebook.com/events_manager2", target: "_blank", rel: "noopener", text: "Meta Events Manager" }), " und wähle dein Pixel (oder „Datenquelle verbinden → Web“, falls du noch keins hast). Die Pixel-ID steht oben."),
           h("li", null, "Dort: Einstellungen → Conversions API. Falls dort noch „Direkte Integration einrichten“ steht, das zuerst anklicken (Meta verknüpft dann die API). Danach „Zugriffstoken generieren“ und kopieren."),
