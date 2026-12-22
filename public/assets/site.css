@@ -243,3 +243,5 @@ body{background:#fff}
 .type span{display:block;line-height:1.5}
 .type:last-child{grid-column:span 2}
 @media (max-width:900px){.type:last-child{grid-column:auto}}
+.services-strip .svc-group{display:block;text-align:left}
+.services-strip .svc-group h4{display:block;margin-bottom:10px}
