@@ -239,6 +239,7 @@
 
   // Kleine Strichsymbole für die Seitenleiste
   var NAV_ICONS = {
+    ads: "M3 11v2a1 1 0 0 0 1 1h3l8 5V5L7 10H4a1 1 0 0 0-1 1zM19 9a4 4 0 0 1 0 6M8 14v5h3v-3",
     fans: "M4 6h16v12H4zM4 7l8 6 8-6",
     links: "M4 6h16M4 12h16M4 18h16", plus: "M12 5v14M5 12h14", import: "M12 4v11m0 0l-4-4m4 4l4-4M5 20h14",
     channels: "M4 9h16M4 15h16M10 3L8 21M16 3l-2 18", tracking: "M12 12m-2 0a2 2 0 104 0 2 2 0 10-4 0M12 12m-6 0a6 6 0 1012 0 6 6 0 10-12 0M12 3v3M12 18v3M3 12h3M18 12h3", export: "M12 20V9m0 0l-4 4m4-4l4 4M5 4h14",
@@ -311,7 +312,7 @@
           isEd ? item("import", "Sammel-Import", { href: base + "/import", on: ctx.section === "import" }) : null,
           (isEd || isAd) ? h("p", { class: "nav-label", text: "Workspace" }) : null,
           isAd ? item("channels", "Kanäle", { sub: true, href: base + "/channels", on: ctx.section === "channels" }) : null,
-          ME.user.operator ? item("chart", "Werbung", { sub: true, href: base + "/ads", on: ctx.section === "ads" }) : null,
+          ME.user.operator ? item("ads", "Werbung", { sub: true, href: base + "/ads", on: ctx.section === "ads" }) : null,
           isAd ? item("tracking", "Tracking", { sub: true, href: base + "/tracking", on: ctx.section === "tracking" }) : null,
           isEd ? item("fans", "Fans", { sub: true, href: base + "/fans", on: ctx.section === "fans" }) : null,
           isEd ? item("export", "Export", { sub: true, href: base + "/export", on: ctx.section === "export" }) : null,
