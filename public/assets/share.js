@@ -187,7 +187,21 @@
     x.save(); shade(); logo(x, W, fmt.logo, p.ink); x.restore();
   }
 
-  // ui: { h, modal, toast, copy, slugify }. link: Titel, Artist, Typ, share_cover, status.
+  // Einstellungen vom Rechner, die der QR-Code ans Handy mitgibt (nur bekannte Werte werden übernommen)
+  function packLook(look, style, textSize) {
+    return { s: style, t: String(textSize), bg: look.bg, e: [look.blur, look.dim, look.fade, look.posx, look.posy].join("") };
+  }
+  function unpackLook(q, look) {
+    var out = { look: look, style: null, textSize: null };
+    if (STYLES.some(function (v) { return v[0] === q.get("s"); })) out.style = q.get("s");
+    SIZES.forEach(function (v) { if (String(v[0]) === q.get("t")) out.textSize = v[0]; });
+    if (BACKGROUNDS.some(function (v) { return v[0] === q.get("bg"); })) look.bg = q.get("bg");
+    var e = q.get("e") || "";
+    if (/^[0-2]{2}[01][0-2]{2}$/.test(e)) ["blur", "dim", "fade", "posx", "posy"].forEach(function (k, i) { look[k] = Number(e[i]); });
+    return out;
+  }
+
+  // ui: { h, modal, toast, copy, slugify, phoneLink?, preset? }. link: Titel, Artist, Typ, share_cover, status.
   function open(link, url, ui) {
     var h = ui.h, cover = null, photo = null, files = {}, round = 0;
     var short = url.replace(/^https?:\/\//, "");
@@ -195,10 +209,14 @@
     try { var saved = localStorage.getItem("rlsd.share.style"); if (STYLES.some(function (v) { return v[0] === saved; })) style = saved; } catch (e) { /* egal */ }
     var textSize = 1;
     try { var kept = Number(localStorage.getItem("rlsd.share.textsize")); if (SIZES.some(function (v) { return v[0] === kept; })) textSize = kept; } catch (e) { /* egal */ }
+    var preset = new URLSearchParams(ui.preset || ""), taken = unpackLook(preset, look);
+    if (taken.style) style = taken.style;
+    if (taken.textSize) textSize = taken.textSize;
     var badge = h("input", { maxlength: 40, placeholder: "z. B. Neue Single" });
-    badge.value = badgeFor(link);
+    badge.value = preset.has("l") ? preset.get("l").slice(0, 40) : badgeFor(link);
     var message = h("textarea", { rows: 3, maxlength: 500, "aria-label": "Text zum Mitschicken" });
-    message.value = textFor(link, url);
+    message.value = preset.has("m") ? preset.get("m").slice(0, 500) : textFor(link, url);
+    var ownPhoto = false, phoneUpdate = function () {};
     var canShare = false;
     try { canShare = !!navigator.canShare && navigator.canShare({ files: [new File([""], "a.png", { type: "image/png" })] }); } catch (e) { /* kein Datei-Teilen */ }
 
@@ -243,12 +261,23 @@
     if (ui.phoneLink && link.status === "published" && typeof qrcode === "function" && window.matchMedia("(pointer: fine)").matches) {
       phone = h("div", { class: "sharecard-phone", hidden: true });
       ui.phoneLink().then(function (address) {
-        var qr = qrcode(0, "M"); qr.addData(address); qr.make();
         var code = h("div", { class: "sharecard-qr" });
-        code.innerHTML = qr.createSvgTag({ cellSize: 4, margin: 2, scalable: true }); // SVG aus der Bibliothek, Inhalt = eigene Adresse
+        var note = h("p", { class: "muted small" });
         phone.appendChild(code);
-        phone.appendChild(h("div", null, h("b", { text: "Am Handy posten" }),
-          h("p", { class: "muted small", text: "Mit der Handy-Kamera scannen. Dort öffnen sich nur die Teilen-Bilder zu diesem Link, ohne Anmeldung. Der Code gilt 30 Minuten." })));
+        phone.appendChild(h("div", null, h("b", { text: "Am Handy posten" }), note));
+        // Der Code nimmt die aktuellen Einstellungen mit, deshalb nach jeder Änderung neu
+        phoneUpdate = function () {
+          var keep = packLook(look, style, textSize);
+          var own = look.bg === "image" && ownPhoto; // ein hier gewähltes Foto bleibt in diesem Browser
+          if (own) { delete keep.bg; delete keep.e; }
+          if (badge.value.trim() !== badgeFor(link)) keep.l = badge.value.trim();
+          if (message.value !== textFor(link, url)) keep.m = message.value;
+          var qr = qrcode(0, "M"); qr.addData(address + "~" + new URLSearchParams(keep).toString()); qr.make();
+          code.innerHTML = qr.createSvgTag({ cellSize: 4, margin: 2, scalable: true }); // SVG aus der Bibliothek, Inhalt = eigene Adresse
+          note.textContent = "Erst oben alles einstellen, dann mit der Handy-Kamera scannen. Dort liegen die Bilder genauso fertig zum Teilen, ohne Anmeldung. Der Code gilt 30 Minuten."
+            + (own ? " Dein eigenes Foto bleibt am Rechner, bitte am Handy noch einmal wählen." : "");
+        };
+        phoneUpdate();
         phone.hidden = false;
       }).catch(function () { /* ohne QR-Code weiter */ });
     }
@@ -259,6 +288,7 @@
       var mine = ++round;
       var o = { style: style, textSize: textSize, bg: look.bg, blur: look.blur, dim: look.dim, fade: look.fade, posx: look.posx, posy: look.posy, photo: photo, badge: badge.value.trim(), title: (link.title || link.slug || "").trim(), artist: (link.artist || "").trim() };
       files = {};
+      phoneUpdate();
       views.forEach(function (v) {
         render(v.canvas, v.fmt, cover, o);
         v.buttons.forEach(function (b) { if (b) b.disabled = true; });
@@ -285,7 +315,7 @@
     file.addEventListener("change", function () {
       var f = file.files[0]; if (!f) return;
       var src = URL.createObjectURL(f);
-      load(src, function (im) { URL.revokeObjectURL(src); photo = im; sync(); draw(); }, "Dieses Bild kann nicht gelesen werden");
+      load(src, function (im) { URL.revokeObjectURL(src); photo = im; ownPhoto = !!im; sync(); draw(); }, "Dieses Bild kann nicht gelesen werden");
       file.value = "";
     });
     var effects = h("div", { class: "sharecard-fx" }, EFFECTS.map(function (f) {
@@ -323,6 +353,8 @@
     }
     var timer;
     badge.addEventListener("input", function () { files = {}; views.forEach(function (v) { v.buttons.forEach(function (b) { if (b) b.disabled = true; }); }); clearTimeout(timer); timer = setTimeout(draw, 250); });
+
+    message.addEventListener("input", function () { phoneUpdate(); });
 
     var modal = ui.modal("Teilen", h("div", { class: "sharecard" },
       link.status === "published" ? null : h("p", { class: "sharecard-warn", text: "Dieser Link ist noch nicht live. Erst veröffentlichen, dann teilen." }),

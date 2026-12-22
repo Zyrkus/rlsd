@@ -38,8 +38,20 @@
     app.innerHTML = "";
     app.appendChild(h("main", { class: "share-page" }, h("p", { text: text })));
   }
+  // Am Handy zählt nur Bild plus Teilen: alles zum Einstellen und der Text liegen zugeklappt darunter
+  function tidy(root) {
+    var card = root.querySelector(".sharecard");
+    var howto = card.querySelector(".sharecard-howto");
+    howto.open = false;
+    var more = h("details", { class: "sharecard-howto sharecard-more" }, h("summary", { text: "Anpassen" }));
+    [".sharecard-options", ".check", ".sharecard-text"].forEach(function (s) { var el = card.querySelector(s); if (el) more.appendChild(el); });
+    card.appendChild(more);
+  }
   function load() {
-    fetch("/api/share", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token: location.hash.slice(1) }) })
+    // Vor der Welle steht der Schlüssel, dahinter die Einstellungen vom Rechner
+    var hash = location.hash.slice(1), cut = hash.indexOf("~");
+    var token = cut < 0 ? hash : hash.slice(0, cut), preset = cut < 0 ? "" : hash.slice(cut + 1);
+    fetch("/api/share", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token: token }) })
       .then(function (res) { return res.json().then(function (d) { if (!res.ok) throw new Error(d.error); return d; }); })
       .then(function (d) {
         var page = function (title, body) {
@@ -49,7 +61,8 @@
             h("h1", { text: "Teilen: " + (d.link.title || d.link.slug) }), body));
           return { close: function () {} };
         };
-        window.rlsdShare.open(d.link, d.url, { h: h, modal: page, toast: toast, copy: copy, slugify: slugify });
+        window.rlsdShare.open(d.link, d.url, { h: h, modal: page, toast: toast, copy: copy, slugify: slugify, preset: preset });
+        tidy(app);
       })
       .catch(function (err) { message(err.message || "Das hat nicht geklappt. Bitte die Seite neu laden."); });
   }
