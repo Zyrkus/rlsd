@@ -368,7 +368,7 @@
     }
     function nextButton(text, key) { return h("button", { type: "button", class: "btn", text: text, onclick: function () { show(key); window.scrollTo(0, 0); } }); }
 
-    // Am Rechner links alle Einstellungen, rechts alle Vorschauen. Am Handy stehen die Vorschauen jeweils über ihren Einstellungen.
+    // Am Rechner links die Einstellungen, rechts die Vorschauen. Das Kurzvideo ist ein eigenes Feld darunter.
     function creativePanel(el) {
       var s = section("Werbemittel", "Aus Cover und Titel, direkt im Browser erzeugt. Kostet nichts.");
       data.links.forEach(function (l) { linkSel.appendChild(h("option", { value: l.id, text: (l.title || l.slug) + (l.artist ? " – " + l.artist : "") })); });
@@ -393,18 +393,18 @@
           h("div", { class: "ad-design" }, choice("Layout", "layout", LAYOUTS), choice("Hintergrund", "bg", BACKGROUNDS), choice("Schrift", "font", FONTS), accentField()),
           h("label", { class: "check" }, icons, h("span", { text: "Logos der Dienste zeigen" }))),
         imageSection());
-      var video = videoSection();
       s.appendChild(head);
       s.appendChild(edit);
       el.appendChild(h("div", { class: "ad-studio" },
-        h("div", { class: "ad-left" }, s, video.controls),
-        h("div", { class: "ad-right" }, output, video.preview)));
+        h("div", { class: "ad-left" }, s),
+        h("div", { class: "ad-right" }, output)));
+      el.appendChild(videoSection());
     }
 
     function videoSection() {
       var s = section("Kurzvideo 9:16", "Bewegtes Cover, mit deinem Song oder ohne Ton. Entsteht im Browser und kostet nichts.");
-      s.className = "ad-section ad-controls-video";
-      if (!window.rlsdVideo || !window.rlsdVideo.type()) { s.appendChild(h("p", { class: "muted", text: "Dieser Browser kann keine Videos aufnehmen. Nimm aktuelles Safari oder Chrome." })); return { controls: s, preview: null }; }
+      s.className = "ad-section ad-videocard";
+      if (!window.rlsdVideo || !window.rlsdVideo.type()) { s.appendChild(h("p", { class: "muted", text: "Dieser Browser kann keine Videos aufnehmen. Nimm aktuelles Safari oder Chrome." })); return s; }
       videoCanvas = h("canvas", { class: "ad-video", "aria-label": "Vorschau Kurzvideo" });
       var file = h("input", { type: "file", accept: "audio/*", hidden: true }), name = h("p", { class: "muted small", text: "Noch kein Song gewählt." });
       var start = input("30", { type: "number", min: 0, step: 1, inputmode: "numeric" }), length = h("select", null, [["6", "6 Sekunden"], ["10", "10 Sekunden"], ["15", "15 Sekunden"], ["30", "30 Sekunden"]].map(function (o) { return h("option", { value: o[0], text: o[1] }); }));
@@ -488,12 +488,14 @@
         }).catch(function () { name.textContent = "Diese Datei kann nicht gelesen werden. Nimm MP3, WAV oder M4A."; });
       });
       s.appendChild(h("div", { class: "ad-videobox" },
-        soundBox, silentHint, songBox,
-        h("div", { class: "ad-pair" }, startField, field("Länge", length)),
-        rightsBox,
-        h("div", { class: "ad-actions" }, record, listen, stop, save, share), status));
+        h("div", { class: "ad-vprev" }, videoCanvas, player),
+        h("div", null,
+          soundBox, silentHint, songBox,
+          h("div", { class: "ad-pair" }, startField, field("Länge", length)),
+          rightsBox,
+          h("div", { class: "ad-actions" }, record, listen, stop, save, share), status)));
       mode();
-      return { controls: s, preview: h("div", { class: "ad-vprev" }, h("span", { class: "ad-label", text: "Kurzvideo 9:16" }), videoCanvas, player) };
+      return s;
     }
 
     function accountSection() {
