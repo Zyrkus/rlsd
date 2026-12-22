@@ -21,7 +21,7 @@
   }
   function setConsent(v) {
     setCookie("sl_consent", v, 60 * 60 * 24 * 180); // 6 Monate
-    if (v === "0") setCookie("sl_vid", "", 0);
+    if (v === "0") ["sl_vid", "_fbp", "_fbc", "_ttp", "ttclid"].forEach(function (n) { setCookie(n, "", 0); });
   }
   function uuid() {
     return (crypto.randomUUID && crypto.randomUUID()) ||
@@ -84,7 +84,10 @@
     setConsent("1"); hideBanner(); loadPixels();
   });
   document.getElementById("consent-deny").addEventListener("click", function () {
+    var wasAccepted = getConsent() === "1" || loaded;
     setConsent("0"); hideBanner();
+    // Widerruf: bereits geladene Pixel lassen sich nicht entladen, daher Seite ohne sie neu laden
+    if (wasAccepted) location.reload();
   });
   document.getElementById("consent-reopen").addEventListener("click", function () {
     banner.hidden = false;
