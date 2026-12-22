@@ -314,5 +314,6 @@
     else draw();
   }
 
-  window.rlsdShare = { open: open };
+  // Hintergründe und Regler nutzt auch das Kurzvideo der Werbung
+  window.rlsdShare = { open: open, photoBackground: photoBackground, BACKGROUNDS: BACKGROUNDS, EFFECTS: EFFECTS };
 })();
