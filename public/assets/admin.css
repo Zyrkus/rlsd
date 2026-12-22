@@ -613,7 +613,7 @@ ul.plain li{padding:4px 0}
 .ad-pair{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .ad-section textarea{font:inherit;width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:11px;resize:vertical}
 .ad-section [aria-invalid="true"]{border-color:var(--bad);outline:2px solid color-mix(in srgb,var(--bad) 30%,transparent)}
-.ad-previews{display:grid;grid-template-columns:4fr 5fr 2.8125fr;gap:12px;align-items:end;max-width:640px;margin:16px 0}
+.ad-previews{display:grid;grid-template-columns:4fr 3.75fr 2.8125fr;gap:12px;align-items:end;max-width:640px;margin:16px 0}
 .ad-previews figure{margin:0;display:grid;gap:8px;justify-items:center;min-width:0}
 .ad-previews canvas{display:block;width:100%;height:auto;border-radius:8px;background:#eef0f7}
 .ad-previews .btn{white-space:nowrap}
