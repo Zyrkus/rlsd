@@ -713,3 +713,8 @@ ul.plain li{padding:4px 0}
 .zonebox.fit{width:max-content;max-width:100%;margin:0 auto}
 .zone{display:none;position:absolute;left:6%;right:6%;top:14%;border:1px dashed #fff;box-shadow:0 0 0 999px rgba(239,68,68,.35);pointer-events:none}
 .zones-on .zone{display:block}
+
+.sharecard-howto{border:1px solid var(--line);border-radius:12px;padding:10px 14px;font-size:.88rem}
+.sharecard-howto summary{cursor:pointer;font-weight:700}
+.sharecard-howto ol{margin:10px 0 6px;padding-left:20px;display:grid;gap:6px}
+.sharecard-howto p{margin:0}
