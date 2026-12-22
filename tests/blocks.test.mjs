@@ -1,7 +1,7 @@
 // Bio-Baukasten: Prüfung der Blöcke, Darstellung der Seite und Klick-Weiterleitung je Block (Supabase wird nachgestellt)
 import assert from "node:assert/strict";
 import { sanitizeBlocks, embedInfo } from "../functions/_lib/blocks.js";
-import { renderLanding } from "../functions/_lib/render.js";
+import { renderLanding, pickLang } from "../functions/_lib/render.js";
 import { onRequestGet } from "../functions/[[path]].js";
 
 const ID = "11111111-1111-4111-8111-111111111111";
@@ -85,4 +85,10 @@ res = await onRequestGet(ctx(`/go/${ID}/block/${B3}`));
 assert.notEqual(res.headers.get("Location"), "https://t.example", "unbekannter Block");
 res = await onRequestGet(ctx(`/go/${ID}/block/dddddddd-dddd-4ddd-8ddd-dddddddddddd`));
 assert.equal(res.headers.get("Location"), "/s/abc234");
+// Sprache der Fan-Seiten
+assert.equal(pickLang(""), "de");
+assert.equal(pickLang("de-AT,en;q=0.8"), "de");
+assert.equal(pickLang("fr-FR,de;q=0.5"), "en");
+const en = renderLanding({ link, country: "US", brand: "R", query: new URLSearchParams(), workspaceSlug: "tg", lang: "en" });
+assert.ok(en.includes('<html lang="en">') && en.includes(">Privacy</a>") && !en.includes("Datenschutz</a> ·"));
 console.log("blocks.test.mjs ok");

@@ -114,7 +114,8 @@ export function sanitizeBlocks(input) {
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
 // HTML der Blöcke. goHref(blockId, item) liefert die Tracking-Adresse, releases = { link_id: Release }, img = Bildadresse (ggf. über die eigene Domain)
-export function renderBlocks(blocks, { goHref, releases = {}, autoReleases = {}, scheme = "dark", img = (u) => u, signup = null }) {
+export function renderBlocks(blocks, { goHref, releases = {}, autoReleases = {}, scheme = "dark", img = (u) => u, signup = null, lang = "de" }) {
+  const t = (de, en) => (lang === "en" ? en : de);
   const ink = (info) => (scheme === "dark" ? info.inkDark || info.color : info.ink || info.color);
   return (blocks || [])
     .filter((b) => b.visible !== false)
@@ -134,13 +135,13 @@ export function renderBlocks(blocks, { goHref, releases = {}, autoReleases = {},
         const svc = d.service && d.service !== "custom" ? d.service : "custom";
         const info = serviceInfo(svc);
         return `<nav class="services block-link"><a class="svc" href="${esc(goHref(b.id))}" data-service="custom" rel="nofollow" style="--svc:${info.color};--svc-fg:${info.fg};--svc-ink:${ink(info)}">
-        <span class="svc-badge" aria-hidden="true">${iconSvg(svc, 22)}</span><span class="svc-name">${esc(d.label || "Link")}</span><span class="svc-action">Öffnen</span></a></nav>`;
+        <span class="svc-badge" aria-hidden="true">${iconSvg(svc, 22)}</span><span class="svc-name">${esc(d.label || "Link")}</span><span class="svc-action">${t("Öffnen", "Open")}</span></a></nav>`;
       }
       if (b.kind === "release" && d.auto) {
         const list = autoReleases[b.id] || [];
         if (!list.length) return "";
         // Überschrift: im Editor änderbar (leer = keine), sonst „Playlisten“ wenn nur Playlisten, sonst „Releases“
-        const heading = typeof d.title === "string" ? d.title : d.kind === "playlist" || list.every((r) => r.type === "playlist") ? "Playlisten" : "Releases";
+        const heading = typeof d.title === "string" ? d.title : d.kind === "playlist" || list.every((r) => r.type === "playlist") ? t("Playlisten", "Playlists") : "Releases";
         return `${heading ? `<p class="choose block-heading">${esc(heading)}</p>` : ""}<div class="releases block-releases">${list.map((r, n) => `<a class="rel" href="${esc(goHref(b.id, n))}">${
           r.cover_url ? `<img src="${esc(r.cover_url)}" alt="" loading="lazy" width="200" height="200">` : `<span class="rel-ph"></span>`
         }<b>${esc(r.title || r.slug)}</b>${r.artist ? `<small>${esc(r.artist)}</small>` : ""}</a>`).join("")}</div>`;
@@ -167,7 +168,7 @@ ${signup.channel ? `<input type="hidden" name="ch" value="${esc(signup.channel)}
         const em = embedInfo(d.url);
         if (!em) return "";
         const audio = em.height > 0;
-        return `<div class="block-video${audio ? " is-audio" : ""}" data-embed="${esc(em.src)}" data-h="${em.height}"><a class="video-play" href="${esc(goHref(b.id))}" data-service="embed" rel="nofollow"><span class="video-btn" aria-hidden="true"></span><span class="video-title">${esc(d.title || (audio ? "Anhören" : "Video abspielen"))}</span></a><small class="video-note">Beim Abspielen werden Daten von ${esc(em.provider)} geladen.</small></div>`;
+        return `<div class="block-video${audio ? " is-audio" : ""}" data-embed="${esc(em.src)}" data-h="${em.height}"><a class="video-play" href="${esc(goHref(b.id))}" data-service="embed" rel="nofollow"><span class="video-btn" aria-hidden="true"></span><span class="video-title">${esc(d.title || (audio ? t("Anhören", "Listen") : t("Video abspielen", "Play video")))}</span></a><small class="video-note">${t(`Beim Abspielen werden Daten von ${esc(em.provider)} geladen.`, `Playing loads data from ${esc(em.provider)}.`)}</small></div>`;
       }
       if (b.kind === "image") {
         const im = `<img src="${esc(img(d.url))}" alt="${esc(d.alt || "")}" loading="lazy">`;
