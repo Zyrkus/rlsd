@@ -309,7 +309,7 @@
           item("chart", "Dashboard", { href: base + "/stats", on: ctx.section === "stats" }),
           item("links", "Alle Links", { href: base, on: ctx.section === "links", badge: active ? count(active) : null }),
           isEd ? item("plus", "Neuer Link", { href: base + "/new", on: ctx.section === "new" }) : null,
-          isEd ? item("import", "Sammel-Import", { href: base + "/import", on: ctx.section === "import" }) : null,
+          isEd ? item("import", "Import", { href: base + "/import", on: ctx.section === "import" }) : null,
           (isEd || isAd) ? h("p", { class: "nav-label", text: "Workspace" }) : null,
           isAd ? item("channels", "Kanäle", { sub: true, href: base + "/channels", on: ctx.section === "channels" }) : null,
           ME.user.operator ? item("ads", "Werbung", { sub: true, href: base + "/ads", on: ctx.section === "ads" }) : null,
@@ -1208,57 +1208,7 @@
   }
 
   function openImport(ws) {
-    var ta = h("textarea", { rows: 8, placeholder: "Ein Link pro Zeile – Spotify, Apple Music, Deezer, TIDAL … oder UPC / ISRC\nhttps://open.spotify.com/album/…\n882557257768" });
-    var artist = h("input", { placeholder: "Artist (optional, falls der Scan keinen findet)" });
-    var live = h("input", { type: "checkbox" });
-    var log = h("div", { class: "import-log" });
-    var go = h("button", { class: "btn primary", type: "button", text: "Links anlegen" });
-    go.addEventListener("click", function () {
-      var lines = ta.value.split(/\n+/).map(function (x) { return x.trim(); }).filter(Boolean);
-      if (!lines.length) { toast("Bitte mindestens eine Zeile einfügen.", "err"); return; }
-      go.disabled = true; log.innerHTML = "";
-      var ok = 0;
-      lines.reduce(function (p, line) {
-        return p.then(function () {
-          var row = h("div", { class: "import-row" }, h("span", { class: "dot run" }), h("span", { text: line }));
-          log.appendChild(row);
-          // Umzug: „alter-name | Spotify-Link“ übernimmt den bisherigen Adressnamen
-          var cut = line.indexOf("|");
-          var wanted = cut > 0 ? slugify(line.slice(0, cut)) : "";
-          var source = cut > 0 ? line.slice(cut + 1).trim() : line;
-          return api("scan", { method: "POST", body: { source: source, artist: artist.value } }).then(function (r) {
-            var base = wanted || slugify(r.title || "link") || "link";
-            var future = r.releaseDate && new Date(r.releaseDate + "T00:00:00") > new Date();
-            var type = /\/playlist\//.test(source) ? "playlist" : future ? "prerelease" : "release";
-            function attempt(slug, n) {
-              return api("links", { method: "POST", body: {
-                workspace_id: ws.id, slug: slug, type: type, status: live.checked ? "published" : "draft",
-                title: r.title, artist: r.artist || artist.value || ws.name, cover_url: r.cover, upc: r.upc, isrc: r.isrc, release_date: r.releaseDate || "",
-                theme: { style: "minimal", scheme: "glass", bg_src: "cover", bg_blur: 1, bg_fade: 1, bg_dim: 1 }, tags: ["import"], destinations: r.destinations,
-              } }).catch(function (err) { if (/vergeben/.test(err.message) && n < 9) return attempt(base + "-" + (n + 1), n + 1); throw err; });
-            }
-            return attempt(base, 1).then(function (saved) {
-              ok++;
-              row.innerHTML = "";
-              row.appendChild(h("span", { class: "dot ok" }));
-              row.appendChild(h("a", { href: "#/l/" + saved.id, text: (r.title || saved.slug) + " – " + r.destinations.length + " Dienste" +
-                (r.missing && r.missing.length ? " (fehlt: " + r.missing.map(function (m) { return (SVC[m.service] || {}).label; }).join(", ") + ")" : "") }));
-            });
-          }).catch(function (err) {
-            row.innerHTML = ""; row.appendChild(h("span", { class: "dot bad" })); row.appendChild(h("span", { text: line + " – " + (err.message || "Fehler") }));
-          });
-        });
-      }, Promise.resolve()).then(function () {
-        go.disabled = false; toast(ok + " von " + lines.length + " Links angelegt"); workspacesCache = null;
-      });
-    });
-    modalBox("Sammel-Import – " + ws.name, h("div", { class: "import" },
-      h("p", { class: "muted small", text: "Für jede Zeile wird gescannt und ein Link angelegt (Tag „import“). Umzug aus einem anderen Tool: „alter-name | Spotify-Link“ übernimmt den Namen in der Adresse." }),
-      ta, artist,
-      h("label", { class: "check" }, live, h("span", { text: "Sofort veröffentlichen (sonst als Entwurf)" })),
-      log,
-      h("div", { class: "modal-actions" },
-        h("button", { class: "btn", type: "button", text: "Schließen", onclick: function () { closeTop(); } }), go)));
+    modalBox("Import – " + ws.name, RLSDImport.view({ h: h, api: api, toast: toast, ws: ws, slugify: slugify, SVC: SVC, done: function () { workspacesCache = null; } }));
   }
 
   function tile(label, value) { return h("div", { class: "tile" }, h("span", { text: label }), h("b", { text: value })); }
@@ -2433,9 +2383,21 @@
       return tt ? label.replace("Meta", "TikTok") + " (TikTok)" : label;
     }).join(" + ");
   }
+  // Zahlen aus einem früheren Tool: bewusst getrennt von den selbst gemessenen
+  function importedCard(im) {
+    if (!im || !im.links.length) return null;
+    var max = 24;
+    return h("section", { class: "page-card", style: "margin-top:14px" }, h("h2", { text: "Übernommene Zahlen" }),
+      h("p", { class: "muted small", text: "Aus dem früheren Tool, gesamter Zeitraum: " + fmt(im.totals.visits) + " Besuche, " + fmt(im.totals.clicks) + " Klicks. Nicht in den Zahlen oben enthalten." }),
+      h("div", { class: "dash-grid" },
+        h("div", null, h("h3", { text: "Links" }), barList(im.links.slice(0, 10), function (l) { return h("a", { href: "#/l/" + l.link_id, text: l.title || l.slug }); }, "clicks", " Klicks")),
+        im.services.length ? h("div", null, h("h3", { text: "Dienste" }), barList(im.services, function (x) { return (SVC[x.service] || {}).label || x.service; }, "clicks")) : null,
+        im.months.length ? h("div", null, h("h3", { text: "Monate" }), barList(im.months.slice(-max), function (m) { return m.month.slice(5) + "/" + m.month.slice(0, 4); }, "clicks", " Klicks")) : null));
+  }
+
   function viewStats(slug, days) {
     days = [7, 30, 90].indexOf(days) >= 0 ? days : 30;
-    return Promise.all([api("workspaces/" + encodeURIComponent(slug)), api("workspaces/" + encodeURIComponent(slug) + "/stats?days=" + days)]).then(function (res) {
+    return Promise.all([api("workspaces/" + encodeURIComponent(slug)), api("workspaces/" + encodeURIComponent(slug) + "/stats?days=" + days), api("workspaces/" + encodeURIComponent(slug) + "/imported").catch(function () { return null; })]).then(function (res) {
       var ws = res[0], st = res[1], t = st.totals, pv = st.previous;
       var tabs = h("div", { class: "tabs" }, [7, 30, 90].map(function (d) {
         return h("a", { class: "tab" + (d === days ? " active" : ""), href: "#/w/" + ws.slug + "/stats/" + d, text: d + " Tage" });
@@ -2471,6 +2433,7 @@
           h("section", { class: "page-card" }, h("h2", { text: "Server-Ereignisse (Meta / TikTok)" }),
             barList((st.server_events || []).map(function (e) { return { s: e.status, n: e.n }; }), function (e) { return EVENT_LABEL(e.s); }, "n"),
             h("p", { class: "muted small" }, h("a", { href: "#/w/" + ws.slug + "/tracking", text: "Pixel und Ampel ansehen →" })))),
+        importedCard(res[2]),
       ], { slug: ws.slug, name: ws.name, role: ws.my_role, section: "stats" });
     });
   }

@@ -560,3 +560,15 @@ grant execute on function rlsd_block_clicks(uuid, timestamptz) to service_role;
 
 -- ===== 014_workspace_logo.sql =====
 alter table workspaces add column if not exists logo_url text;
+
+-- ===== 019_import.sql =====
+create table if not exists imported_stats (
+  link_id     uuid not null references links(id) on delete cascade,
+  day         date not null default '1970-01-01',
+  service     text not null default '',
+  visits      integer check (visits >= 0),
+  clicks      integer check (clicks >= 0),
+  imported_at timestamptz not null default now(),
+  primary key (link_id, day, service)
+);
+alter table imported_stats enable row level security;
