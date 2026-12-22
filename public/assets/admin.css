@@ -542,3 +542,6 @@ a.tab{text-decoration:none}
 @media (max-width:820px){
   .side nav.ws-sections:not([aria-label="System"]){-webkit-mask-image:linear-gradient(to right,#000 88%,transparent);mask-image:linear-gradient(to right,#000 88%,transparent)}
 }
+.ws-dot.has-img,.ws-avatar.has-img{object-fit:cover;background:#fff;border:1px solid var(--line);padding:0}
+.ws-avatar.big{width:72px;height:72px;flex:0 0 72px;border-radius:18px;font-size:1.6rem}
+.logo-field{display:flex;align-items:center;gap:16px;flex-wrap:wrap}

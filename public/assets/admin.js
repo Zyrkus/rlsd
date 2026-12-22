@@ -206,6 +206,32 @@
   }
 
   // ---------- Grundgerüst ----------
+  // Workspace-Marke: Logo, sonst Anfangsbuchstabe
+  function wsMark(w, cls) {
+    return w.logo_url ? h("img", { class: cls + " has-img", src: w.logo_url, alt: "", loading: "lazy" })
+      : h("span", { class: cls, text: w.name.charAt(0).toUpperCase() });
+  }
+  // Logo hochladen: quadratisch zuschneiden, PNG (Transparenz bleibt), max. 512 px
+  function uploadLogoFile(file, done) {
+    if (!/^image\/(jpeg|png|webp)$/.test(file.type)) { toast("Bitte JPEG, PNG oder WebP wählen", "err"); return Promise.resolve(); }
+    return new Promise(function (resolve) {
+      var img = new Image(), objUrl = URL.createObjectURL(file);
+      img.onload = function () {
+        URL.revokeObjectURL(objUrl);
+        var side = Math.min(img.width, img.height), k = Math.min(1, 512 / side);
+        var cv = document.createElement("canvas"); cv.width = cv.height = Math.round(side * k);
+        cv.getContext("2d").drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, cv.width, cv.height);
+        cv.toBlob(function (blob) {
+          if (!blob) { toast("Bild konnte nicht gelesen werden", "err"); resolve(); return; }
+          fetch("/api/admin/cover", { method: "POST", headers: { "Content-Type": "image/png" }, body: blob, credentials: "same-origin" })
+            .then(function (res) { return res.json().catch(function () { return {}; }).then(function (d) { if (!res.ok) throw new Error(d.error || "Upload fehlgeschlagen"); return d; }); })
+            .then(function (d) { done(d.url); }).catch(onError).then(resolve);
+        }, "image/png");
+      };
+      img.onerror = function () { URL.revokeObjectURL(objUrl); toast("Bild konnte nicht gelesen werden", "err"); resolve(); };
+      img.src = objUrl;
+    });
+  }
   function loadWorkspaces(force) {
     if (workspacesCache && !force) return Promise.resolve(workspacesCache);
     return api("workspaces").then(function (list) { workspacesCache = list; return list; });
@@ -247,7 +273,7 @@
         listBox.innerHTML = "";
         list.filter(function (w) { return !q || (w.name + " " + w.slug).toLowerCase().indexOf(q) >= 0; }).forEach(function (w) {
           listBox.appendChild(h("a", { href: "#/w/" + w.slug, class: "ws-item" + (w.slug === activeSlug ? " active" : "") },
-            h("span", { class: "ws-dot", text: w.name.charAt(0).toUpperCase() }), h("span", { class: "ws-name", text: w.name }), h("em", { text: String(count(w)) })));
+            wsMark(w, "ws-dot"), h("span", { class: "ws-name", text: w.name }), h("em", { text: String(count(w)) })));
         });
       }
       drawList("");
@@ -255,7 +281,7 @@
         switcher.appendChild(h("button", { type: "button", class: "ws-current", "aria-expanded": "false", onclick: function (e) {
           var open = switcher.classList.toggle("open"); e.currentTarget.setAttribute("aria-expanded", open ? "true" : "false");
         } },
-          h("span", { class: "ws-dot on", text: active.name.charAt(0).toUpperCase() }),
+          wsMark(active, "ws-dot on"),
           h("span", { class: "ws-name", text: active.name }), navIcon("chevron", 16)));
       } else {
         switcher.appendChild(h("p", { class: "nav-label", text: "Workspaces" }));
@@ -363,11 +389,11 @@
           var count = wsCount(w), lbl = count + (count === 1 ? " Link" : " Links");
           listEl.appendChild(prefs.view === "list"
             ? h("a", { class: "link-row ws-row", href: "#/w/" + w.slug },
-                h("span", { class: "ws-avatar", text: w.name.charAt(0).toUpperCase() }),
+                wsMark(w, "ws-avatar"),
                 h("div", { class: "link-main" }, h("b", { text: w.name }), h("span", { class: "muted", text: "/" + w.slug })),
                 h("span", { class: "count", text: lbl }))
             : h("a", { class: "ws-card", href: "#/w/" + w.slug },
-                h("span", { class: "ws-avatar", text: w.name.charAt(0).toUpperCase() }),
+                wsMark(w, "ws-avatar"),
                 h("div", null, h("h3", { text: w.name }), h("p", { class: "muted", text: "/" + w.slug })),
                 h("span", { class: "count", text: lbl })));
         });
@@ -745,6 +771,23 @@
     var I = ws.imprint || {};
     var mode = I.name ? "hosted" : ws.imprint_url ? "link" : "std";
     var name = h("input", { value: ws.name || "", maxlength: 80 });
+    var logoUrl = ws.logo_url || "";
+    var logoThumb = h("div", { class: "logo-thumb" });
+    var logoFile = h("input", { type: "file", accept: "image/jpeg,image/png,image/webp", class: "sr", tabindex: "-1" });
+    var logoUp = h("button", { class: "btn small", type: "button", text: "Logo hochladen" });
+    var logoDel = h("button", { class: "linklike", type: "button", text: "Entfernen" });
+    function drawLogo() {
+      logoThumb.innerHTML = "";
+      logoThumb.appendChild(wsMark({ name: name.value || ws.name || "?", logo_url: logoUrl }, "ws-avatar big"));
+      logoDel.hidden = !logoUrl;
+      logoUp.textContent = logoUrl ? "Logo ersetzen" : "Logo hochladen";
+    }
+    logoUp.addEventListener("click", function () { logoFile.click(); });
+    logoDel.addEventListener("click", function () { logoUrl = ""; drawLogo(); });
+    logoFile.addEventListener("change", function () {
+      logoUp.disabled = true; logoUp.textContent = "Lade hoch …";
+      uploadLogoFile(logoFile.files[0], function (url) { logoUrl = url; }).then(function () { logoUp.disabled = false; drawLogo(); });
+    });
     var slugIn = h("input", { value: ws.slug || "", maxlength: 80, autocapitalize: "off", spellcheck: "false" });
     var legal = h("input", { value: ws.legal_name || "", maxlength: 120, placeholder: "leer = " + (ws.name || "Name des Workspace") });
     var imp = h("input", { value: ws.imprint_url || "", type: "url", placeholder: "https://deine-seite.de/impressum" });
@@ -776,6 +819,9 @@
     var save = h("button", { class: "btn primary", type: "button", text: "Speichern" });
     var m = modalBox("Einstellungen – " + ws.name, h("div", { class: "settings" },
       row("Name", name),
+      h("div", { class: "field" }, h("label", { text: "Logo / Profilbild" }),
+        h("div", { class: "logo-field" }, logoThumb, h("div", { class: "cover-actions" }, logoUp, logoDel, logoFile)),
+        h("p", { class: "hint-text", text: "Quadratisch am besten (JPEG, PNG, WebP, wird zugeschnitten). Erscheint in der Seitenleiste und in der Workspace-Liste." })),
       row("Workspace-URL", slugIn, "Adresse deiner Links: " + ME.baseUrl.replace(/^https?:\/\//, "") + "/" + ws.slug + "/… Die alte Adresse leitet automatisch auf die neue weiter, bestehende Links und QR-Codes funktionieren weiter."),
       row("Im Seitenfuß angezeigt als", legal, "„Eine Seite von …“"),
       h("h3", { class: "sub-head", text: "Impressum & Datenschutz deiner Links" }),
@@ -785,10 +831,11 @@
         opt("hosted", "Hier anlegen", "Ich habe keine eigene Website – " + ME.brand + " zeigt mein Impressum.")),
       linkBox, hostBox, err,
       h("div", { class: "modal-actions" }, save)));
-    sync();
+    sync(); drawLogo();
+    name.addEventListener("input", function () { if (!logoUrl) drawLogo(); });
     save.addEventListener("click", function () {
       err.textContent = ""; save.disabled = true;
-      var body = { name: name.value, slug: slugIn.value, legal_name: legal.value, imprint_url: "", privacy_url: "", imprint: null };
+      var body = { name: name.value, slug: slugIn.value, logo_url: logoUrl, legal_name: legal.value, imprint_url: "", privacy_url: "", imprint: null };
       if (mode === "link") { body.imprint_url = imp.value; body.privacy_url = pri.value; }
       if (mode === "hosted") { body.imprint = {}; Object.keys(f).forEach(function (k) { body.imprint[k] = f[k].value; }); }
       api("workspaces/" + ws.slug, { method: "PUT", body: body })

@@ -281,7 +281,7 @@ async function listWorkspaces(env, access) {
     if (!ids.length) return [];
     filter = `&id=in.(${ids.join(",")})`;
   }
-  const rows = await select(env, "workspaces", `select=id,slug,name,created_at,links(count)${filter}&order=name.asc`);
+  const rows = await select(env, "workspaces", `select=id,slug,name,logo_url,created_at,links(count)${filter}&order=name.asc`);
   return rows.map((w) => ({ ...w, my_role: roleIn(access, w.id) }));
 }
 
@@ -315,6 +315,14 @@ async function updateWorkspace(env, slug, body) {
   const imp = url(body.imprint_url, "imprint_url");
   const pri = url(body.privacy_url, "privacy_url");
   if (!imp.ok || !pri.ok) return fail(400, "Bitte eine vollständige Adresse mit https:// eingeben.", !imp.ok ? imp.field : pri.field);
+  // Logo: nur eigene hochgeladene Bilder (Storage-Bucket „covers“) oder leer = entfernen
+  let logo = ws.logo_url ?? null;
+  if (body.logo_url !== undefined) {
+    const l = clean(body.logo_url, 500);
+    const base = `${(env.SUPABASE_URL || "").trim().replace(/\/+$/, "")}/storage/v1/object/public/covers/`;
+    if (l && !l.startsWith(base)) return fail(400, "Bitte das Logo über „Logo hochladen“ hinzufügen.", "logo_url");
+    logo = l;
+  }
   // Workspace-URL (Kurzname) ändern: alte URL bleibt als Weiterleitung gültig
   let newSlug = ws.slug;
   if (typeof body.slug === "string" && body.slug.trim()) {
@@ -344,7 +352,7 @@ async function updateWorkspace(env, slug, body) {
     await insert(env, "workspace_slug_aliases", [{ slug: ws.slug, workspace_id: ws.id }]);
   }
   await update(env, "workspaces", `id=eq.${ws.id}`, {
-    name, slug: newSlug, legal_name: clean(body.legal_name, 120),
+    name, slug: newSlug, logo_url: logo, legal_name: clean(body.legal_name, 120),
     imprint_url: imprint ? null : imp.v, privacy_url: imprint ? null : pri.v, imprint,
   });
   if (newSlug !== ws.slug) clearHostCache();
@@ -722,7 +730,7 @@ async function testTracking(env, ws, request, body) {
 }
 
 async function getWorkspace(env, slug, myRole) {
-  const [ws] = await select(env, "workspaces", `select=id,slug,name,plan,legal_name,imprint_url,privacy_url,imprint,channels(id,code,name,kind,position),workspace_domains(id,host,status,checked_at)&slug=eq.${encodeURIComponent(slug)}`);
+  const [ws] = await select(env, "workspaces", `select=id,slug,name,plan,logo_url,legal_name,imprint_url,privacy_url,imprint,channels(id,code,name,kind,position),workspace_domains(id,host,status,checked_at)&slug=eq.${encodeURIComponent(slug)}`);
   if (!ws) return fail(404, "Workspace nicht gefunden.");
   ws.channels = (ws.channels || []).sort((a, b) => a.code.localeCompare(b.code));
   const links = await select(
