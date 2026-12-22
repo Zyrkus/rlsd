@@ -1947,6 +1947,25 @@
             h("button", { type: "button", class: "icon-btn", title: "Kopieren", text: "⧉", onclick: function () { copy(u); } }),
             h("button", { type: "button", class: "icon-btn", title: "QR-Code", text: "▦", onclick: function () { openQr(u, (data.title || data.slug) + (c.code ? " – " + c.name : "")); } }));
         })),
+      (function () {
+        // Kampagnen-Link: Kanal + Kampagnenname → fertiger Link mit utm_campaign zum Kopieren
+        var chSel = h("select", null, [{ code: "", name: "Standard-Link" }].concat(channels).map(function (c) { return h("option", { value: c.code, text: c.name }); }));
+        var camp = h("input", { placeholder: "Kampagnenname, z. B. winter-release", maxlength: "60" });
+        var out = h("code", { class: "camp-out" });
+        function build() {
+          var name = camp.value.toLowerCase().replace(/[^a-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60);
+          var u = url + (chSel.value ? "/" + chSel.value : "") + (name ? "?utm_campaign=" + encodeURIComponent(name) : "");
+          out.textContent = u.replace(/^https?:\/\//, "");
+          return u;
+        }
+        chSel.addEventListener("change", build); camp.addEventListener("input", build); build();
+        return h("div", { class: "camp-box" },
+          h("h3", { text: "Kampagnen-Link bauen" }),
+          h("p", { class: "muted small", text: "Wähle den Kanal und gib der Kampagne einen Namen. Im Dashboard erscheint sie unter „Kampagnen“." }),
+          h("div", { class: "camp-row" }, chSel, camp),
+          h("div", { class: "camp-result" }, out,
+            h("button", { type: "button", class: "icon-btn", title: "Kopieren", text: "⧉", onclick: function () { copy(build()); } })));
+      })(),
       channels.length ? null : h("p", { class: "muted small", style: "margin-top:8px" }, "Noch keine Kanäle – ", h("a", { href: "#/w/" + ws.slug, text: "im Workspace anlegen" }), ".")) : null;
 
     var stats = data.stats ? h("section", { class: "panel" },
