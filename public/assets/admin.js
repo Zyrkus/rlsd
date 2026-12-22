@@ -1345,13 +1345,15 @@
     }
     function looksComplete(v) { return /^https:\/\/\S+\.\S+\/\S+/.test(v) || /^\d{12,14}$/.test(v.replace(/[\s-]/g, "")) || /^[A-Z]{2}-?[A-Z0-9]{3}-?\d{2}-?\d{5}$/i.test(v.trim()) || /^spotify:/.test(v); }
     function setHint(text, kind) { srcHint.textContent = text || ""; srcHint.className = "src-hint" + (kind ? " " + kind : ""); }
+    // UPC und ISRC gibt es nur bei Releases; bei Playlist, Podcast usw. ist nur von Links die Rede
+    function hasCodes() { return state.type === "release" || state.type === "prerelease"; }
     function updateHint(final) {
       var v = extractSource(sourceIn.value);
       srcBox.classList.toggle("has-value", !!sourceIn.value);
       srcBox.classList.remove("bad");
-      if (!v) { setHint("Spotify, Apple Music, Deezer, TIDAL, YouTube … oder UPC / ISRC"); return; }
+      if (!v) { setHint("Spotify, Apple Music, Deezer, TIDAL, YouTube …" + (hasCodes() ? " oder UPC / ISRC" : "")); return; }
       if (!looksComplete(v)) {
-        if (final) { srcBox.classList.add("bad"); setHint("Das sieht nicht nach einem Link aus. Erwartet: https://… oder UPC / ISRC.", "bad"); }
+        if (final) { srcBox.classList.add("bad"); setHint("Das sieht nicht nach einem Link aus. Erwartet: https://…" + (hasCodes() ? " oder UPC / ISRC." : ""), "bad"); }
         else setHint("");
         return;
       }
@@ -1581,6 +1583,9 @@
       var q = function (sel) { return root.querySelector(sel); };
       if (q(".scan-panel")) q(".scan-panel").hidden = !scannable;
       if (q(".codes-more")) q(".codes-more").hidden = !rel;
+      sourceIn.placeholder = rel ? "Link, UPC oder ISRC einfügen" : "Link einfügen";
+      sourceIn.setAttribute("aria-label", rel ? "Link, UPC oder ISRC" : "Link");
+      updateHint();
       dateWrap.hidden = !rel;
       var tl = titleIn.closest(".field") && titleIn.closest(".field").querySelector("label");
       if (tl) tl.textContent = t === "bio" ? "Name" : "Titel";
