@@ -1,4 +1,4 @@
-// Teilen-Karte: fertiges Story- und Quadrat-Bild zu jedem Link, unten die Kurzadresse und das kleine RLSD-Zeichen.
+// Teilen-Karte: fertiges Story- und Quadrat-Bild zu jedem Link, unten die Kurzadresse und klein der Schriftzug RLSD.
 // Alles entsteht im Browser (Zeichenhilfen aus ads.js), es geht nichts an fremde Dienste.
 (function () {
   "use strict";
@@ -29,13 +29,13 @@
     return (lead ? lead + ": " : "") + name + "\n" + url;
   }
 
-  // Kleines Zeichen: flaches Quadrat und Schriftzug, wie im Tool
+  // RLSD als Schriftzug wie in der Kopfzeile: fett und eng, ohne Zeichen
   function logo(x, W, y, color) {
-    var s = 28, gap = 11;
-    x.font = "800 30px " + SANS;
-    var left = (W - s - gap - x.measureText("RLSD").width) / 2;
-    x.fillStyle = color; x.beginPath(); x.roundRect(left, y - s / 2, s, s, 9); x.fill();
-    x.textAlign = "left"; x.textBaseline = "middle"; x.fillText("RLSD", left + s + gap, y + 1);
+    x.font = "800 40px " + SANS;
+    if ("letterSpacing" in x) x.letterSpacing = "-0.4px";
+    x.fillStyle = color; x.textAlign = "center"; x.textBaseline = "middle";
+    x.fillText("RLSD", W / 2, y);
+    if ("letterSpacing" in x) x.letterSpacing = "0px";
   }
 
   // Startwerte: so wie der Hintergrund der Linkseite eingestellt ist
