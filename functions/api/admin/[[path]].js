@@ -658,16 +658,25 @@ export function judgeHealth(st, cfg, globalMeta = false, lastConsented = []) {
 export async function checkMeta(env, request, cfg) {
   const version = env.META_API_VERSION || "v21.0";
   try {
-    const res = await fetch(`https://graph.facebook.com/${version}/${encodeURIComponent(cfg.id)}?fields=name&access_token=${encodeURIComponent(cfg.token)}`);
-    const d = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      const code = d?.error?.code;
-      const msg = code === 190 ? "Das Token ist ungültig oder abgelaufen. Erzeuge im Events Manager ein neues." : code === 100 || code === 803 ? "Diese Pixel-ID gibt es nicht, oder das Token gehört nicht zu diesem Pixel." : (d?.error?.message || "Meta hat die Prüfung abgelehnt.");
-      return { ok: false, message: msg };
-    }
+    // Beweis zuerst: ein Testereignis senden. Das geht mit jedem gültigen Conversions-API-Token,
+    // anders als das Lesen des Pixel-Namens (dafür fehlt dem Token oft die Berechtigung).
     const page = new URL("/", request.url);
     const t = await sendCapiEvent(env, request, page, { eventName: "ViewContent", eventId: "setup-" + crypto.randomUUID(), meta: { ...cfg, testCode: cfg.testCode || "TEST_RLSD" }, sourceUrl: page.toString(), customData: { content_name: "RLSD Einrichtung" } });
-    return { ok: t.status === "sent", name: d.name || null, message: t.status === "sent" ? `Pixel „${d.name || cfg.id}“ ist verbunden, Testereignis angekommen.` : `Pixel gefunden, aber das Testereignis wurde abgelehnt${t.detail ? ": " + t.detail : ""}.` };
+    if (t.status !== "sent") {
+      const code = t.code;
+      const msg = code === 190 ? "Das Token ist ungültig oder abgelaufen. Erzeuge im Events Manager ein neues."
+        : code === 100 ? "Meta lehnt Pixel-ID oder Token ab. Prüfe: Die Pixel-ID muss die ID der Datenquelle sein (Events Manager → Datenquellen), und das Token muss im selben Pixel unter Einstellungen → Conversions API erzeugt worden sein."
+        : code === 200 || code === 10 ? "Dem Token fehlt die Berechtigung für dieses Pixel. Erzeuge es im Events Manager direkt im Pixel (Einstellungen → Conversions API)."
+        : "Meta hat das Testereignis abgelehnt.";
+      return { ok: false, message: msg + (t.detail ? ` (Meta: „${t.detail}“)` : "") };
+    }
+    // Name des Pixels nur zur Anzeige, ein Fehler hier ist egal
+    let name = null;
+    try {
+      const res = await fetch(`https://graph.facebook.com/${version}/${encodeURIComponent(cfg.id)}?fields=name&access_token=${encodeURIComponent(cfg.token)}`);
+      if (res.ok) name = (await res.json().catch(() => ({}))).name || null;
+    } catch { /* egal */ }
+    return { ok: true, name, message: `Pixel${name ? " „" + name + "“" : ""} ist verbunden, Testereignis angekommen.` };
   } catch {
     return { ok: false, message: "Meta ist gerade nicht erreichbar. Bitte gleich nochmal versuchen." };
   }

@@ -276,7 +276,7 @@ export async function sendCapiEvent(env, request, url, { eventName, eventId, cus
   );
   const data = await res.json().catch(() => ({}));
   if (res.ok) return { status: "sent", received: data.events_received };
-  return { status: `error_${res.status}`, detail: String(data?.error?.error_user_msg || data?.error?.message || "").slice(0, 300) };
+  return { status: `error_${res.status}`, code: data?.error?.code, subcode: data?.error?.error_subcode, detail: String(data?.error?.error_user_msg || data?.error?.message || "").slice(0, 300) };
 }
 
 // TikTok Events API (serverseitig). Ereignisse: ViewContent (Besuch), ClickButton (Klick auf einen Dienst).
