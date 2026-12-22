@@ -36,6 +36,22 @@ const money = (v, min, max, field, label) => {
   return n;
 };
 
+// Stock-Fotos von Pexels (kostenlos, Schlüssel als Secret). Bilder laufen über /img, damit sie im Canvas nutzbar sind.
+export async function stockSearch(env, query, proxy) {
+  if (!env.PEXELS_API_KEY) return { configured: false, photos: [] };
+  const q = String(query || "").trim().slice(0, 80);
+  if (!q) return { configured: true, photos: [] };
+  const res = await fetch(`https://api.pexels.com/v1/search?query=${encodeURIComponent(q)}&locale=de-DE&per_page=18`, { headers: { Authorization: env.PEXELS_API_KEY } });
+  if (!res.ok) throw new AdsError(res.status === 429 ? "Pexels-Limit erreicht. Bitte später noch einmal." : `Pexels antwortet mit Fehler ${res.status}.`);
+  const data = await res.json();
+  return {
+    configured: true,
+    photos: await Promise.all((data.photos || []).map(async (p) => ({
+      thumb: await proxy(p.src.medium), full: await proxy(p.src.large2x), by: p.photographer, url: p.url, alt: p.alt,
+    }))),
+  };
+}
+
 export async function getAccount(env, wsId) {
   const [a] = await select(env, "ad_accounts", `select=*&workspace_id=eq.${wsId}`);
   return a || null;

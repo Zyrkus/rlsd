@@ -73,4 +73,10 @@ assert.deepEqual(meta.filter((m) => m.method === "POST").map((m) => [m.path, m.b
 const { onRequest } = await import("../functions/api/admin/[[path]].js");
 const anon = await onRequest({ request: new Request("https://rlsd.me/api/admin/workspaces/x/ads"), env });
 assert.equal(anon.status, 401);
+// Stock-Suche: ohne Schlüssel keine Anfrage, mit Schlüssel laufen die Bilder über den Proxy
+const { stockSearch } = await import("../functions/_lib/ads.js");
+assert.deepEqual(await stockSearch(env, "meer", (u) => u), { configured: false, photos: [] });
+globalThis.fetch = async () => new Response(JSON.stringify({ photos: [{ src: { medium: "https://i/m", large2x: "https://i/l" }, photographer: "A", url: "https://p/1", alt: "x" }] }));
+const found = await stockSearch({ PEXELS_API_KEY: "k" }, "meer", (u) => "/img/" + u);
+assert.equal(found.photos[0].full, "/img/https://i/l");
 console.log("ads ok");

@@ -8,7 +8,11 @@
     // Story/Reel: oben und unten frei lassen, dort liegen Name und Knöpfe der App
     { key: "story", label: "Story 9:16", w: 1080, h: 1920, top: 250, bottom: 340 },
   ];
-  var STYLES = [["color", "Coverfarbe"], ["dark", "Dunkel"], ["light", "Hell"]];
+  var LAYOUTS = [["center", "Cover mittig"], ["full", "Bild groß"], ["poster", "Poster"]];
+  var BACKGROUNDS = [["color", "Coverfarbe"], ["blur", "Unscharf"], ["dark", "Dunkel"], ["light", "Hell"]];
+  var FONTS = [["sans", "Modern"], ["serif", "Klassisch"]];
+  var FAMILY = { sans: "system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif", serif: "Georgia, 'Times New Roman', serif" };
+  var SWATCHES = ["#FFFFFF", "#14161C", "#5B5BF7", "#FF4D8D", "#F97316", "#10B981", "#0EA5E9", "#FACC15"];
   var NAMES = { DE: "Deutschland", AT: "Österreich", CH: "Schweiz", NL: "Niederlande", BE: "Belgien", LU: "Luxemburg", FR: "Frankreich", IT: "Italien", ES: "Spanien", PT: "Portugal", PL: "Polen", CZ: "Tschechien", DK: "Dänemark", SE: "Schweden", NO: "Norwegen", FI: "Finnland", IE: "Irland", GB: "Großbritannien", US: "USA" };
 
   function mainColor(img) {
@@ -18,67 +22,127 @@
     for (var i = 0; i < d.length; i += 4) { r += d[i]; g += d[i + 1]; b += d[i + 2]; n++; }
     return [r / n, g / n, b / n].map(Math.round);
   }
-  function palette(style, img) {
-    if (style === "dark") return { bg: "#0d0f14", ink: "#ffffff", sub: "#b8bdc9", btn: "#ffffff", btnInk: "#0d0f14" };
-    if (style === "light") return { bg: "#f4f2ee", ink: "#14161c", sub: "#5b6070", btn: "#14161c", btnInk: "#ffffff" };
-    // Coverfarbe abgedunkelt, damit weiße Schrift immer lesbar bleibt
-    var m = mainColor(img), lum = (0.299 * m[0] + 0.587 * m[1] + 0.114 * m[2]) || 1, f = Math.min(1, 62 / lum);
-    var rgb = m.map(function (v) { return Math.round(v * f); });
-    return { bg: "rgb(" + rgb.join(",") + ")", ink: "#ffffff", sub: "rgba(255,255,255,.78)", btn: "#ffffff", btnInk: "#14161c" };
+  // Helligkeit 0–255 einer #rrggbb-Farbe
+  function lum(hex) { var n = parseInt(hex.slice(1), 16); return 0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255); }
+  function palette(bg, img, accent) {
+    var p;
+    if (bg === "light") p = { bg: "#f4f2ee", ink: "#14161c", sub: "#5b6070", btn: "#14161c" };
+    else if (bg === "dark" || bg === "blur") p = { bg: "#0d0f14", ink: "#ffffff", sub: "rgba(255,255,255,.8)", btn: "#ffffff" };
+    else {
+      // Coverfarbe abgedunkelt, damit weiße Schrift immer lesbar bleibt
+      var m = mainColor(img), l = (0.299 * m[0] + 0.587 * m[1] + 0.114 * m[2]) || 1, f = Math.min(1, 62 / l);
+      p = { bg: "rgb(" + m.map(function (v) { return Math.round(v * f); }).join(",") + ")", ink: "#ffffff", sub: "rgba(255,255,255,.78)", btn: "#ffffff" };
+    }
+    if (accent) p.btn = accent;
+    p.btnInk = lum(p.btn) > 150 ? "#14161c" : "#ffffff";
+    return p;
+  }
+  // Bild formatfüllend (cover) oder vollständig (contain) in ein Rechteck zeichnen
+  function place(x, img, rx, ry, rw, rh, contain) {
+    var iw = img.naturalWidth || img.width, ih = img.naturalHeight || img.height;
+    var k = (contain ? Math.min : Math.max)(rw / iw, rh / ih);
+    if (contain) return x.drawImage(img, rx + (rw - iw * k) / 2, ry + (rh - ih * k) / 2, iw * k, ih * k);
+    x.drawImage(img, (iw - rw / k) / 2, (ih - rh / k) / 2, rw / k, rh / k, rx, ry, rw, rh);
+  }
+  // Weichzeichnen durch Verkleinern und Vergrößern (ctx.filter gibt es in Safari nicht)
+  function blurred(x, img, W, H) {
+    var small = document.createElement("canvas"); small.width = Math.round(W / 40); small.height = Math.round(H / 40);
+    place(small.getContext("2d"), img, 0, 0, small.width, small.height);
+    var mid = document.createElement("canvas"); mid.width = small.width * 4; mid.height = small.height * 4;
+    var mx = mid.getContext("2d"); mx.imageSmoothingQuality = "high"; mx.drawImage(small, 0, 0, mid.width, mid.height);
+    x.imageSmoothingQuality = "high"; x.drawImage(mid, -20, -20, W + 40, H + 40);
+    x.fillStyle = "rgba(10,12,18,.45)"; x.fillRect(0, 0, W, H);
   }
   // Text einpassen: erst verkleinern, dann mit … kürzen
-  function fit(x, text, weight, size, min, max) {
-    var font = function (s) { return weight + " " + s + "px system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif"; };
+  function fit(x, text, weight, size, min, max, family) {
+    var font = function (s) { return weight + " " + s + "px " + family; };
     x.font = font(size);
     while (size > min && x.measureText(text).width > max) { size -= 2; x.font = font(size); }
     while (text.length > 1 && x.measureText(text).width > max) text = text.slice(0, -2) + "…";
     return { text: text, size: size };
   }
   // Titel auf höchstens zwei Zeilen verteilen, erst dann kürzen
-  function wrap(x, text, weight, size, min, max) {
-    var one = fit(x, text, weight, size, size - 12, max);
+  function wrap(x, text, weight, size, min, max, family) {
+    var one = fit(x, text, weight, size, size - 12, max, family);
     if (one.text === text) return [one];
     var words = text.split(/\s+/), best = null;
-    x.font = weight + " " + size + "px system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif";
+    x.font = weight + " " + size + "px " + family;
     for (var i = 1; i < words.length; i++) {
       var l = [words.slice(0, i).join(" "), words.slice(i).join(" ")];
       var w = Math.max(x.measureText(l[0]).width, x.measureText(l[1]).width);
       if (!best || w < best.w) best = { l: l, w: w };
     }
-    if (!best) return [fit(x, text, weight, size, min, max)];
-    var parts = best.l.map(function (t) { return fit(x, t, weight, size, min, max); });
+    if (!best) return [fit(x, text, weight, size, min, max, family)];
+    var parts = best.l.map(function (t) { return fit(x, t, weight, size, min, max, family); });
     var small = Math.min(parts[0].size, parts[1].size);
-    return best.l.map(function (t) { return fit(x, t, weight, small, small, max); });
+    return best.l.map(function (t) { return fit(x, t, weight, small, small, max, family); });
   }
-  function render(canvas, fmt, img, o) {
+
+  // Textblock (Zeile oben, Titel, Artist, Knopf, Dienst-Logos) vorbereiten: Höhe messen, später zeichnen
+  function textBlock(x, o, p, max, left) {
+    var family = FAMILY[o.font] || FAMILY.sans, lines = [];
+    var add = function (t, weight, color, gap) { lines.push({ text: t.text, size: t.size, weight: weight, color: color, gap: gap || 0 }); };
+    if (o.badge) add(fit(x, o.badge, 600, 38, 28, max, family), 600, p.sub, 12);
+    if (o.title) wrap(x, o.title, 800, 78, 48, max, family).forEach(function (t) { add(t, 800, p.ink); });
+    if (o.artist) add(fit(x, o.artist, 500, 48, 32, max, family), 500, p.sub);
+    var btn = o.cta ? fit(x, o.cta, 700, 42, 30, Math.min(max, 700), family) : null;
+    var icons = o.icons || [];
+    var height = lines.reduce(function (n, l) { return n + l.size * 1.28 + l.gap; }, 0) + (btn ? 118 : 0) + (icons.length ? 82 : 0);
+    return { height: height, draw: function (ax, y) {
+      x.textAlign = left ? "left" : "center"; x.textBaseline = "top";
+      lines.forEach(function (l) {
+        x.font = l.weight + " " + l.size + "px " + family; x.fillStyle = l.color; x.fillText(l.text, ax, y); y += l.size * 1.28 + l.gap;
+      });
+      if (btn) {
+        x.font = "700 " + btn.size + "px " + family;
+        var bw = x.measureText(btn.text).width + 110, bh = 92, bx = left ? ax : ax - bw / 2;
+        y += 26;
+        x.fillStyle = p.btn; x.beginPath(); x.roundRect(bx, y, bw, bh, 46); x.fill();
+        x.fillStyle = p.btnInk; x.textAlign = "center"; x.textBaseline = "middle"; x.fillText(btn.text, bx + bw / 2, y + bh / 2 + 2);
+        y += bh;
+      }
+      if (icons.length) {
+        var s = 46, step = 82, total = step * (icons.length - 1) + s, ix = left ? ax : ax - total / 2;
+        y += 34;
+        x.fillStyle = p.ink;
+        icons.forEach(function (d) { x.save(); x.translate(ix, y); x.scale(s / 24, s / 24); x.fill(new Path2D(d)); x.restore(); ix += step; });
+      }
+    } };
+  }
+
+  // o: { layout, bg, accent, font, badge, title, artist, cta, icons, photo, finished }
+  function render(canvas, fmt, cover, o) {
     canvas.width = fmt.w; canvas.height = fmt.h;
-    var x = canvas.getContext("2d"), p = palette(o.style, img), W = fmt.w, H = fmt.h;
+    var x = canvas.getContext("2d"), W = fmt.w, H = fmt.h;
+    // Fertige Anzeige (z. B. aus Canva): ganz zeigen, Ränder mit dem unscharfen Bild füllen
+    if (o.finished && o.photo) { blurred(x, o.photo, W, H); place(x, o.photo, 0, 0, W, H, true); return; }
+    var art = o.photo || cover, pad = 56, p = palette(o.bg, art, o.accent);
     x.fillStyle = p.bg; x.fillRect(0, 0, W, H);
-    var lines = [];
-    var add = function (t, weight, color) { lines.push({ text: t.text, size: t.size, weight: weight, color: color }); };
-    if (o.badge) add(fit(x, o.badge, 600, 38, 28, W - 140), 600, p.sub);
-    if (o.title) wrap(x, o.title, 800, 78, 48, W - 140).forEach(function (t) { add(t, 800, p.ink); });
-    if (o.artist) add(fit(x, o.artist, 500, 48, 32, W - 140), 500, p.sub);
-    var btn = o.cta ? fit(x, o.cta, 700, 42, 30, W - 300) : null;
-    var textH = lines.reduce(function (n, l) { return n + l.size * 1.28; }, o.badge ? 12 : 0) + (btn ? 118 : 0);
-    var avail = H - fmt.top - fmt.bottom, pad = 56;
-    var size = Math.min(W - 2 * 90, avail - textH - 3 * pad);
-    var y = fmt.top + Math.max(pad, (avail - size - pad - textH) / 2);
-    var side = Math.min(img.naturalWidth, img.naturalHeight);
-    x.drawImage(img, (img.naturalWidth - side) / 2, (img.naturalHeight - side) / 2, side, side, (W - size) / 2, y, size, size);
-    y += size + pad;
-    x.textAlign = "center"; x.textBaseline = "top";
-    var font = function (w, s) { return w + " " + s + "px system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif"; };
-    lines.forEach(function (l) {
-      x.font = font(l.weight, l.size); x.fillStyle = l.color; x.fillText(l.text, W / 2, y); y += l.size * 1.28 + (l === lines[0] && o.badge ? 12 : 0);
-    });
-    if (btn) {
-      x.font = font(700, btn.size);
-      var bw = x.measureText(btn.text).width + 110, bh = 92;
-      y += 26;
-      x.fillStyle = p.btn; x.beginPath(); x.roundRect((W - bw) / 2, y, bw, bh, 46); x.fill();
-      x.fillStyle = p.btnInk; x.textBaseline = "middle"; x.fillText(btn.text, W / 2, y + bh / 2 + 2);
+    if (o.layout === "full") {
+      var t = textBlock(x, o, p, W - 140);
+      var panel = Math.min(H * 0.62, t.height + 2 * pad + fmt.bottom);
+      place(x, art, 0, 0, W, H - panel);
+      if (o.bg === "blur") { x.save(); x.beginPath(); x.rect(0, H - panel, W, panel); x.clip(); blurred(x, art, W, H); x.restore(); }
+      t.draw(W / 2, H - panel + pad);
+      return;
     }
+    if (o.bg === "blur") blurred(x, art, W, H);
+    if (o.layout === "poster") {
+      // Linksbündig: Cover oben breit, Text darunter
+      var tl = textBlock(x, o, p, W - 180, true);
+      var room = H - fmt.top - fmt.bottom;
+      var sz = Math.min(W - 180, room - tl.height - 3 * pad);
+      var top = fmt.top + Math.max(pad, (room - sz - pad - tl.height) / 2);
+      place(x, art, 90, top, sz, sz);
+      tl.draw(90, top + sz + pad);
+      return;
+    }
+    var tc = textBlock(x, o, p, W - 140);
+    var avail = H - fmt.top - fmt.bottom;
+    var size = Math.min(W - 2 * 90, avail - tc.height - 3 * pad);
+    var y = fmt.top + Math.max(pad, (avail - size - pad - tc.height) / 2);
+    place(x, art, (W - size) / 2, y, size, size);
+    tc.draw(W / 2, y + size + pad);
   }
 
   var STATUS = { ACTIVE: "Läuft", PAUSED: "Pausiert", ARCHIVED: "Archiviert", DELETED: "Gelöscht", IN_PROCESS: "Wird geprüft", WITH_ISSUES: "Problem bei Meta" };
@@ -88,7 +152,11 @@
   window.rlsdAds = function (root, ws, ui) {
     var h = ui.h, api = ui.api, toast = ui.toast, onError = ui.onError;
     var path = "workspaces/" + encodeURIComponent(ws.slug) + "/ads";
-    var data = null, link = null, img = null, style = "color", tab = "creative";
+    var data = null, link = null, img = null, tab = "creative";
+    // Design-Wahl je Workspace in diesem Browser merken
+    var PREF = "rlsd.ads." + ws.slug, design = { layout: "center", bg: "color", accent: "", font: "sans", icons: false };
+    try { var saved = JSON.parse(localStorage.getItem(PREF) || "{}"); Object.keys(design).forEach(function (k) { if (typeof saved[k] === typeof design[k]) design[k] = saved[k]; }); } catch (e) { /* egal */ }
+    var photo = null, finished = false, credit = null;
     var canvases = {}, adPreview = null, fields = {}, panels = {}, tabButtons = {}, onPick = null;
 
     function field(label, input, hint) { return h("label", { class: "field" }, h("span", { class: "ad-label", text: label }), input, hint ? h("span", { class: "hint-text", text: hint }) : null); }
@@ -113,10 +181,113 @@
     var badge = input("Jetzt überall hören", { maxlength: 40 }), title = input("", { maxlength: 60 }), artist = input("", { maxlength: 60 }), cta = input("Jetzt anhören", { maxlength: 24 });
     var linkSel = h("select", { "aria-label": "Release" });
 
+    function iconsOf(l) {
+      var seen = {};
+      return (l.link_destinations || []).map(function (d) { return d.service; }).filter(function (k) {
+        if (seen[k] || k === "custom" || !(ui.services[k] || {}).icon || ui.services[k].group === "social") return false;
+        return (seen[k] = true);
+      }).slice(0, 6).map(function (k) { return ui.services[k].icon; });
+    }
     function draw() {
-      if (!img) return;
-      FORMATS.forEach(function (f) { render(canvases[f.key], f, img, { style: style, badge: badge.value.trim(), title: title.value.trim(), artist: artist.value.trim(), cta: cta.value.trim() }); });
+      if (!img || !link) return;
+      var o = { layout: design.layout, bg: design.bg, accent: design.accent, font: design.font, icons: design.icons ? iconsOf(link) : [], photo: photo, finished: finished,
+        badge: badge.value.trim(), title: title.value.trim(), artist: artist.value.trim(), cta: cta.value.trim() };
+      FORMATS.forEach(function (f) { render(canvases[f.key], f, img, o); });
       copyPreview();
+    }
+    function change(key, value) {
+      design[key] = value;
+      try { localStorage.setItem(PREF, JSON.stringify(design)); } catch (e) { /* egal */ }
+      draw();
+    }
+    // Auswahlknöpfe wie im Link-Editor
+    function choice(label, key, options) {
+      var box = h("div", { class: "segmented", role: "group", "aria-label": label }, options.map(function (o) {
+        return h("button", { type: "button", class: design[key] === o[0] ? "on" : "", text: o[1], onclick: function (e) {
+          box.querySelectorAll("button").forEach(function (b) { b.classList.remove("on"); });
+          e.currentTarget.classList.add("on"); change(key, o[0]);
+        } });
+      }));
+      return h("div", { class: "field" }, h("span", { class: "ad-label", text: label }), box);
+    }
+    function accentField() {
+      var custom = h("input", { type: "color", value: design.accent || "#ffffff", "aria-label": "Eigene Farbe" });
+      var auto = h("button", { type: "button", class: "btn small", text: "Automatisch", onclick: function () { change("accent", ""); } });
+      custom.addEventListener("input", function () { change("accent", custom.value); });
+      var page = h("button", { type: "button", class: "btn small", text: "Wie Linkseite", onclick: function () {
+        var a = link && link.theme && link.theme.accent;
+        if (!a) return toast("Die Linkseite hat keine eigene Akzentfarbe", "err");
+        change("accent", a);
+      } });
+      return h("div", { class: "field" }, h("span", { class: "ad-label", text: "Knopffarbe" }),
+        h("div", { class: "swatches" }, SWATCHES.map(function (c) {
+          return h("button", { type: "button", class: "swatch", style: "background:" + c + ";border:1px solid var(--line)", title: c, "aria-label": "Farbe " + c, onclick: function () { change("accent", c); } });
+        }), custom),
+        h("div", { class: "ad-mini" }, auto, page));
+    }
+    function loadImage(src, done, fail) {
+      var next = new Image();
+      next.onload = function () { done(next); };
+      next.onerror = function () { toast(fail, "err"); };
+      next.src = src;
+    }
+
+    // Eigenes Bild (Foto oder fertiger Entwurf aus Canva) und Stock-Fotos. Eigene Dateien bleiben im Browser.
+    function imageSection() {
+      var file = h("input", { type: "file", accept: "image/jpeg,image/png,image/webp", hidden: true });
+      var status = h("p", { class: "muted small" }), mode = h("input", { type: "checkbox" });
+      var remove = h("button", { type: "button", class: "btn small", text: "Bild entfernen", onclick: function () { setPhoto(null, ""); } });
+      var modeRow = h("label", { class: "check" }, mode, h("span", { text: "Das ist schon die fertige Anzeige (keine Texte darüberlegen)" }));
+      function setPhoto(image, label, by) {
+        photo = image; credit = by || null; if (!image) { finished = false; mode.checked = false; }
+        status.textContent = image ? label : "Noch kein eigenes Bild, es wird das Cover verwendet.";
+        if (credit) status.appendChild(h("a", { href: credit, target: "_blank", rel: "noopener", text: " Auf Pexels ansehen ↗" }));
+        remove.hidden = modeRow.hidden = !image;
+        draw();
+      }
+      mode.addEventListener("change", function () { finished = mode.checked; draw(); });
+      file.addEventListener("change", function () {
+        var f = file.files[0]; if (!f) return;
+        var url = URL.createObjectURL(f);
+        loadImage(url, function (im) { setPhoto(im, "Eigenes Bild: " + f.name); }, "Dieses Bild kann nicht gelesen werden");
+        file.value = "";
+      });
+      var q = h("input", { type: "search", placeholder: "z. B. Konzert, Nacht, Meer", "aria-label": "Stock-Fotos suchen" });
+      var hits = h("div", { class: "ad-stock", "aria-live": "polite" });
+      var go = h("button", { type: "button", class: "btn", text: "Suchen", onclick: search });
+      q.addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); search(); } });
+      function search() {
+        if (!q.value.trim()) return q.focus();
+        busy(go, function () {
+          return api(path + "/stock?q=" + encodeURIComponent(q.value.trim())).then(function (r) {
+            hits.textContent = "";
+            if (!r.configured) {
+              hits.appendChild(h("p", { class: "muted small" }, "Dafür fehlt noch ein kostenloser ",
+                h("a", { href: "https://www.pexels.com/api/", target: "_blank", rel: "noopener", text: "Pexels-Schlüssel" }),
+                ". In Cloudflare beim Projekt rlsd als Secret PEXELS_API_KEY eintragen und neu deployen."));
+              return;
+            }
+            if (!r.photos.length) hits.appendChild(h("p", { class: "muted small", text: "Nichts gefunden. Probiere ein anderes Wort." }));
+            r.photos.forEach(function (ph) {
+              hits.appendChild(h("button", { type: "button", title: "Foto von " + ph.by, onclick: function () {
+                loadImage(ph.full, function (im) { setPhoto(im, "Foto von " + ph.by + " (Pexels).", ph.url); }, "Foto konnte nicht geladen werden");
+              } }, h("img", { src: ph.thumb, alt: ph.alt || "Foto von " + ph.by, loading: "lazy" })));
+            });
+          });
+        });
+      }
+      var box = h("details", { class: "more" }, h("summary", { text: "Eigenes Bild, Canva oder Stock-Foto" }),
+        h("div", { class: "ad-mini" },
+          h("button", { type: "button", class: "btn", text: "Bild hochladen", onclick: function () { file.click(); } }),
+          h("a", { class: "btn", href: "https://www.canva.com/", target: "_blank", rel: "noopener", text: "Canva öffnen ↗" }),
+          remove, file),
+        h("p", { class: "hint-text", text: "Aus Canva: als PNG herunterladen und hier hochladen. Am besten 1080 × 1350." }),
+        status, modeRow,
+        h("div", { class: "ad-search" }, q, go),
+        h("p", { class: "hint-text" }, "Fotos von ", h("a", { href: "https://www.pexels.com", target: "_blank", rel: "noopener", text: "Pexels" }), "."),
+        hits);
+      setPhoto(photo, "Eigenes Bild gewählt.", credit);
+      return box;
     }
     function copyPreview() {
       if (!adPreview || !img) return;
@@ -158,13 +329,17 @@
     function creativePanel(el) {
       var s = section("Werbemittel", "Aus Cover und Titel, direkt im Browser erzeugt. Kostet nichts.");
       data.links.forEach(function (l) { linkSel.appendChild(h("option", { value: l.id, text: (l.title || l.slug) + (l.artist ? " – " + l.artist : "") })); });
-      var styleSel = h("select", { onchange: function (e) { style = e.target.value; draw(); } }, STYLES.map(function (x) { return h("option", { value: x[0], text: x[1] }); }));
-      styleSel.value = style;
-      s.appendChild(h("div", { class: "ad-grid" }, field("Release", linkSel), field("Stil", styleSel)));
+      s.appendChild(h("div", { class: "ad-grid" }, field("Release", linkSel)));
       s.appendChild(h("div", { class: "ad-previews" }, FORMATS.map(function (f) {
         canvases[f.key] = h("canvas", { "aria-label": "Vorschau " + f.label });
         return h("figure", null, canvases[f.key], h("button", { type: "button", class: "btn small", title: f.label + " herunterladen", text: "↓ " + f.label, onclick: function () { download(f); } }));
       })));
+      var icons = h("input", { type: "checkbox" }); icons.checked = design.icons;
+      icons.addEventListener("change", function () { change("icons", icons.checked); });
+      s.appendChild(h("div", { class: "ad-design" },
+        choice("Layout", "layout", LAYOUTS), choice("Hintergrund", "bg", BACKGROUNDS), choice("Schrift", "font", FONTS), accentField()));
+      s.appendChild(h("label", { class: "check" }, icons, h("span", { text: "Logos der Dienste zeigen" })));
+      s.appendChild(imageSection());
       s.appendChild(h("details", { class: "more" }, h("summary", { text: "Texte ändern" }),
         h("div", { class: "ad-grid" }, field("Zeile oben", badge), field("Knopftext", cta), field("Titel", title), field("Artist", artist))));
       s.appendChild(h("div", { class: "ad-actions" },

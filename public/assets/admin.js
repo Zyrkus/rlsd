@@ -2656,7 +2656,7 @@
     var body = h("div", null, h("p", { class: "muted", text: "Lade …" }));
     modalBox("Werbung – " + ws.name, body);
     if (!ME.user.operator || !window.rlsdAds) { location.hash = "#/w/" + ws.slug; return; }
-    window.rlsdAds(body, ws, { h: h, api: api, toast: toast, onError: onError });
+    window.rlsdAds(body, ws, { h: h, api: api, toast: toast, onError: onError, services: SVC });
   }
   function viewWsPage(slug, section) {
     return api("workspaces/" + encodeURIComponent(slug)).then(function (ws) {

@@ -150,6 +150,7 @@ Import bestehender Links (CSV), Pre-Save, Abo-Pläne, Dashboard mit Zeitverlauf.
 
 ## Werbung (vorerst nur Betreiber)
 
+- Stock-Fotos in der Werbung: kostenloser Pexels-Schlüssel als Pages-Secret `PEXELS_API_KEY`.
 - Admin → Workspace → **Werbung**: Werbemittel (4:5, 1:1, 9:16) aus Cover und Titel, Meta-Kampagnen als pausierte Entwürfe, Budgetregeln (nur pausieren, mit Protokoll).
 - Einrichtung: `supabase/018_werbung.sql` ausführen; je Workspace Werbekonto-ID, Seiten-ID und Systemnutzer-Token eintragen. Die Meta-App muss auf „Live“ stehen.
 - Stündlicher Lauf: pg_cron ruft `POST /api/ads-tick` auf.
