@@ -1,11 +1,11 @@
-// Teilen-Karte: fertiges Story- und Quadrat-Bild zu jedem Link, unten die Kurzadresse und klein der Schriftzug RLSD.
+// Teilen-Karte: fertiges Story- und Quadrat-Bild zu jedem Link, unten klein der Schriftzug RLSD. Die Adresse steht nicht im Bild, sie geht als Text mit.
 // Alles entsteht im Browser (Zeichenhilfen aus ads.js), es geht nichts an fremde Dienste.
 (function () {
   "use strict";
   var FORMATS = [
     // Story: Metas Schutzzonen (oben 14 %, unten 20 %, seitlich 6 %), unter dem Titel bleibt Platz für den Link-Sticker
-    { key: "story", label: "Story 9:16", w: 1080, h: 1920, logo: 1502, top: 270, url: 1440, sticker: 200, max: 820 },
-    { key: "square", label: "Quadrat 1:1", w: 1080, h: 1080, logo: 1028, top: 56, url: 965, sticker: 0, max: 700 },
+    { key: "story", label: "Story 9:16", w: 1080, h: 1920, logo: 1500, top: 270, sticker: 200, max: 820 },
+    { key: "square", label: "Quadrat 1:1", w: 1080, h: 1080, logo: 1018, top: 56, sticker: 0, max: 700 },
   ];
   var BACKGROUNDS = [["color", "Coverfarbe"], ["dark", "Dunkel"], ["light", "Hell"], ["cover", "Cover"], ["image", "Eigenes Foto"]];
   // Bei Foto-Hintergründen dieselben Regler wie im Link-Editor
@@ -65,7 +65,7 @@
     }
   }
 
-  // o: { bg, blur, dim, fade, photo, badge, title, artist, url }
+  // o: { bg, blur, dim, fade, photo, badge, title, artist }
   function render(canvas, fmt, cover, o) {
     var D = window.rlsdDraw, W = fmt.w, H = fmt.h;
     canvas.width = W; canvas.height = H;
@@ -81,7 +81,7 @@
       x.shadowColor = "rgba(0,0,0,.55)"; x.shadowBlur = 18;
     }
     var text = D.textBlock(x, { badge: o.badge, title: o.title, artist: o.artist, font: "sans" }, p, W - 140);
-    var room = fmt.url - 50 - fmt.sticker - fmt.top, gap = 44;
+    var room = fmt.logo - 70 - fmt.sticker - fmt.top, gap = 44;
     var size = Math.min(fmt.max, room - text.height - gap);
     var y = fmt.top + Math.max(0, (room - size - gap - text.height) / 2);
     if (cover) D.place(x, cover, (W - size) / 2, y, size, size);
@@ -92,11 +92,6 @@
       x.fillText((o.title || "?").charAt(0).toUpperCase(), W / 2, y + size / 2);
     }
     text.draw(W / 2, y + size + gap);
-    var fs = 36;
-    x.font = "600 " + fs + "px " + SANS;
-    while (fs > 22 && x.measureText(o.url).width > W - 140) { fs -= 2; x.font = "600 " + fs + "px " + SANS; }
-    x.fillStyle = p.sub; x.textAlign = "center"; x.textBaseline = "middle";
-    x.fillText(o.url, W / 2, fmt.url);
     logo(x, W, fmt.logo, p.ink);
   }
 
@@ -140,7 +135,7 @@
     // PNGs sofort erzeugen: Teilen muss direkt im Klick passieren
     function draw() {
       var mine = ++round;
-      var o = { bg: look.bg, blur: look.blur, dim: look.dim, fade: look.fade, photo: photo, badge: badge.value.trim(), title: (link.title || link.slug || "").trim(), artist: (link.artist || "").trim(), url: short };
+      var o = { bg: look.bg, blur: look.blur, dim: look.dim, fade: look.fade, photo: photo, badge: badge.value.trim(), title: (link.title || link.slug || "").trim(), artist: (link.artist || "").trim() };
       files = {};
       views.forEach(function (v) {
         render(v.canvas, v.fmt, cover, o);
