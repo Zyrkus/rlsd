@@ -130,6 +130,18 @@
       return { fmt: f, canvas: canvas, buttons: [save, send], el: el };
     });
 
+    // Für alle, die den Link-Sticker noch nie benutzt haben
+    var howto = h("details", { class: "sharecard-howto", open: true },
+      h("summary", { text: "So kommt der Link in deine Instagram-Story" }),
+      h("ol", null, [
+        canShare ? "Bei „Story 9:16“ auf „Teilen“ tippen und Instagram wählen (Story). Der Link wird dabei schon kopiert."
+          : "Am einfachsten am Handy: bei „Story 9:16“ das Bild herunterladen, oben „Link kopieren“ tippen und in Instagram eine neue Story mit dem Bild starten.",
+        "In der Story oben auf das Sticker-Symbol (eckiges Gesicht) tippen und „Link“ wählen.",
+        "Den Link einfügen (lange ins Feld drücken, „Einsetzen“) und auf „Fertig“ tippen.",
+        "Den Sticker auf die freie Fläche unter dem Titel ziehen und die Story posten.",
+      ].map(function (t) { return h("li", { text: t }); })),
+      h("p", { class: "muted small", text: "Nur über den Sticker ist der Link in der Story antippbar." }));
+
     var grid = h("div", { class: "sharecard-grid" }, views.map(function (v) { return v.el; }));
 
     // PNGs sofort erzeugen: Teilen muss direkt im Klick passieren
@@ -194,7 +206,7 @@
       link.status === "published" ? null : h("p", { class: "sharecard-warn", text: "Dieser Link ist noch nicht live. Erst veröffentlichen, dann teilen." }),
       h("div", { class: "share" }, h("code", { text: short }), h("button", { type: "button", class: "btn small", text: "Link kopieren", onclick: function () { ui.copy(url); } })),
       h("div", { class: "sharecard-options" }, h("label", { class: "field" }, h("span", { text: "Zeile über dem Titel" }), badge), looks),
-      grid, window.rlsdDraw.zoneToggle(h, grid),
+      grid, window.rlsdDraw.zoneToggle(h, grid), howto,
       h("div", { class: "field sharecard-text" }, h("span", { class: "sharecard-label", text: "Text zum Mitschicken" }), message,
         h("div", { class: "sharecard-buttons" },
           h("button", { type: "button", class: "btn small", text: "Text kopieren", onclick: function () { ui.copy(message.value, "Text kopiert"); } }),
