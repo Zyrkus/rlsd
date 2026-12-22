@@ -17,6 +17,7 @@ import { shareToken, SHARE_MINUTES } from "../../_lib/share-token.js";
 import { SERVICES, GROUPS } from "../../_lib/services.js";
 import { mailConfigured } from "../../_lib/mail.js";
 import { sanitizeBlocks } from "../../_lib/blocks.js";
+import { destinationsFromPage, isPageUrl, prepareStats, summarizeStats, MAX_ROWS } from "../../_lib/import.js";
 import { SHORT, validateCustomHost, validateShortCode, checkDns, cnameTarget, pagesEnabled, pagesAddDomain, pagesGetDomain, pagesRemoveDomain, clearHostCache } from "../../_lib/domains.js";
 
 const SLUG = /^[a-z0-9][a-z0-9-]{0,79}$/;
@@ -152,6 +153,8 @@ export async function onRequest(context) {
         if (parts.length === 3 && parts[2] === "export" && method === "GET") return deny("editor") || (await exportWorkspace(env, parts[1], url.searchParams));
         if (parts.length === 3 && parts[2] === "rescan" && method === "POST") return deny("editor") || (await rescanNow(env, ws, await request.json().catch(() => ({}))));
         if (parts.length === 3 && parts[2] === "bulk" && method === "POST") return deny("editor") || (await bulkLinks(env, ws, await request.json().catch(() => ({})), access));
+        if (parts.length === 3 && parts[2] === "imported" && method === "GET") return await importedStats(env, ws);
+        if (parts.length === 3 && parts[2] === "imported" && method === "POST") return deny("editor") || (await saveImportedStats(env, ws, await request.json().catch(() => ({}))));
         if (parts.length === 3 && parts[2] === "channels" && method === "POST") return deny("admin") || (await addChannel(env, parts[1], await request.json()));
         if (parts.length === 4 && parts[2] === "channels" && parts[3] === "defaults" && method === "POST") return deny("admin") || (await addDefaultChannels(env, parts[1]));
         if (parts[2] === "fans") return deny("editor") || (await fansRoute(env, ws, parts.slice(3), method, url.searchParams));
@@ -222,10 +225,22 @@ export async function onRequest(context) {
       if (!canAnywhere(access, "editor")) return fail(403, "Dafür fehlt dir die Berechtigung.");
       const body = await request.json().catch(() => ({}));
       const input = detectInput(body.source);
+      const opts = { env, artistHint: clean(body.artist, 200), cache: scanCache(env) };
+      // Umzug: eine alte Link-Seite als Quelle. Ihre Ziele gelten, der Scan ergänzt den Rest.
+      if (input.kind === "unknown" && body.from_page && isPageUrl(body.source)) {
+        const old = await destinationsFromPage(body.source);
+        if (!old.length) return fail(422, "Auf dieser Seite wurden keine Dienste gefunden.", "source");
+        const seed = old.find((d) => d.service === "spotify") || old.find((d) => ["deezer", "apple_music", "tidal"].includes(d.service)) || old[0];
+        const result = await scan(detectInput(seed.url), opts);
+        const have = new Set(old.map((d) => d.service));
+        result.destinations = [...old, ...result.destinations.filter((d) => !have.has(d.service))];
+        result.missing = (result.missing || []).filter((m) => !have.has(m.service));
+        return json({ ...result, input: "page", inputService: null });
+      }
       if (input.kind === "unknown") {
         return fail(400, "Bitte einen Link von Spotify, Apple Music, Deezer, TIDAL oder YouTube einfügen – oder UPC, ISRC bzw. „Artist - Titel“.", "source");
       }
-      const result = await scan(input, { env, artistHint: clean(body.artist, 200), cache: scanCache(env) });
+      const result = await scan(input, opts);
       return json({ ...result, input: input.kind, inputService: input.service || null });
     }
 
@@ -531,6 +546,37 @@ async function bulkLinks(env, ws, body, access) {
     return json({ ok: true, changed: rows.length });
   }
   return fail(400, "Unbekannte Aktion.");
+}
+
+// Übernommene Statistiken (eigene Tabelle aus Migration 019)
+async function importedStats(env, ws) {
+  const links = await selectAll(env, "links", `select=id,slug,title&workspace_id=eq.${ws.id}&order=id.asc`);
+  let rows = [];
+  try {
+    for (const part of chunks(links.map((l) => l.id), 200)) {
+      rows = rows.concat(await selectAll(env, "imported_stats", `select=link_id,day,service,visits,clicks&link_id=in.(${part.join(",")})&order=link_id.asc,day.asc,service.asc`));
+    }
+  } catch (e) {
+    // Ohne die Tabelle bleibt das Dashboard wie bisher
+    console.error(e);
+    return json({ ready: false, ...summarizeStats([]) });
+  }
+  const sum = summarizeStats(rows);
+  const meta = new Map(links.map((l) => [l.id, l]));
+  sum.links = sum.links.map((l) => ({ ...l, slug: meta.get(l.link_id)?.slug, title: meta.get(l.link_id)?.title }));
+  return json({ ready: true, ...sum });
+}
+
+async function saveImportedStats(env, ws, body) {
+  if (!Array.isArray(body.rows) || !body.rows.length) return fail(400, "Keine Zeilen zum Übernehmen.");
+  if (body.rows.length > MAX_ROWS) return fail(400, `Höchstens ${MAX_ROWS} Zeilen auf einmal.`);
+  const links = await selectAll(env, "links", `select=id&workspace_id=eq.${ws.id}&order=id.asc`);
+  const { groups, saved, skipped } = prepareStats(body.rows, links.map((l) => l.id));
+  if (!saved) return fail(400, "Keine gültige Zeile gefunden.");
+  for (const rows of groups) {
+    for (const part of chunks(rows, 500)) await upsert(env, "imported_stats", part, "link_id,day,service");
+  }
+  return json({ ok: true, saved, skipped });
 }
 
 // Daten-Export als CSV (Excel-tauglich). Nur in den großen Tarifen.
