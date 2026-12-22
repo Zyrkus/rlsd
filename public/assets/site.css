@@ -272,3 +272,23 @@ body{background:#fff}
 .hero-visual{height:520px}
 .phone{box-shadow:0 24px 50px -30px rgba(15,23,42,.35)}
 .phone{animation:none}.phone-cover{background:var(--hi)}
+
+/* ===== Header (Navigation + Kopfbereich) wie vorher: schwarz-weiß, ruhig ===== */
+.nav .logo-mark{background:#0a0a0a;border-radius:9px}
+.hero .btn-primary,.nav .btn-primary{background:#0a0a0a;color:#fff}
+.hero .btn-primary:hover{background:#262626}
+.hero .btn{border-radius:999px}
+.nav .btn{border-radius:999px}
+.hero .grad{text-decoration:none}
+.hero .eyebrow{background:var(--soft);color:#0a0a0a;padding:6px 12px;border-radius:999px;letter-spacing:.1em}
+.hero .checks li::before{background-color:color-mix(in srgb,#22c55e 18%,white)}
+.hero .float{display:flex}
+.hero .phone-cover{background:#ececec}
+.hero .phone-row{border-radius:14px}
+.hero .hero-visual{height:560px}
+.hero .phone{border-radius:40px;animation:float 6s ease-in-out infinite;box-shadow:0 0 0 10px #111827,0 40px 90px -30px rgba(15,23,42,.55)}
+.hero .phone-cover{border-radius:22px}
+.hero .phone-row{border-radius:13px}
+.hero .phone-row i{border-radius:8px}
+.hero .phone-row b{border-radius:99px;background:var(--soft);color:#0a0a0a}
+.hero .float{border-radius:14px}
