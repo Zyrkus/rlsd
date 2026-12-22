@@ -975,6 +975,7 @@
           field("Klick-Ereignis", ev), field("Test-Code (optional)", mTest, "Mit Test-Code erscheinen Ereignisse nur unter „Test-Ereignisse“ in Meta und zählen nicht für Kampagnen. Gilt automatisch nur 2 Stunden, danach laufen echte Ereignisse wieder normal."))));
       var tTest = h("input", { value: t.test_code || "", placeholder: "Nur zum Testen, z. B. TEST12345" });
       body.appendChild(h("section", { class: "panel" }, h("h2", { text: "TikTok einrichten (optional)" }),
+        h("p", { class: "muted small" }, "Neu bei TikTok-Werbung? ", h("a", { href: "/assets/hilfe/tiktok-tracking.html", target: "_blank", rel: "noopener", text: "Ausführliche TikTok-Anleitung öffnen" }), "."),
         h("ol", { class: "track-steps" },
           h("li", null, "Öffne den ", h("a", { href: "https://ads.tiktok.com/i18n/events_manager", target: "_blank", rel: "noopener", text: "TikTok Events Manager" }), " (Assets → Events → Web-Ereignisse) und lege einen Pixel an oder wähle deinen. Den Pixel-Code findest du in der Pixel-Übersicht."),
           h("li", null, "Dort bei „Events API“ das Zugriffstoken generieren und kopieren."),

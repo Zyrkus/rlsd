@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex">
-<title>Meta- und TikTok-Tracking einrichten – Schritt für Schritt</title>
+<title>Meta-Tracking einrichten – Schritt für Schritt</title>
 <style>
 *{box-sizing:border-box}
 body{margin:0;font:17px/1.65 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;color:#0f172a;background:#fbfbfe}
@@ -28,7 +28,7 @@ summary{cursor:pointer;font-weight:700}
 </head>
 <body>
 <main>
-<h1>Meta-Tracking einrichten <small style="font-weight:600;color:#5b6478;font-size:.6em">(und TikTok)</small></h1>
+<h1>Meta-Tracking einrichten</h1>
 <p class="lead">Diese Anleitung ist für alle, die noch nie mit Meta (Facebook und Instagram) gearbeitet haben. Am Ende weiß Meta, wie viele Menschen auf deinen Link klicken und zu Spotify und Co. weitergehen. Damit kannst du Anzeigen später genau darauf ausrichten. Plane etwa 30 Minuten ein. Du brauchst nur einmal einzurichten, danach läuft alles von selbst.</p>
 
 <div class="box toc"><strong>Inhalt</strong>
@@ -122,18 +122,7 @@ summary{cursor:pointer;font-weight:700}
 <div class="box tip">Meta braucht eine Weile, um zu lernen, wer klickt. Rechne in den ersten Tagen mit schwankenden Zahlen. Ändere in dieser Zeit nicht ständig die Einstellungen.</div>
 
 <h2 id="tiktok">TikTok einrichten (optional)</h2>
-<p>Wenn du auch auf TikTok wirbst, geht es genauso, nur mit TikTok-Begriffen. Du brauchst ein <strong>TikTok-Ads-Konto</strong> (<a href="https://ads.tiktok.com" target="_blank" rel="noopener">ads.tiktok.com</a>). Das normale TikTok-Profil reicht nicht. Auch hier brauchst du die Firmendaten und eine Telefonnummer.</p>
-<ol>
-<li>Öffne im TikTok-Ads-Konto oben „Assets“, dann „Events“. Wähle „Web-Ereignisse“ und „Datenquelle einrichten“.</li>
-<li>Gib dem Pixel einen Namen (zum Beispiel den des Künstlers) und wähle die Einrichtung „Manuell“ oder „Entwicklermodus“ (Developer Mode). Die automatische Einrichtung über Partner wie Shopify ist hier nicht richtig. Den Pixel-Code musst du nicht auf eine Website setzen, RLSD macht das.</li>
-<li>Der <strong>Pixel-Code</strong> steht in der Pixel-Übersicht, eine Mischung aus Buchstaben und Ziffern (zum Beispiel <code>C1AB2CD3EF4GH5IJ6KL7</code>).</li>
-<li>Öffne den Reiter „Events API“ und klicke auf <strong>„Zugriffstoken generieren“</strong>. Kopiere das Token. Es ist wie ein Passwort: nicht weitergeben und nicht fotografieren.</li>
-<li>Im RLSD-Admin: Workspace, „Tracking“, Bereich „TikTok einrichten“. Pixel-Code und Token einfügen, „Speichern &amp; prüfen“. Ein grüner Balken bestätigt, dass TikTok das Testereignis angenommen hat.</li>
-<li>Zum Testen: Im TikTok Events Manager unter „Test-Ereignisse“ steht ein Test-Code. Trage ihn in RLSD unter „Erweitert“ ein, öffne dann auf dem Handy in einem privaten Tab einen Link, tippe „Zustimmen“ und den Spotify-Knopf. Die Ereignisse <code>ViewContent</code> und <code>ClickButton</code> erscheinen in der Liste. Der Test-Code läuft in RLSD nach 2 Stunden von selbst ab.</li>
-<li>Für Kampagnen wählst du als Ziel „Website-Conversions“ und als Ereignis <code>ClickButton</code> (Klick auf Spotify und Co.).</li>
-</ol>
-<div class="box warn"><strong>Identitätsprüfung:</strong> In der EU verlangt TikTok (und auch Meta) eine Verifizierung des Werbetreibenden, meist per Ausweis und Selfie der verantwortlichen Person oder mit Unternehmensnachweisen. Das gehört zur Anmeldung und dauert je nach Prüfung Minuten bis wenige Tage. Plane sie vor der ersten Kampagne ein. Ohne sie lassen sich keine Anzeigen schalten.</div>
-<div class="box tip">Das Cookie-Banner nennt automatisch alle aktiven Pixel (Meta und TikTok). Du musst dafür nichts einstellen.</div>
+<p>Für TikTok-Werbung gibt es eine eigene Schritt-für-Schritt-Anleitung, weil die Einrichtung dort etwas länger dauert: <a href="/assets/hilfe/tiktok-tracking.html"><strong>TikTok-Tracking einrichten</strong></a>.</p>
 
 <h2 id="probleme">Wenn etwas nicht klappt</h2>
 <details><summary>„Token ungültig oder abgelaufen“</summary><p>Erzeuge in Meta ein neues Token (Schritt 3) und trage es in RLSD ein. Kopiere es komplett, ohne Leerzeichen am Anfang oder Ende.</p></details>
@@ -143,8 +132,7 @@ summary{cursor:pointer;font-weight:700}
 <details><summary>Auf meinem Handy erscheint kein Cookie-Hinweis</summary><p>Du bist vermutlich im RLSD-Admin angemeldet. Eigene Aufrufe bekommen absichtlich keinen Hinweis und werden nicht gezählt. Öffne den Link in einem privaten Tab oder melde dich ab. Der Hinweis erscheint außerdem nur, wenn in diesem Workspace ein Pixel hinterlegt ist.</p></details>
 <details><summary>Im Events Manager sehe ich keine Ereignisse</summary><p>Hast du im Tracking einen Test-Code eingetragen, passt er zum aktuellen Code unter „Events testen“? Hast du im Cookie-Hinweis auf „Zustimmen“ getippt? Ohne Zustimmung sendet RLSD nichts an Meta. Der Admin zeigt dir unter „Server-Ereignisse“, was zuletzt gesendet wurde.</p></details>
 <details><summary>Die Ampel in RLSD steht auf Gelb</summary><p>Meist heißt das nur: Noch wenig Zustimmung oder noch keine Klicks mit Einwilligung. Die Hinweise unter der Ampel sagen dir genau, was fehlt.</p></details>
-<details><summary>Das Pixel zeigt ein rotes Warndreieck im Events Manager</summary><p>Bei neuen Pixeln normal, solange noch keine echten Ereignisse angekommen sind. Es verschwindet, sobald die ersten Besucher zugestimmt haben.</p><details><summary>TikTok lehnt Token oder Pixel-Code ab</summary><p>Erzeuge das Token im selben Pixel unter „Events API“ neu und achte darauf, dass der Pixel-Code exakt stimmt. Ein Token eines anderen Pixels passt nicht.</p></details>
-
+<details><summary>Das Pixel zeigt ein rotes Warndreieck im Events Manager</summary><p>Bei neuen Pixeln normal, solange noch keine echten Ereignisse angekommen sind. Es verschwindet, sobald die ersten Besucher zugestimmt haben.</p>
 <p class="lead" style="margin-top:40px">Tipp: Nach der Einrichtung musst du nichts mehr tun. Schau im RLSD-Dashboard unter „Quellen“ und „Server-Ereignisse“ nach, woher deine Klicks kommen und ob Meta sie erhält.</p>
 </main>
 </body>
