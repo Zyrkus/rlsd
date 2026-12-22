@@ -878,9 +878,18 @@
     function field(label, input, hint) {
       return h("label", { class: "field" }, h("span", { text: label }), input, hint ? h("small", { class: "muted", text: hint }) : null);
     }
+    var banner = null;
+    function say(ok, text) {
+      if (!banner) return;
+      banner.className = "track-result " + (ok ? "ok" : "bad"); banner.textContent = (ok ? "✓ " : "✗ ") + text;
+      banner.hidden = false; banner.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
     function draw(st) {
       body.innerHTML = "";
+      banner = h("div", { class: "track-result", hidden: true, role: "status" });
+      body.appendChild(banner);
       var hl = st.health, light = hl ? LIGHT[hl.level] : LIGHT.grey;
+      if (hl && hl.level === "grey") light = [LIGHT.grey[0], (st.meta || st.tiktok) ? "Verbunden – wartet auf die ersten Besuche" : "Noch kein Pixel eingerichtet"];
       body.appendChild(h("div", { class: "track-health" },
         h("i", { class: "dot", style: "background:" + light[0] }),
         h("div", null, h("b", { text: light[1] }),
@@ -896,7 +905,6 @@
       var ev = h("select", null, st.click_events.map(function (k) { return h("option", { value: k, text: CLICK_EVENT_LABEL[k] || k, selected: (m.click_event || "lead") === k }); }));
       var tId = h("input", { value: t.id || "", placeholder: "z. B. C1AB2CD3EF4GH5IJ6KL7" });
       var tTok = h("input", { type: "password", placeholder: t.has_token ? "•••••••• gespeichert – leer lassen zum Behalten" : "Token einfügen", autocomplete: "off" });
-      var msg = h("p", { class: "small", style: "font-weight:600" });
 
       body.appendChild(h("section", { class: "panel" }, h("h2", { text: "Meta einrichten (3 Schritte)" }),
         h("ol", { class: "track-steps" },
@@ -909,25 +917,23 @@
       body.appendChild(h("section", { class: "panel" }, h("h2", { text: "TikTok (optional)" }),
         field("Pixel-Code", tId), field("Events-API-Token", tTok, "TikTok Events Manager → Web-Ereignisse → Einstellungen → Events API."),
         t.id ? h("div", { class: "modal-actions" }, h("button", { class: "btn", type: "button", text: "Testereignis senden", onclick: function () { runTest("tiktok"); } })) : null));
-      body.appendChild(msg);
       body.appendChild(h("div", { class: "modal-actions" },
         h("button", { class: "btn primary", type: "button", text: "Speichern & prüfen", onclick: function (e) {
-          var btn = e.target; btn.disabled = true; msg.className = "small"; msg.textContent = "Speichere und prüfe …";
+          var btn = e.target; btn.disabled = true; btn.textContent = "Prüfe …";
           var payload = {
             meta: mId.value.trim() ? { id: mId.value, token: mTok.value, test_code: mTest.value, click_event: ev.value } : (m.id ? null : undefined),
             tiktok: tId.value.trim() ? { id: tId.value, token: tTok.value } : (t.id ? null : undefined),
           };
           api("workspaces/" + ws.slug + "/tracking", { method: "PUT", body: payload }).then(function (r) {
             draw(r);
-            if (r.check) { var el = body.querySelector("p.small[style]"); if (el) { el.textContent = (r.check.ok ? "✓ " : "✗ ") + r.check.message; el.className = "small " + (r.check.ok ? "ok" : "bad"); } }
-          }).catch(function (err) { btn.disabled = false; msg.className = "small bad"; msg.textContent = "✗ " + err.message; });
+            if (r.check) say(r.check.ok, r.check.message); else say(true, "Gespeichert.");
+          }).catch(function (err) { btn.disabled = false; btn.textContent = "Speichern & prüfen"; say(false, err.message); });
         } })));
 
       function runTest(p) {
-        msg.textContent = "Sende Testereignis …";
         api("workspaces/" + ws.slug + "/tracking/test", { method: "POST", body: { provider: p } })
-          .then(function (r) { msg.textContent = (r.ok ? "✓ " : "✗ ") + r.message; msg.className = "small " + (r.ok ? "ok" : "bad"); })
-          .catch(function (e) { msg.textContent = "✗ " + e.message; msg.className = "small bad"; });
+          .then(function (r) { say(r.ok, r.message); })
+          .catch(function (e) { say(false, e.message); });
       }
     }
     api("workspaces/" + ws.slug + "/tracking").then(draw).catch(function (e) { body.innerHTML = ""; body.appendChild(h("p", { class: "bad", text: e.message })); });
