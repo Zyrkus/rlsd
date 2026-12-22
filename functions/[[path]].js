@@ -227,7 +227,9 @@ export async function onRequestGet(context) {
     blockReleases,
     autoReleases,
   });
-  return new Response(html, { headers: htmlHeaders(0, 15) });
+  // Eigene Aufrufe und Bots bekommen eine Seite ohne Pixel: die darf nie im gemeinsamen Zwischenspeicher landen
+  const headers = ownVisit || device === "bot" ? { ...htmlHeaders(0), "Cache-Control": "private, no-store" } : htmlHeaders(0, 15);
+  return new Response(html, { headers });
 }
 
 async function handleClick(context, url, parts) {
