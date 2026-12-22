@@ -393,13 +393,6 @@ export function renderHome({ brand, contactEmail, operator = "" }) {
 <section class="services-strip" aria-label="Unterstützte Dienste"><p>Funktioniert mit</p><div>${svcs}</div>
   <details class="all-svcs"><summary>Alle ${Object.keys(SERVICES).length} Ziele anzeigen</summary><div class="svc-groups">${allSvcs}</div></details></section>
 
-<section class="stats" aria-label="Auf einen Blick">
-  <div><b>16</b><span>Musikdienste, dazu Podcast, Tickets &amp; Social</span></div>
-  <div><b>7</b><span>Link-Arten</span></div>
-  <div><b>2</b><span>Werbenetzwerke: Meta &amp; TikTok</span></div>
-  <div><b>0</b><span>gespeicherte IP-Adressen</span></div>
-</section>
-
 <section id="daten" class="section">
   <div class="section-head"><span class="eyebrow">Für Artists & Indie-Labels</span><h2>Deine Fans. <span class="grad">Deine Daten.</span></h2>
   <p>Smartlinks vom Vertrieb sind bequem – aber die Daten landen beim Vertrieb. Mit ${esc(brand)} gehören Klicks, Kampagnen-Ergebnisse und Fan-Kontakte dir. Du siehst sie, exportierst sie und nutzt sie für deinen nächsten Release.</p></div>
