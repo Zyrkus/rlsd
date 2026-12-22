@@ -121,7 +121,12 @@
     if (o.layout === "full") {
       var t = textBlock(x, o, p, W - 140);
       var panel = Math.min(H * 0.62, t.height + 2 * pad + fmt.bottom);
-      place(x, art, 0, 0, W, H - panel);
+      var ah = H - panel;
+      if (W / ah > 1.6) {
+        // Breite Fläche (Quadrat): Cover ganz zeigen statt stark anzuschneiden
+        x.save(); x.beginPath(); x.rect(0, 0, W, ah); x.clip(); blurred(x, art, W, H); x.restore();
+        place(x, art, 0, 0, W, ah, true);
+      } else place(x, art, 0, 0, W, ah);
       if (o.bg === "blur") { x.save(); x.beginPath(); x.rect(0, H - panel, W, panel); x.clip(); blurred(x, art, W, H); x.restore(); }
       t.draw(W / 2, H - panel + pad);
       return;
@@ -145,6 +150,15 @@
     tc.draw(W / 2, y + size + pad);
   }
 
+  // Fertige Vorlagen: ein Tipp setzt Layout, Farben und Texte
+  var TEMPLATES = [
+    { name: "Neu am Freitag", layout: "center", bg: "blur", font: "sans", accent: "", badge: "Neu am Freitag", cta: "Jetzt anhören" },
+    { name: "Jetzt draußen", layout: "full", bg: "color", font: "sans", accent: "#FFFFFF", badge: "Jetzt draußen", cta: "Jetzt streamen" },
+    { name: "Neue Single", layout: "poster", bg: "light", font: "serif", accent: "#14161C", badge: "Neue Single", cta: "Reinhören" },
+    { name: "Nachts", layout: "center", bg: "dark", font: "sans", accent: "#FACC15", badge: "Jetzt überall hören", cta: "Jetzt anhören" },
+  ];
+  var DRAW = { palette: palette, place: place, blurred: blurred, textBlock: textBlock };
+
   var STATUS = { ACTIVE: "Läuft", PAUSED: "Pausiert", ARCHIVED: "Archiviert", DELETED: "Gelöscht", IN_PROCESS: "Wird geprüft", WITH_ISSUES: "Problem bei Meta" };
   var MAIN_COUNTRIES = ["DE", "AT", "CH"];
   var TABS = [["creative", "1 · Werbemittel"], ["campaign", "2 · Kampagne"], ["budget", "3 · Budget"]];
@@ -157,6 +171,9 @@
     var PREF = "rlsd.ads." + ws.slug, design = { layout: "center", bg: "color", accent: "", font: "sans", icons: false };
     try { var saved = JSON.parse(localStorage.getItem(PREF) || "{}"); Object.keys(design).forEach(function (k) { if (typeof saved[k] === typeof design[k]) design[k] = saved[k]; }); } catch (e) { /* egal */ }
     var photo = null, finished = false, credit = null;
+    var syncs = [], templateCanvases = [];
+    // Kurzvideo: hochgeladener Song, laufende Wiedergabe und fertige Aufnahme
+    var audio = null, audioContext = null, playing = null, clip = null, videoCanvas = null, onClip = null;
     var canvases = {}, adPreview = null, fields = {}, panels = {}, tabButtons = {}, onPick = null;
 
     function field(label, input, hint) { return h("label", { class: "field" }, h("span", { class: "ad-label", text: label }), input, hint ? h("span", { class: "hint-text", text: hint }) : null); }
@@ -194,8 +211,30 @@
         badge: badge.value.trim(), title: title.value.trim(), artist: artist.value.trim(), cta: cta.value.trim() };
       FORMATS.forEach(function (f) { render(canvases[f.key], f, img, o); });
       copyPreview();
+      if (videoCanvas && !playing && window.rlsdVideo) window.rlsdVideo.still(DRAW, videoCanvas, img, o);
+    }
+    function options() {
+      return { layout: "center", bg: design.bg, accent: design.accent, font: design.font, icons: design.icons ? iconsOf(link) : [], photo: photo,
+        badge: badge.value.trim(), title: title.value.trim(), artist: artist.value.trim(), cta: cta.value.trim() };
+    }
+    function stopPlaying() { if (playing) playing.stop(); playing = null; }
+    // Nach jeder Änderung passt das aufgenommene Video nicht mehr
+    function dropClip() { stopPlaying(); if (clip) { clip = null; if (onClip) onClip(); } }
+    function drawTemplates() {
+      templateCanvases.forEach(function (c, i) {
+        var t = TEMPLATES[i], full = document.createElement("canvas");
+        render(full, FORMATS[0], img, { layout: t.layout, bg: t.bg, font: t.font, accent: t.accent, badge: t.badge, cta: t.cta, title: title.value.trim(), artist: artist.value.trim(), icons: [], photo: photo });
+        c.width = 216; c.height = 270; c.getContext("2d").drawImage(full, 0, 0, 216, 270);
+      });
+    }
+    function applyTemplate(t) {
+      ["layout", "bg", "font", "accent"].forEach(function (k) { design[k] = t[k]; });
+      badge.value = t.badge; cta.value = t.cta; finished = false;
+      syncs.forEach(function (f) { f(); });
+      change("layout", t.layout);
     }
     function change(key, value) {
+      dropClip();
       design[key] = value;
       try { localStorage.setItem(PREF, JSON.stringify(design)); } catch (e) { /* egal */ }
       draw();
@@ -208,6 +247,7 @@
           e.currentTarget.classList.add("on"); change(key, o[0]);
         } });
       }));
+      syncs.push(function () { box.querySelectorAll("button").forEach(function (b, i) { b.classList.toggle("on", options[i][0] === design[key]); }); });
       return h("div", { class: "field" }, h("span", { class: "ad-label", text: label }), box);
     }
     function accentField() {
@@ -243,7 +283,8 @@
         status.textContent = image ? label : "Noch kein eigenes Bild, es wird das Cover verwendet.";
         if (credit) status.appendChild(h("a", { href: credit, target: "_blank", rel: "noopener", text: " Auf Pexels ansehen ↗" }));
         remove.hidden = modeRow.hidden = !image;
-        draw();
+        dropClip(); draw();
+        if (img) drawTemplates();
       }
       mode.addEventListener("change", function () { finished = mode.checked; draw(); });
       file.addEventListener("change", function () {
@@ -300,9 +341,9 @@
       if (!link) return;
       title.value = link.title || ""; artist.value = link.artist || "";
       if (onPick) onPick(link);
-      img = null;
+      img = null; dropClip();
       var next = new Image(), wanted = link.id;
-      next.onload = function () { if (link.id === wanted) { img = next; draw(); } };
+      next.onload = function () { if (link.id === wanted) { img = next; draw(); drawTemplates(); } };
       next.onerror = function () { toast("Cover konnte nicht geladen werden", "err"); };
       next.src = link.cover;
     }
@@ -316,6 +357,7 @@
     }
     function show(key) {
       tab = key;
+      if (key !== "creative") stopPlaying();
       TABS.forEach(function (t) {
         var on = t[0] === key;
         panels[t[0]].hidden = !on;
@@ -336,9 +378,14 @@
       })));
       var icons = h("input", { type: "checkbox" }); icons.checked = design.icons;
       icons.addEventListener("change", function () { change("icons", icons.checked); });
-      s.appendChild(h("div", { class: "ad-design" },
-        choice("Layout", "layout", LAYOUTS), choice("Hintergrund", "bg", BACKGROUNDS), choice("Schrift", "font", FONTS), accentField()));
-      s.appendChild(h("label", { class: "check" }, icons, h("span", { text: "Logos der Dienste zeigen" })));
+      templateCanvases = [];
+      s.insertBefore(h("div", { class: "field" }, h("span", { class: "ad-label", text: "Vorlage" }), h("div", { class: "ad-templates" }, TEMPLATES.map(function (t) {
+        var c = h("canvas", { "aria-hidden": "true" }); templateCanvases.push(c);
+        return h("button", { type: "button", onclick: function () { if (img) applyTemplate(t); } }, c, h("span", { text: t.name }));
+      }))), s.querySelector(".ad-previews"));
+      s.appendChild(h("details", { class: "more" }, h("summary", { text: "Anpassen" }),
+        h("div", { class: "ad-design" }, choice("Layout", "layout", LAYOUTS), choice("Hintergrund", "bg", BACKGROUNDS), choice("Schrift", "font", FONTS), accentField()),
+        h("label", { class: "check" }, icons, h("span", { text: "Logos der Dienste zeigen" }))));
       s.appendChild(imageSection());
       s.appendChild(h("details", { class: "more" }, h("summary", { text: "Texte ändern" }),
         h("div", { class: "ad-grid" }, field("Zeile oben", badge), field("Knopftext", cta), field("Titel", title), field("Artist", artist))));
@@ -346,6 +393,75 @@
         h("button", { type: "button", class: "btn primary", text: "Alle 3 herunterladen", onclick: function () { if (!img) return download(FORMATS[0]); FORMATS.forEach(download); } }),
         nextButton("Weiter zur Kampagne →", "campaign")));
       el.appendChild(s);
+      el.appendChild(videoSection());
+    }
+
+    function videoSection() {
+      var s = section("Kurzvideo 9:16", "Bewegtes Cover mit deinem Song. Entsteht im Browser und kostet nichts.");
+      if (!window.rlsdVideo || !window.rlsdVideo.type()) { s.appendChild(h("p", { class: "muted", text: "Dieser Browser kann keine Videos aufnehmen. Nimm aktuelles Safari oder Chrome." })); return s; }
+      videoCanvas = h("canvas", { class: "ad-video", "aria-label": "Vorschau Kurzvideo" });
+      var file = h("input", { type: "file", accept: "audio/*", hidden: true }), name = h("p", { class: "muted small", text: "Noch kein Song gewählt." });
+      var start = input("30", { type: "number", min: 0, step: 1, inputmode: "numeric" }), length = h("select", null, [["6", "6 Sekunden"], ["10", "10 Sekunden"], ["15", "15 Sekunden"]].map(function (o) { return h("option", { value: o[0], text: o[1] }); }));
+      length.value = "15";
+      var rights = h("input", { type: "checkbox" });
+      var status = h("p", { class: "muted small", "aria-live": "polite" }), player = h("video", { class: "ad-video", controls: true, playsinline: true, hidden: true });
+      var listen = h("button", { type: "button", class: "btn", text: "Vorschau mit Ton", onclick: function () { run(false); } });
+      var record = h("button", { type: "button", class: "btn primary", text: "Video erstellen", onclick: function () { run(true); } });
+      var stop = h("button", { type: "button", class: "btn", text: "Stopp", hidden: true, onclick: function () { stopPlaying(); } });
+      var save = h("button", { type: "button", class: "btn", text: "Video herunterladen", hidden: true, onclick: function () {
+        var a = h("a", { href: clip.url, download: link.slug + "-video." + (clip.blob.type === "video/mp4" ? "mp4" : "webm") });
+        document.body.appendChild(a); a.click(); a.remove();
+      } });
+      // Zeigt je nach Stand Zeichenfläche oder fertiges Video
+      onClip = function () {
+        player.hidden = save.hidden = !clip; videoCanvas.hidden = !!clip;
+        if (clip) player.src = clip.url; else { player.removeAttribute("src"); status.textContent = ""; }
+      };
+      function running(on) { stop.hidden = !on; listen.disabled = record.disabled = on; }
+      function run(rec) {
+        if (!img) return toast("Das Cover lädt noch", "err");
+        if (!audio) return toast("Erst einen Song wählen", "err");
+        if (rec && !rights.checked) { rights.focus(); return toast("Bitte die Werberechte am Song bestätigen", "err"); }
+        var from = Math.max(0, Math.min(Number(start.value) || 0, Math.max(0, audio.duration - Number(length.value))));
+        start.value = Math.floor(from);
+        dropClip(); audioContext.resume();
+        running(true);
+        var wanted = link.id;
+        var current = playing = window.rlsdVideo.play(DRAW, videoCanvas, img, options(), audio, {
+          context: audioContext, start: from, seconds: Number(length.value), record: rec,
+          progress: function (v) { if (rec) status.textContent = "Aufnahme läuft, " + Math.round(v * 100) + " %. Diesen Tab offen lassen."; },
+        });
+        current.done.then(function (blob) {
+          running(false);
+          if (playing === current) playing = null;
+          if (rec && blob && link.id === wanted) {
+            window.rlsdVideo.still(DRAW, videoCanvas, img, options());
+            clip = { blob: blob, url: URL.createObjectURL(blob), thumb: videoCanvas.toDataURL("image/jpeg", 0.85) };
+            onClip();
+            status.textContent = "Fertig, " + (blob.size / 1e6).toFixed(1).replace(".", ",") + " MB" + (blob.type === "video/mp4" ? " (MP4)." : " (WebM).");
+          } else if (rec) status.textContent = "Aufnahme abgebrochen.";
+          draw();
+        });
+      }
+      file.addEventListener("change", function () {
+        var f = file.files[0]; if (!f) return;
+        file.value = "";
+        dropClip(); audio = null; name.textContent = "Lade " + f.name + " …";
+        audioContext = audioContext || new (window.AudioContext || window.webkitAudioContext)();
+        f.arrayBuffer().then(function (buf) { return audioContext.decodeAudioData(buf); }).then(function (decoded) {
+          audio = decoded;
+          var sec = Math.floor(decoded.duration % 60);
+          name.textContent = f.name + " (" + Math.floor(decoded.duration / 60) + ":" + (sec < 10 ? "0" : "") + sec + ")";
+        }).catch(function () { name.textContent = "Diese Datei kann nicht gelesen werden. Nimm MP3, WAV oder M4A."; });
+      });
+      s.appendChild(h("div", { class: "ad-videobox" },
+        h("div", null, videoCanvas, player),
+        h("div", null,
+          h("button", { type: "button", class: "btn", text: "Song wählen", onclick: function () { file.click(); } }), file, name,
+          h("div", { class: "ad-pair" }, field("Ab Sekunde", start), field("Länge", length)),
+          h("label", { class: "check" }, rights, h("span", { text: "Wir haben die Werberechte an diesem Song." })),
+          h("div", { class: "ad-actions" }, record, listen, stop, save), status)));
+      return s;
     }
 
     function accountSection() {
@@ -374,6 +490,25 @@
       return s;
     }
 
+    // Video zu Meta hochladen und warten, bis es dort verarbeitet ist
+    function uploadClip(btn, c) {
+      btn.textContent = "Video wird hochgeladen …";
+      var check = function (res) { return res.json().catch(function () { return {}; }).then(function (d) { if (!res.ok) throw new Error(d.error || "Fehler " + res.status); return d; }); };
+      return fetch("/api/admin/" + path + "/video", { method: "POST", credentials: "same-origin", headers: { "Content-Type": c.blob.type }, body: c.blob }).then(check).then(function (up) {
+        var tries = 0;
+        var wait = function () {
+          btn.textContent = "Meta verarbeitet das Video …";
+          return api(path + "/video/" + up.id).then(function (st) {
+            if (st.ready) return up.id;
+            if (st.error) throw new Error("Meta konnte das Video nicht verarbeiten.");
+            if (++tries > 40) throw new Error("Meta braucht länger als gewohnt. Bitte in ein paar Minuten noch einmal.");
+            return new Promise(function (r) { setTimeout(r, 3000); }).then(wait);
+          });
+        };
+        return wait();
+      });
+    }
+
     function campaignPanel(el) {
       el.appendChild(accountSection());
       if (!data.account) return;
@@ -394,20 +529,30 @@
         text.value = "Neu: " + (l.title || "") + (l.artist ? " von " + l.artist : "") + ". Jetzt bei deinem Dienst hören.";
       };
       adPreview = h("canvas", { class: "ad-thumb", "aria-label": "Bild der Anzeige" });
+      var media = h("select", null, h("option", { value: "image", text: "Bild (Feed 4:5)" }), h("option", { value: "video", text: "Kurzvideo (9:16)" }));
+      var mediaHint = h("span", { class: "hint-text" });
+      media.addEventListener("change", function () { mediaHint.textContent = media.value === "video" && !clip ? "Erst unter „1 · Werbemittel“ ein Video erstellen." : ""; });
       var btn = h("button", { type: "button", class: "btn primary", text: "Pausiert anlegen", onclick: function () {
         if (!img) return toast("Das Cover lädt noch", "err");
+        var video = media.value === "video";
+        if (video && !clip) return toast("Erst ein Kurzvideo erstellen", "err");
         busy(btn, function () {
-          return api(path + "/campaigns", { method: "POST", body: {
+          var body = {
             link_id: link.id, goal: goal.value, daily_budget: budget.value, age_min: ageMin.value, age_max: ageMax.value,
             countries: boxes.filter(function (b) { return b.cb.checked; }).map(function (b) { return b.code; }),
-            headline: headline.value, text: text.value, image: canvases.feed.toDataURL("image/jpeg", 0.9),
-          } }).then(function () { toast("Kampagne pausiert angelegt"); return load(); });
+            headline: headline.value, text: text.value, image: video ? clip.thumb : canvases.feed.toDataURL("image/jpeg", 0.9),
+          };
+          return (video ? uploadClip(btn, clip) : Promise.resolve(null)).then(function (id) {
+            if (id) body.video_id = id;
+            return api(path + "/campaigns", { method: "POST", body: body });
+          }).then(function () { toast("Kampagne pausiert angelegt"); return load(); });
         });
       } });
       s.appendChild(h("div", { class: "ad-compose" },
         h("figure", null, adPreview, h("button", { type: "button", class: "linklike small", text: "Bild ändern", onclick: function () { show("creative"); } })),
         h("div", null, field("Überschrift", headline), field("Anzeigentext", text))));
       s.appendChild(h("div", { class: "ad-grid" },
+        h("label", { class: "field" }, h("span", { class: "ad-label", text: "Anzeige mit" }), media, mediaHint),
         field("Ziel", goal, data.pixel ? null : "Für Streaming-Klicks fehlt der Meta Pixel unter Tracking."),
         field("Tagesbudget in " + data.account.currency, budget, "1 bis " + data.max_daily + " pro Tag."),
         h("div", { class: "ad-pair" }, field("Alter von", ageMin), field("Alter bis", ageMax))));
@@ -487,7 +632,7 @@
         return;
       }
       var selected = linkSel.value;
-      linkSel.textContent = ""; onPick = null; adPreview = null; fields = {};
+      dropClip(); linkSel.textContent = ""; onPick = null; adPreview = null; fields = {}; syncs = []; videoCanvas = null; onClip = null;
       var bar = h("div", { class: "tabs ad-tabs", role: "tablist" }, TABS.map(function (t) {
         tabButtons[t[0]] = h("button", { type: "button", class: "tab", role: "tab", text: t[1], onclick: function () { show(t[0]); } });
         return tabButtons[t[0]];
@@ -502,7 +647,8 @@
       pick();
     }
     linkSel.addEventListener("change", pick);
-    [badge, title, artist, cta].forEach(function (el) { el.addEventListener("input", draw); });
+    [badge, title, artist, cta].forEach(function (el) { el.addEventListener("input", function () { dropClip(); draw(); }); });
+    title.addEventListener("change", function () { if (img) drawTemplates(); });
     function load() { return api(path).then(function (d) { data = d; build(); }).catch(onError); }
     load();
   };
