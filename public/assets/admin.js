@@ -1211,10 +1211,14 @@
         return p.then(function () {
           var row = h("div", { class: "import-row" }, h("span", { class: "dot run" }), h("span", { text: line }));
           log.appendChild(row);
-          return api("scan", { method: "POST", body: { source: line, artist: artist.value } }).then(function (r) {
-            var base = slugify(r.title || "link") || "link";
+          // Umzug: „alter-name | Spotify-Link“ übernimmt den bisherigen Adressnamen
+          var cut = line.indexOf("|");
+          var wanted = cut > 0 ? slugify(line.slice(0, cut)) : "";
+          var source = cut > 0 ? line.slice(cut + 1).trim() : line;
+          return api("scan", { method: "POST", body: { source: source, artist: artist.value } }).then(function (r) {
+            var base = wanted || slugify(r.title || "link") || "link";
             var future = r.releaseDate && new Date(r.releaseDate + "T00:00:00") > new Date();
-            var type = /\/playlist\//.test(line) ? "playlist" : future ? "prerelease" : "release";
+            var type = /\/playlist\//.test(source) ? "playlist" : future ? "prerelease" : "release";
             function attempt(slug, n) {
               return api("links", { method: "POST", body: {
                 workspace_id: ws.id, slug: slug, type: type, status: live.checked ? "published" : "draft",
@@ -1238,7 +1242,7 @@
       });
     });
     modalBox("Sammel-Import – " + ws.name, h("div", { class: "import" },
-      h("p", { class: "muted small", text: "Für jede Zeile wird gescannt und ein Link angelegt (Tag „import“). Danach in Ruhe prüfen und ergänzen." }),
+      h("p", { class: "muted small", text: "Für jede Zeile wird gescannt und ein Link angelegt (Tag „import“). Umzug aus einem anderen Tool: „alter-name | Spotify-Link“ übernimmt den Namen in der Adresse." }),
       ta, artist,
       h("label", { class: "check" }, live, h("span", { text: "Sofort veröffentlichen (sonst als Entwurf)" })),
       log,
