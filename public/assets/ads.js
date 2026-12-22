@@ -182,10 +182,10 @@
     var path = "workspaces/" + encodeURIComponent(ws.slug) + "/ads";
     var data = null, link = null, img = null, tab = "creative";
     // Design-Wahl je Workspace in diesem Browser merken
-    var PREF = "rlsd.ads." + ws.slug, design = { layout: "center", bg: "color", accent: "", font: "sans", icons: false };
+    var PREF = "rlsd.ads." + ws.slug, design = { layout: "center", bg: "color", accent: "", font: "sans", icons: false, video: "cover" };
     try { var saved = JSON.parse(localStorage.getItem(PREF) || "{}"); Object.keys(design).forEach(function (k) { if (typeof saved[k] === typeof design[k]) design[k] = saved[k]; }); } catch (e) { /* egal */ }
     var photo = null, finished = false, credit = null;
-    var syncs = [], templateCanvases = [];
+    var syncs = [], templateCanvases = [], styleCanvases = [];
     // Kurzvideo: hochgeladener Song, laufende Wiedergabe und fertige Aufnahme
     var audio = null, audioContext = null, playing = null, clip = null, videoCanvas = null, onClip = null, silent = false;
     var canvases = {}, adPreview = null, fields = {}, panels = {}, tabButtons = {}, onPick = null;
@@ -225,10 +225,22 @@
         badge: badge.value.trim(), title: title.value.trim(), artist: artist.value.trim(), cta: cta.value.trim() };
       FORMATS.forEach(function (f) { render(canvases[f.key], f, img, o); });
       copyPreview();
+      o.video = design.video;
       if (videoCanvas && !playing && window.rlsdVideo) window.rlsdVideo.still(DRAW, videoCanvas, img, o, silent);
+      drawStyles(o);
+    }
+    // Kleine Standbilder zur Stil-Wahl beim Kurzvideo
+    function drawStyles(o) {
+      if (!styleCanvases.length) return;
+      var full = document.createElement("canvas");
+      styleCanvases.forEach(function (c) {
+        window.rlsdVideo.still(DRAW, full, img, Object.assign({}, o, { video: c.getAttribute("data-style") }), silent);
+        c.width = 216; c.height = 384;
+        c.getContext("2d").drawImage(full, 0, 0, 216, 384);
+      });
     }
     function options() {
-      return { layout: "center", bg: design.bg, accent: design.accent, font: design.font, icons: design.icons ? iconsOf(link) : [], photo: photo,
+      return { video: design.video, layout: "center", bg: design.bg, accent: design.accent, font: design.font, icons: design.icons ? iconsOf(link) : [], photo: photo,
         badge: badge.value.trim(), title: title.value.trim(), artist: artist.value.trim(), cta: cta.value.trim() };
     }
     function stopPlaying() { if (playing) playing.stop(); playing = null; }
@@ -506,12 +518,24 @@
       s.appendChild(h("div", { class: "ad-videobox" },
         h("div", { class: "ad-vprev" }, zoneBox(h, "fit", 35, [videoCanvas, player]), zoneToggle(h, s)),
         h("div", null,
-          soundBox, silentHint, songBox,
+          stylePicker(), soundBox, silentHint, songBox,
           h("div", { class: "ad-pair" }, startField, field("Länge", length)),
           rightsBox,
           h("div", { class: "ad-actions" }, record, listen, stop, save, share), status)));
       mode();
       return s;
+    }
+    function stylePicker() {
+      styleCanvases = [];
+      var box = h("div", { class: "ad-templates", role: "group", "aria-label": "Stil" }, window.rlsdVideo.styles.map(function (v) {
+        var c = h("canvas", { "aria-hidden": "true", "data-style": v[0] }); styleCanvases.push(c);
+        return h("button", { type: "button", "aria-pressed": String(design.video === v[0]), onclick: function (e) {
+          box.querySelectorAll("button").forEach(function (b) { b.setAttribute("aria-pressed", "false"); });
+          e.currentTarget.setAttribute("aria-pressed", "true");
+          change("video", v[0]);
+        } }, c, h("span", { text: v[1] }));
+      }));
+      return h("div", { class: "field ad-styles" }, h("span", { class: "ad-label", text: "Stil" }), box);
     }
 
     function accountSection() {
