@@ -245,13 +245,13 @@ export function renderHome({ brand, contactEmail, operator = "" }) {
     ["stack", "Import und Ordnung", "Importiere bestehende Links in einem Rutsch. Tags, Suche und Archiv halten Ordnung, und eine Ersatz-URL fängt Fans auf, falls ein Link einmal nicht erreichbar ist."],
   ]);
   const types = [
-    ["Release", "Single, EP, Album mit allen Diensten"],
-    ["Pre-Release", "Countdown, wird am Release-Tag automatisch live"],
-    ["Playlist", "Eine Seite für deine Playlist auf allen Diensten"],
-    ["Bio", "Link-in-Bio-Seite aus Bausteinen"],
-    ["Podcast", "Alle Podcast-Apps unter einem Link"],
-    ["Tour", "Konzerte mit Ticket-Links je Show"],
-    ["Eigene Buttons", "Tickets, Merch, Presskit, was du willst"],
+    ["Release", "Single, EP oder Album mit allen Streaming-Diensten auf einer Seite."],
+    ["Pre-Release", "Mit Countdown. Am Release-Tag wird die Seite automatisch zum Release-Link."],
+    ["Playlist", "Eine Seite für deine Playlist, passend zu jedem Dienst."],
+    ["Bio", "Deine Link-in-Bio-Seite, zusammengesetzt aus Bausteinen."],
+    ["Podcast", "Alle Podcast-Apps unter einem Link."],
+    ["Tour", "Deine Konzerte mit eigenem Ticket-Link für jede Show."],
+    ["Eigene Buttons", "Für Tickets, Merch, Presskit oder alles, was du sonst verlinken willst."],
   ]
     .map(([t, d]) => `<div class="type"><b>${esc(t)}</b><span>${esc(d)}</span></div>`)
     .join("");
@@ -415,7 +415,7 @@ export function renderHome({ brand, contactEmail, operator = "" }) {
   <div class="features">${features}</div>
 </section>
 
-<section id="tracking" class="section">
+<section id="tracking" class="band dark"><div class="section band-in">
   <div class="section-head"><span class="eyebrow">Tracking</span><h2>Wissen, was Fans wirklich tun</h2>
   <p>So läuft das Tracking ab, vom Klick auf deinen Link bis zur Meldung an dein Werbekonto, und das bringt es dir.</p></div>
   <ol class="steps flow">${flow}</ol>
@@ -432,7 +432,7 @@ export function renderHome({ brand, contactEmail, operator = "" }) {
       <div class="md-rows"><p><span>Pixel Meta</span><em class="pill live">Aktiv</em></p><p><span>Pixel TikTok</span><em class="pill live">Aktiv</em></p><p><span>Server-Meldung</span><em class="pill live">Gesendet</em></p></div>
     </div>
   </div>
-</section>
+</div></section>
 
 <section id="so-gehts" class="section steps-section">
   <div class="section-head"><span class="eyebrow">So geht's</span><h2>In drei Schritten live</h2></div>
@@ -443,13 +443,13 @@ export function renderHome({ brand, contactEmail, operator = "" }) {
   </ol>
 </section>
 
-<section id="labels" class="section">
+<section id="labels" class="band tint"><div class="section band-in">
   <div class="section-head"><span class="eyebrow">Für wen</span><h2>Ob Artist oder Label: gebaut für deinen Alltag</h2></div>
   <div class="audience">
     <article><h3>Für Artists</h3><ul class="list">${artists}</ul></article>
     <article><h3>Für Labels &amp; Management</h3><ul class="list">${labels}</ul></article>
   </div>
-</section>
+</div></section>
 
 <section id="faq" class="section faq">
   <div class="section-head"><span class="eyebrow">FAQ</span><h2>Häufige Fragen</h2></div>
