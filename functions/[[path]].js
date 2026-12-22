@@ -20,6 +20,7 @@ import {
 import { pickDestinations, SERVICES } from "./_lib/services.js";
 import { proxied, handleImage } from "./_lib/images.js";
 import { isLoggedIn } from "./_lib/auth.js";
+import { handleSignup, handleConfirm } from "./_lib/fans.js";
 
 const SLUG = /^[a-z0-9][a-z0-9-]{0,79}$/;
 // Kanal-Code: zwei Ziffern (01) oder Kürzel aus 2–12 Kleinbuchstaben/Ziffern (ig, meta, plakat1)
@@ -65,6 +66,7 @@ export async function onRequestGet(context) {
     if (customHost) return notFound(brand);
     return new Response(renderHome({ brand, contactEmail: env.CONTACT_EMAIL, operator: env.OPERATOR_NAME }), { headers: htmlHeaders(300) });
   }
+  if (parts[0] === "go" && (parts[1] === "confirm" || parts[1] === "unsub")) return handleConfirm(context, parts[2], parts[1]);
   if (parts[0] === "go") return handleClick(context, url, parts);
   // Cover über die eigene Domain (Groß-/Kleinschreibung der Teile bleibt erhalten)
   if (url.pathname.startsWith("/img/")) {
@@ -386,6 +388,12 @@ export async function onRequestPost(context) {
   const { request, env } = context;
   const url = new URL(request.url);
   const parts = url.pathname.split("/").filter(Boolean);
+  if (parts[0] === "go" && parts[1] === "signup") {
+    const src = request.headers.get("Origin");
+    if (src && new URL(src).host !== url.host) return new Response("Forbidden", { status: 403 });
+    return handleSignup(context, parts[2], parts[3]);
+  }
+  if (parts[0] === "go" && (parts[1] === "confirm" || parts[1] === "unsub")) return handleConfirm(context, parts[2], parts[1]);
   if (parts[0] !== "go" || parts[1] !== "view" || !UUID.test(parts[2] || "")) return new Response("Not found", { status: 404 });
   const done = () => new Response(null, { status: 204, headers: { "Cache-Control": "no-store" } });
   const page = (() => {

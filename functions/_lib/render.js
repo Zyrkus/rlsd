@@ -94,7 +94,6 @@ export function renderLanding({ link, country, brand, pixelId, tiktokId = null, 
     : "";
 
   const goBlock = (id, item) => `/go/${encodeURIComponent(link.id)}/block/${encodeURIComponent(id)}${item != null ? "/" + item : ""}${qs ? "?" + qs : ""}`;
-  const blocksHtml = blockMode ? renderBlocks(link.link_blocks, { goHref: goBlock, releases: blockReleases, autoReleases, scheme, img: (u) => link.block_img?.[u] || u }) : "";
   const releaseGrid = releases.length && !blockMode
     ? `<p class="choose">Neueste Releases</p><div class="releases">${releases
         .map(
@@ -115,6 +114,7 @@ export function renderLanding({ link, country, brand, pixelId, tiktokId = null, 
   const hosted = !!(wsInfo.imprint && wsInfo.imprint.name);
   const imprintHref = hosted ? `/${wsInfo.slug}/impressum` : extImprint ? wsInfo.imprint_url : "/impressum";
   const privacyHref = hosted ? `/${wsInfo.slug}/datenschutz` : extPrivacy ? wsInfo.privacy_url : "/datenschutz";
+  const blocksHtml = blockMode ? renderBlocks(link.link_blocks, { goHref: goBlock, releases: blockReleases, autoReleases, scheme, img: (u) => link.block_img?.[u] || u, signup: { linkId: link.id, privacyHref, sender: owner || brand, channel } }) : "";
   const fromSpotify = /scdn\.co|spotifycdn\.com/.test(link.cover_original || "");
   const spotifyUrl = (link.link_destinations || []).find((d) => d.service === "spotify" && /^https:\/\/open\.spotify\.com\//.test(d.url || ""))?.url;
   const spotifyCredit = fromSpotify
@@ -506,6 +506,8 @@ ${line("Umsatzsteuer-ID gemäß § 27a UStG", op.vat)}
 <p><b>sl_consent</b> speichert deine Auswahl im Cookie-Hinweis (6 Monate). <b>sl_pref</b> merkt sich nur, wenn der Link das vorsieht, welchen Dienst du zuletzt gewählt hast (6 Monate). <b>sl_vid</b> (nur mit Zustimmung) ist eine zufällige Kennung, die wir gehasht an Meta/TikTok geben, damit Ereignisse dem richtigen Browser zugeordnet werden (6 Monate). <b>sl_admin</b> ist nur für den Login im Admin-Bereich.</p>
 <h2>Meta Pixel, TikTok Pixel und serverseitige Meldung</h2>
 <p>Nur wenn du im Hinweis zustimmst (Art. 6 Abs. 1 lit. a DSGVO): Wir melden Seitenaufruf und Klick an Meta Platforms Ireland Ltd. und, sofern das jeweilige Label es eingerichtet hat, an TikTok Technology Limited, um Werbekampagnen der Labels und Artists auszuwerten. Das geschieht im Browser (Pixel) und zusätzlich von unserem Server (Conversions API / Events API) mit denselben Daten: Ereignis, Zeitpunkt, Seite, IP-Adresse und Browser-Kennung (werden nur weitergegeben, nicht von uns gespeichert), Land und Stadt aus der Verbindung. Ohne Zustimmung wird nichts an Meta oder TikTok übertragen. Du kannst die Zustimmung jederzeit widerrufen, indem du die Cookies dieser Seite löschst.</p>
+<h2>E-Mail-Liste (falls auf der Seite angeboten)</h2>
+<p>Trägst du dich in eine E-Mail-Liste ein, speichern wir deine E-Mail-Adresse, den Zeitpunkt, den genauen Wortlaut deiner Einwilligung, die Seite der Anmeldung und dein Land (Art. 6 Abs. 1 lit. a DSGVO). Du bekommst zuerst eine Bestätigungs-Mail (Double-Opt-in); ohne Bestätigung bekommst du nichts und der Eintrag wird nach 14 Tagen gelöscht. Verantwortlich für die Liste ist das Label bzw. der Artist, dessen Seite du genutzt hast; wir speichern die Adressen nur in dessen Auftrag. Abmelden kannst du dich jederzeit über den Link in jeder E-Mail, danach ist keine Werbung mehr möglich.</p>
 <h2>Dienstleister</h2>
 <p>Hosting: Cloudflare, Inc. (Auslieferung der Seiten). Datenbank: Supabase (Server in Frankfurt am Main). Mit beiden bestehen Verträge zur Auftragsverarbeitung. Cover und Titel stammen von den jeweiligen Musikdiensten. Cover werden über unseren Server ausgeliefert, sodass beim Aufruf einer Seite keine Daten an Musikdienste gehen. Erst wenn du auf einen Dienst klickst, verlässt du diese Seite und es gelten dessen Datenschutzbestimmungen.</p>
 <h2>Deine Rechte</h2>
@@ -541,6 +543,8 @@ ${line("Umsatzsteuer-ID gemäß § 27a UStG", i.vat)}
 <p><b>sl_consent</b> speichert deine Auswahl im Cookie-Hinweis (6 Monate). <b>sl_pref</b> merkt sich nur, wenn der Link das vorsieht, welchen Dienst du zuletzt gewählt hast (6 Monate). <b>sl_vid</b> (nur mit Zustimmung) ist eine zufällige Kennung zur Zuordnung von Werbe-Ereignissen (6 Monate).</p>
 <h2>Meta Pixel, TikTok Pixel und serverseitige Meldung</h2>
 <p>Nur mit deiner Zustimmung im Cookie-Hinweis (Art. 6 Abs. 1 lit. a DSGVO) werden Seitenaufruf und Klick an Meta Platforms Ireland Ltd. und, falls eingerichtet, TikTok Technology Limited gemeldet (im Browser und zusätzlich vom Server, dabei werden IP-Adresse und Browser-Kennung nur weitergegeben, nicht gespeichert), um unsere Werbekampagnen auszuwerten. Ohne Zustimmung wird nichts an Meta übertragen. Du kannst die Zustimmung jederzeit über „Cookies“ im Seitenfuß ändern.</p>
+<h2>E-Mail-Liste (falls auf der Seite angeboten)</h2>
+<p>Trägst du dich in unsere E-Mail-Liste ein, speichern wir deine E-Mail-Adresse, den Zeitpunkt, den genauen Wortlaut deiner Einwilligung, die Seite der Anmeldung und dein Land (Art. 6 Abs. 1 lit. a DSGVO), um dich über Neuigkeiten zu informieren. Du bekommst zuerst eine Bestätigungs-Mail (Double-Opt-in); ohne Bestätigung bekommst du nichts und der Eintrag wird nach 14 Tagen gelöscht. Du kannst dich jederzeit über den Link in jeder E-Mail abmelden oder uns unter ${esc(i.email || "der Adresse im Impressum")} schreiben.</p>
 <h2>Dienstleister</h2>
 <p>${esc(op)} (Technik), Cloudflare, Inc. (Auslieferung der Seiten), Supabase (Datenbank, Server in Frankfurt am Main). Cover werden über den eigenen Server ausgeliefert; erst wenn du auf einen Musikdienst klickst, gelten dessen Datenschutzbestimmungen.</p>
 <h2>Deine Rechte</h2>

@@ -239,6 +239,7 @@
 
   // Kleine Strichsymbole für die Seitenleiste
   var NAV_ICONS = {
+    fans: "M4 6h16v12H4zM4 7l8 6 8-6",
     links: "M4 6h16M4 12h16M4 18h16", plus: "M12 5v14M5 12h14", import: "M12 4v11m0 0l-4-4m4 4l4-4M5 20h14",
     channels: "M4 9h16M4 15h16M10 3L8 21M16 3l-2 18", tracking: "M12 12m-2 0a2 2 0 104 0 2 2 0 10-4 0M12 12m-6 0a6 6 0 1012 0 6 6 0 10-12 0M12 3v3M12 18v3M3 12h3M18 12h3", export: "M12 20V9m0 0l-4 4m4-4l4 4M5 4h14",
     team: "M16 20v-1.5a3.5 3.5 0 00-3.5-3.5h-5A3.5 3.5 0 004 18.5V20M10 12a3.5 3.5 0 100-7 3.5 3.5 0 000 7zM20 20v-1.5a3.5 3.5 0 00-2.5-3.35M15 5.2a3.5 3.5 0 010 6.6",
@@ -311,6 +312,7 @@
           (isEd || isAd) ? h("p", { class: "nav-label", text: "Workspace" }) : null,
           isAd ? item("channels", "Kanäle", { sub: true, href: base + "/channels", on: ctx.section === "channels" }) : null,
           isAd ? item("tracking", "Tracking", { sub: true, href: base + "/tracking", on: ctx.section === "tracking" }) : null,
+          isEd ? item("fans", "Fans", { sub: true, href: base + "/fans", on: ctx.section === "fans" }) : null,
           isEd ? item("export", "Export", { sub: true, href: base + "/export", on: ctx.section === "export" }) : null,
           isAd ? item("domains", "Domain", { sub: true, href: base + "/domains", on: ctx.section === "domains" }) : null,
           isAd ? item("team", "Team", { sub: true, href: base + "/team", on: ctx.section === "team" }) : null,
@@ -888,6 +890,50 @@
     });
   }
 
+  // ---------- Fans: E-Mail-Liste ----------
+  function openFans(ws) {
+    var status = "all", q = "";
+    var listHost = h("div", null, h("p", { class: "muted", text: "Lade …" }));
+    var info = h("div");
+    var STAT = { pending: "unbestätigt", confirmed: "bestätigt", unsubscribed: "abgemeldet" };
+    function load() {
+      api("workspaces/" + ws.slug + "/fans?status=" + (status === "all" ? "" : status) + "&q=" + encodeURIComponent(q)).then(function (r) {
+        info.innerHTML = "";
+        info.appendChild(h("p", null, h("b", { text: fmt(r.counts.confirmed) }), " bestätigt · ", fmt(r.counts.pending), " unbestätigt · ", fmt(r.counts.unsubscribed), " abgemeldet"));
+        if (!r.mail_ready) info.appendChild(h("p", { class: "tag", text: "Bestätigungs-Mails sind noch nicht eingerichtet (Mail-Dienst fehlt). Neue Eintragungen bleiben „unbestätigt“ und werden nach 14 Tagen gelöscht. Sobald der Mail-Dienst läuft, schickt RLSD die Bestätigung automatisch." }));
+        listHost.innerHTML = "";
+        if (!r.fans.length) { listHost.appendChild(h("p", { class: "muted", text: "Noch keine Eintragungen. Füge in einer Bio-Seite den Block „E-Mail-Liste“ hinzu." })); return; }
+        r.fans.forEach(function (f) {
+          listHost.appendChild(h("div", { class: "ch-row" },
+            h("div", { class: "ch-main" }, h("b", { text: f.email }), h("small", { class: "muted", text: STAT[f.status] + " · " + new Date(f.created_at).toLocaleDateString("de-DE") + (f.link ? " · " + f.link : "") + (f.channel_code ? " · " + f.channel_code : "") })),
+            h("button", { class: "btn small", type: "button", text: "Löschen", onclick: function () {
+              if (!confirm(f.email + " endgültig löschen?")) return;
+              api("workspaces/" + ws.slug + "/fans/" + f.id, { method: "DELETE" }).then(function () { toast("Gelöscht"); load(); }).catch(onError);
+            } })));
+        });
+      }).catch(onError);
+    }
+    var sel = h("select", null, [["all", "Alle"], ["confirmed", "Bestätigt"], ["pending", "Unbestätigt"], ["unsubscribed", "Abgemeldet"]].map(function (o) { return h("option", { value: o[0], text: o[1] }); }));
+    sel.addEventListener("change", function () { status = sel.value; load(); });
+    var search = h("input", { placeholder: "E-Mail suchen", type: "search" });
+    search.addEventListener("input", function () { q = search.value; clearTimeout(search._t); search._t = setTimeout(load, 300); });
+    function download(all) {
+      fetch("/api/admin/workspaces/" + encodeURIComponent(ws.slug) + "/export?kind=fans" + (all ? "&status=all" : ""), { credentials: "same-origin" })
+        .then(function (res) {
+          if (!res.ok) return res.json().then(function (d) { throw new Error(d.error || "Export fehlgeschlagen"); });
+          return res.blob().then(function (b) { var a = h("a", { href: URL.createObjectURL(b), download: ws.slug + "-fans.csv" }); document.body.appendChild(a); a.click(); a.remove(); });
+        }).catch(onError);
+    }
+    modalBox("Fans – " + ws.name, h("div", null,
+      h("p", { class: "muted small", text: "Eintragungen über den Block „E-Mail-Liste“ deiner Bio-Seiten. Nur bestätigte Adressen (Double-Opt-in) dürfen Mails bekommen. Die Liste gehört dir: Export jederzeit als CSV, passend für Mailchimp & Co." }),
+      info,
+      h("div", { class: "modal-actions" }, sel, search,
+        h("button", { class: "btn primary", type: "button", text: "Bestätigte als CSV", onclick: function () { download(false); } }),
+        h("button", { class: "btn", type: "button", text: "Alle als CSV", onclick: function () { download(true); } })),
+      listHost));
+    load();
+  }
+
   function openChannels(ws) {
     var list = h("div", { class: "ch-list" });
     function draw() {
@@ -953,6 +999,21 @@
         h("div", null, h("b", { text: light[1] }),
           h("small", { class: "muted", text: hl ? " · letzte 7 Tage: " + fmt(hl.visits) + " Besuche, " + fmt(hl.clicks) + " Klicks" + (hl.consent_rate != null ? ", " + hl.consent_rate + " % Zustimmung" : "") : "" }),
           h("ul", { class: "track-notes" }, ((hl && hl.notes) || []).map(function (n) { return h("li", { text: n }); })))));
+      // Einrichtungs-Assistent: zeigt, welche Schritte erledigt sind und was als Nächstes fehlt
+      (function () {
+        var mm = st.meta || {}, tt = st.tiktok || {};
+        var steps = [
+          [!!(mm.id || tt.id || st.global_meta), "Pixel-ID eingetragen", "Trage unten die Pixel-ID aus dem Meta Events Manager (oder den TikTok-Pixel-Code) ein."],
+          [!!(mm.has_token || tt.has_token || (st.global_meta && st.global_meta.has_token)), "Zugriffstoken eingetragen (Server-Tracking)", "Erzeuge im Events Manager unter Conversions API ein Zugriffstoken und füge es ein. Ohne Token läuft nur der Browser-Pixel, den Adblocker oft stoppen."],
+          [!!(hl && hl.sent > 0), "Server-Ereignisse kommen bei Meta/TikTok an", "Öffne deine Link-Seite in einem privaten Tab, stimme dem Cookie-Hinweis zu und klicke einen Dienst an. Bei Meta erscheint das Ereignis unter „Test-Ereignisse“ (dafür den Test-Code unter „Erweitert“ eintragen)."],
+          [!!(hl && hl.visits > 0), "Erste echte Besuche gezählt", "Teile einen Kanal-Link (z. B. …/songname/meta) in deiner Anzeige als Ziel-URL."],
+          [!!(hl && hl.consent_rate != null && hl.consent_rate >= 15), "Zustimmungsquote im Blick (ab ca. 15 % brauchbar)", "Meta optimiert nur auf zugestimmte Besucher. Eine niedrige Quote ist normal, Kampagnenbudget daher etwas höher ansetzen."],
+        ];
+        var next = steps.filter(function (x) { return !x[0]; })[0];
+        body.appendChild(h("section", { class: "panel" }, h("h2", { text: "Einrichtungs-Assistent" }),
+          h("ul", { class: "track-notes" }, steps.map(function (x) { return h("li", { text: (x[0] ? "✓ " : "○ ") + x[1] }); })),
+          next ? h("p", { class: "small" }, h("b", { text: "Als Nächstes: " }), next[2]) : h("p", { class: "small", text: "Alles erledigt. In Meta bei der Kampagne das Ziel „Leads“ bzw. „Conversions“ wählen und als Ereignis „Lead“ verwenden." })));
+      })();
       body.appendChild(h("p", { class: "muted small", text: "Besuche und Klicks zählt RLSD immer selbst, mit und ohne Pixel (ohne IP-Speicherung). Die Pixel unten senden zusätzlich Ereignisse an Meta und TikTok, damit Anzeigen auf echte Klicks zu Spotify & Co. optimieren. Das passiert nur nach Zustimmung im Cookie-Hinweis, im Browser und doppelt abgesichert vom Server (gleiche Ereignis-ID, wird einmal gezählt)." }));
       if (st.global_meta) body.appendChild(h("p", { class: "tag", text: "Aktuell gilt der globale Meta-Pixel " + st.global_meta.id + " aus den Cloudflare-Einstellungen. Ein Pixel hier überschreibt ihn für diesen Workspace." }));
 
@@ -1675,14 +1736,14 @@
     var relCheck = h("input", { type: "checkbox", checked: state.show_releases });
     relCheck.addEventListener("change", function () { state.show_releases = relCheck.checked; dirty = true; refresh(); });
     // Bio-Baukasten: Blöcke (Link, Social-Icons, Release, Text, Überschrift, Bild) mit Klickzähler je Block
-    var BLOCK_LABEL = { custom_link: "Link", socials: "Social-Icons", release: "Release", heading: "Überschrift", text: "Text", image: "Bild", video: "Embed (Video/Audio)" };
+    var BLOCK_LABEL = { custom_link: "Link", socials: "Social-Icons", release: "Release", heading: "Überschrift", text: "Text", image: "Bild", video: "Embed (Video/Audio)", email_signup: "E-Mail-Liste" };
     var blocksWrap = h("div", { class: "blocks-list" });
     var wsLinksP = null;
     function wsLinks() { return wsLinksP || (wsLinksP = api("workspaces/" + encodeURIComponent(ws.slug)).then(function (w) { return w.links || []; }).catch(function () { return []; })); }
     function newId() { return (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, function (c) { var r = Math.random() * 16 | 0; return (c === "x" ? r : (r & 3 | 8)).toString(16); }); }
     function blocksChanged() { dirty = true; refresh(); }
     function addBlock(kind, data) {
-      var b = { id: newId(), kind: kind, data: data || ({ custom_link: { label: "", url: "", service: "" }, socials: { items: [{ service: "instagram", url: "" }] }, release: { link_id: "" }, heading: { text: "" }, text: { text: "" }, image: { url: "", alt: "", href: "" }, video: { url: "", title: "" } })[kind], visible: true, clicks: 0, item_clicks: [] };
+      var b = { id: newId(), kind: kind, data: data || ({ custom_link: { label: "", url: "", service: "" }, socials: { items: [{ service: "instagram", url: "" }] }, release: { link_id: "" }, heading: { text: "" }, text: { text: "" }, image: { url: "", alt: "", href: "" }, video: { url: "", title: "" }, email_signup: { title: "Bleib auf dem Laufenden", text: "", button: "Eintragen" } })[kind], visible: true, clicks: 0, item_clicks: [] };
       state.blocks.push(b); return b;
     }
     function moveBlock(i, dir) { var j = i + dir; if (j < 0 || j >= state.blocks.length) return; var t = state.blocks[i]; state.blocks[i] = state.blocks[j]; state.blocks[j] = t; drawBlocks(); blocksChanged(); }
@@ -1737,6 +1798,10 @@
       }
       if (b.kind === "heading") return h("div", { class: "block-fields" }, textIn(d, "text", "Überschrift, z. B. Neu", 80));
       if (b.kind === "text") return h("div", { class: "block-fields" }, textIn(d, "text", "Text", 600, true));
+      if (b.kind === "email_signup") {
+        return h("div", { class: "block-fields" }, textIn(d, "title", "Überschrift, z. B. Bleib auf dem Laufenden", 80), textIn(d, "text", "Optionaler Text, z. B. Neue Releases direkt ins Postfach", 200), textIn(d, "button", "Beschriftung des Knopfs", 24),
+          h("p", { class: "muted tiny", text: "Die Einwilligung (mit Link zur Datenschutzerklärung) und die Bestätigungs-Mail (Double-Opt-in) laufen automatisch. Die Fans findest du links unter „Fans“." }));
+      }
       if (b.kind === "video") {
         var vu = h("input", { placeholder: "YouTube, Vimeo, Spotify, SoundCloud, Apple Music oder Deezer-Link" });
         vu.value = d.url || "";
@@ -1797,7 +1862,7 @@
       drawBlocks(); blocksChanged();
     } });
     function latestReleases(list, n) { return list.filter(function (l) { return l.status === "published" && ["release", "prerelease"].indexOf(l.type) >= 0 && l.id !== data.id; }).slice(0, n); }
-    var addBar = h("div", { class: "block-add" }, ["custom_link", "socials", "release", "video", "heading", "text", "image"].map(function (k) {
+    var addBar = h("div", { class: "block-add" }, ["custom_link", "socials", "release", "video", "email_signup", "heading", "text", "image"].map(function (k) {
       return h("button", { type: "button", class: "chip-btn", text: "+ " + BLOCK_LABEL[k], onclick: function () { addBlock(k); drawBlocks(); blocksChanged(); } });
     }));
     var latestBtn = h("button", { type: "button", class: "btn small", text: "Release-Liste automatisch", title: "Zeigt die neuesten Releases des Workspace, ohne sie einzeln anzulegen", onclick: function () {
@@ -2154,6 +2219,7 @@
           var r = (s._rel || {})[d.link_id]; if (!r) return "";
           return '<div class="releases block-release"><a class="rel">' + (r.cover_url ? '<img src="' + esc(r.cover_url) + '" alt="">' : '<span class="rel-ph"></span>') + "<b>" + esc(r.title || r.slug) + "</b>" + (r.artist ? "<small>" + esc(r.artist) + "</small>" : "") + "</a></div>";
         }
+        if (b.kind === "email_signup") return '<div class="block-signup"><p class="choose block-heading">' + esc(d.title || "Bleib auf dem Laufenden") + "</p>" + (d.text ? '<p class="bio-text">' + esc(d.text) + "</p>" : "") + '<input class="signup-mail" placeholder="Deine E-Mail-Adresse" disabled><label class="signup-consent"><input type="checkbox" disabled><span>Einwilligung …</span></label><button class="signup-btn" type="button">' + esc(d.button || "Eintragen") + "</button></div>";
         if (b.kind === "video") return d.url ? '<div class="block-video is-audio"><a class="video-play"><span class="video-btn"></span><span class="video-title">' + esc(d.title || "Abspielen") + "</span></a></div>" : "";
         if (b.kind === "image") return /^https:\/\//.test(d.url || "") ? '<figure class="block-img"><img src="' + esc(d.url) + '" alt=""></figure>' : "";
         return "";
@@ -2479,7 +2545,7 @@
   }
 
   // Eigene Seiten im Workspace: /settings, /team, /channels, /export, /import
-  var WS_PAGES = { settings: openSettings, team: openTeam, channels: openChannels, tracking: openTracking, domains: openDomains, export: openExport, import: openImport };
+  var WS_PAGES = { settings: openSettings, team: openTeam, channels: openChannels, tracking: openTracking, domains: openDomains, export: openExport, import: openImport, fans: openFans };
   function viewWsPage(slug, section) {
     return api("workspaces/" + encodeURIComponent(slug)).then(function (ws) {
       var rank = ROLE_RANK[ws.my_role] || 0;

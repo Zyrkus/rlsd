@@ -11,6 +11,7 @@ import { scan, detectInput, serviceFromUrl } from "../../_lib/scan.js";
 import { scanCache } from "../../_lib/scan-cache.js";
 import { nextRescan, runRescan } from "../../_lib/rescan.js";
 import { SERVICES, GROUPS } from "../../_lib/services.js";
+import { mailConfigured } from "../../_lib/mail.js";
 import { sanitizeBlocks } from "../../_lib/blocks.js";
 import { validateCustomHost, validateShortCode, checkDns, cnameTarget, pagesEnabled, pagesAddDomain, pagesGetDomain, pagesRemoveDomain, clearHostCache } from "../../_lib/domains.js";
 
@@ -121,6 +122,7 @@ export async function onRequest(context) {
         if (parts.length === 3 && parts[2] === "bulk" && method === "POST") return deny("editor") || (await bulkLinks(env, ws, await request.json().catch(() => ({}))));
         if (parts.length === 3 && parts[2] === "channels" && method === "POST") return deny("admin") || (await addChannel(env, parts[1], await request.json()));
         if (parts.length === 4 && parts[2] === "channels" && parts[3] === "defaults" && method === "POST") return deny("admin") || (await addDefaultChannels(env, parts[1]));
+        if (parts[2] === "fans") return deny("editor") || (await fansRoute(env, ws, parts.slice(3), method, url.searchParams));
         if (parts[2] === "tracking") return await trackingRoute(env, ws, parts.slice(3), method, request, deny);
         if (parts[2] === "domains") return deny("admin") || (await domainsRoute(env, access, ws, parts.slice(3), method, request));
         if (parts[2] === "members") {
@@ -403,6 +405,7 @@ const berlin = (ts) => (ts ? BERLIN.format(new Date(ts)) : "");
 async function exportWorkspace(env, slug, params) {
   const [ws] = await select(env, "workspaces", `select=id,slug,name,plan&slug=eq.${encodeURIComponent(slug)}`);
   if (!ws) return fail(404, "Workspace nicht gefunden.");
+  if (params.get("kind") === "fans") return exportFans(env, ws, params);
   if (!EXPORT_PLANS.has(ws.plan)) return fail(403, "Der Daten-Export ist im Paket Label Pro enthalten.");
   const kind = params.get("kind") === "visits" ? "visits" : "clicks";
   const days = Math.min(Math.max(parseInt(params.get("days") || "90", 10) || 90, 1), 730);
@@ -444,6 +447,47 @@ async function exportWorkspace(env, slug, params) {
   return new Response(csv, {
     headers: { "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": `attachment; filename="${file}"`, "Cache-Control": "no-store" },
   });
+}
+
+// ---------- Fans (E-Mail-Liste) ----------
+const FAN_STATUS = ["pending", "confirmed", "unsubscribed"];
+async function fansRoute(env, ws, rest, method, params) {
+  if (rest.length === 0 && method === "GET") {
+    const status = FAN_STATUS.includes(params.get("status")) ? params.get("status") : null;
+    const q = (params.get("q") || "").trim().toLowerCase().replace(/[^a-z0-9@._+-]/g, "").slice(0, 80);
+    const filter = `workspace_id=eq.${ws.id}${status ? `&status=eq.${status}` : ""}${q ? `&email=ilike.*${q}*` : ""}`;
+    const rows = await select(env, "fans", `select=id,email,status,created_at,confirmed_at,link_id,channel_code&${filter}&order=created_at.desc&limit=200`);
+    const counts = { pending: 0, confirmed: 0, unsubscribed: 0 };
+    const all = await select(env, "fans", `select=status&workspace_id=eq.${ws.id}&limit=100000`);
+    for (const f of all) counts[f.status] = (counts[f.status] || 0) + 1;
+    const ids = [...new Set(rows.map((r) => r.link_id).filter(Boolean))];
+    const links = ids.length ? await select(env, "links", `select=id,title,slug&id=in.(${ids.join(",")})`) : [];
+    const byId = Object.fromEntries(links.map((l) => [l.id, l.title || l.slug]));
+    return json({ counts, mail_ready: mailConfigured(env), fans: rows.map((r) => ({ ...r, link: byId[r.link_id] || null })) });
+  }
+  if (rest.length === 1 && UUID.test(rest[0]) && method === "DELETE") {
+    await remove(env, "fans", `id=eq.${rest[0]}&workspace_id=eq.${ws.id}`);
+    return json({ ok: true });
+  }
+  return fail(404, "Nicht gefunden.");
+}
+
+async function exportFans(env, ws, params) {
+  const only = params.get("status") === "all" ? "" : "&status=eq.confirmed";
+  const rows = await select(env, "fans", `select=email,status,created_at,confirmed_at,unsubscribed_at,link_id,channel_code,country,consent_text&workspace_id=eq.${ws.id}${only}&order=created_at.desc&limit=100000`);
+  const ids = [...new Set(rows.map((r) => r.link_id).filter(Boolean))];
+  const links = ids.length ? await select(env, "links", `select=id,slug&id=in.(${ids.join(",")})`) : [];
+  const byId = Object.fromEntries(links.map((l) => [l.id, l.slug]));
+  const cell = (v) => {
+    let t = v === null || v === undefined ? "" : String(v);
+    if (/^[=+\-@\t\r]/.test(t)) t = "'" + t;
+    return /[";\n\r]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t;
+  };
+  const stat = { pending: "unbestätigt", confirmed: "bestätigt", unsubscribed: "abgemeldet" };
+  const head = ["E-Mail", "Status", "Eingetragen (Berlin)", "Bestätigt (Berlin)", "Abgemeldet (Berlin)", "Link", "Kanal", "Land", "Einwilligungstext"];
+  const lines = rows.map((r) => [r.email, stat[r.status] || r.status, berlin(r.created_at), r.confirmed_at ? berlin(r.confirmed_at) : "", r.unsubscribed_at ? berlin(r.unsubscribed_at) : "", r.link_id ? `${ws.slug}/${byId[r.link_id] || ""}` : "", r.channel_code, r.country, r.consent_text].map(cell).join(";"));
+  const csv = "\uFEFF" + [head.join(";")].concat(lines).join("\r\n");
+  return new Response(csv, { headers: { "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": `attachment; filename="${ws.slug}-fans${only ? "" : "-alle"}.csv"`, "Cache-Control": "no-store" } });
 }
 
 // Standard-Kanäle mit sprechenden Kürzeln (…/songname/ig). Ältere Workspaces behalten ihre Nummern.

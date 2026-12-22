@@ -42,7 +42,7 @@ ok(detectInput("hallo").kind === "unknown", "Unsinn abgelehnt");
 const hosts = { "https://music.apple.com/de/album/x/1": "apple_music", "https://music.youtube.com/playlist?list=OLAK": "youtube_music",
   "https://www.youtube.com/watch?v=1": "youtube", "https://music.amazon.de/albums/B0": "amazon_music", "https://www.amazon.de/dp/B0": null,
   "https://tidal.com/album/1": "tidal", "https://listen.tidal.com/album/1": "tidal", "https://soundcloud.com/a/b": "soundcloud",
-  "https://www.beatport.com/release/x/1": "beatport", "https://x.bandcamp.com/album/y": "bandcamp", "https://www.eventim.de/x": "tickets",
+  "https://www.beatport.com/release/x/1": "beatport", "https://x.bandcamp.com/album/y": "bandcamp", "https://www.eventim.de/x": "eventim",
   "https://www.instagram.com/treegarten": "instagram", "https://podcasts.apple.com/de/podcast/x/1": "apple_podcasts", "http://open.spotify.com/x": null };
 ok(Object.entries(hosts).every(([u, s]) => serviceFromUrl(u) === s), "Dienst aus Link erkannt (" + Object.keys(hosts).length + " Fälle)");
 ok(parseSpotifyMeta('<meta property="og:title" content="Listen to Wood &amp; Brick by Sign Beats, Treegarten | Spotify"><meta property="og:description" content="Sign Beats, Treegarten · Single · 2026 · 1 songs">').artist === "Sign Beats, Treegarten", "Spotify-Artist aus og:title (mehrere Artists, &amp;)");
