@@ -1604,19 +1604,7 @@
     } });
     var rescanRow = !isNew && (data.type === "release" || data.type === "prerelease") && ROLE_RANK[data.my_role] >= ROLE_RANK.editor
       ? h("div", { class: "rescan-row" }, rescanBtn, h("span", { class: "muted small", text: "Sucht jetzt nach Diensten, die noch fehlen. Der automatische Scan läuft zusätzlich weiter." })) : null;
-    var typeSeg = h("div", { class: "segmented" }, TYPES.map(function (t) {
-      return h("button", { type: "button", class: t[0] === state.type ? "on" : "", text: t[1], onclick: function (e) {
-        state.type = t[0]; dirty = true;
-        typeSeg.querySelectorAll("button").forEach(function (b) { b.classList.remove("on"); });
-        e.currentTarget.classList.add("on");
-        showsPanel.hidden = state.type !== "tour";
-        bioPanel.hidden = state.type !== "bio";
-        applyTypeUI();
-        refresh();
-      } });
-    }));
     function syncType() {
-      typeSeg.querySelectorAll("button").forEach(function (b, i) { b.classList.toggle("on", TYPES[i][0] === state.type); });
       dateIn.value = state.release_date || "";
       showsPanel.hidden = state.type !== "tour";
       bioPanel.hidden = state.type !== "bio";
@@ -2203,7 +2191,6 @@
                 h("label", { class: "check" }, returning, h("span", { text: "Wiederkehrende Besucher direkt zu ihrem zuletzt gewählten Dienst weiterleiten" }))))),
           h("section", { class: "panel" },
             h("h2", null, h("span", { class: "step", text: "3" }), "Details"),
-            isNew ? h("p", { class: "muted small type-note" }, "Art: ", h("b", { text: TYPE_LABEL[state.type] || state.type }), " – ", h("button", { class: "linklike", type: "button", text: "ändern", onclick: function (e) { e.currentTarget.parentNode.replaceWith(field("Art des Links", typeSeg)); } })) : field("Art des Links", typeSeg, "Z. B. von Pre-Release auf Release umstellen, sobald der Song erschienen ist."),
             h("div", { class: "grid2" }, field("Titel", titleIn), field("Artist", artistIn)),
             h("div", { class: "cover-field" }, coverThumb, h("div", { class: "cover-edit" }, h("label", { class: "cover-label", text: "Cover" }), h("p", { class: "hint-text cover-hint", text: "Kommt beim Scannen automatisch – oder eigenes Bild hochladen (JPEG, PNG, WebP; wird quadratisch zugeschnitten)." }),
                 h("div", { class: "cover-actions" }, coverUpBtn, coverRemoveBtn), coverFile)),
