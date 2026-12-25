@@ -92,7 +92,7 @@ export const SOURCES = {
   youtube_ads: "YouTube Ads", instagram: "Instagram", facebook: "Facebook", tiktok: "TikTok", youtube: "YouTube",
   x: "X / Twitter", threads: "Threads", snapchat: "Snapchat", whatsapp: "WhatsApp", telegram: "Telegram", reddit: "Reddit",
   pinterest: "Pinterest", linkedin: "LinkedIn", discord: "Discord", linktree: "Linktree", spotify: "Spotify", google: "Google",
-  search: "Suchmaschine", newsletter: "Newsletter / E-Mail", qr: "QR-Code", web: "Andere Website", direct: "Direkt",
+  search: "Suchmaschine", network: "Label-Netzwerk", newsletter: "Newsletter / E-Mail", qr: "QR-Code", web: "Andere Website", direct: "Direkt",
 };
 const PAID = /^(paid|cpc|cpm|ppc|ads?|paid_?social|paidsocial|social_?paid|sponsored|display|video_?ads?)$/i;
 const NET = [
@@ -124,6 +124,8 @@ function netOf(v) {
 }
 export function detectSource(url, request) {
   const q = url.searchParams;
+  // Karte „Neu beim Label“ auf einer anderen Artist-Seite
+  if (q.get("src") === "network") return "network";
   const us = (q.get("utm_source") || "").trim().toLowerCase();
   const um = (q.get("utm_medium") || "").trim().toLowerCase();
   const paid = PAID.test(um);

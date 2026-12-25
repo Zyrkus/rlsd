@@ -1189,6 +1189,7 @@ function validateLink(body) {
     settings: {
       redirect_returning: !!body.settings?.redirect_returning,
       show_releases: !!body.settings?.show_releases,
+      hide_network: !!body.settings?.hide_network,
       description: clean(body.settings?.description, 300),
     },
   };

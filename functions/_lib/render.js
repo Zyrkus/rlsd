@@ -27,7 +27,7 @@ export function pickLang(acceptLanguage) {
 // ---------- Landingpage eines Links ----------
 export const STYLES = ["cards", "brand", "minimal", "outline"];
 
-export function renderLanding({ link, country, brand, pixelId, tiktokId = null, clickEvent = "lead", source = null, query, channel = null, releases = [], workspaceSlug = "", blockReleases = {}, autoReleases = {}, signupEnabled = false, lang = "de", timeZone = null, pageUrl = "" }) {
+export function renderLanding({ link, country, brand, pixelId, tiktokId = null, clickEvent = "lead", source = null, query, channel = null, releases = [], network = null, workspaceSlug = "", blockReleases = {}, autoReleases = {}, signupEnabled = false, lang = "de", timeZone = null, pageUrl = "" }) {
   const t = (de, en) => (lang === "en" ? en : de);
   const locale = t("de-DE", "en-GB");
   const destinations = pickDestinations(link.link_destinations || [], country);
@@ -120,6 +120,12 @@ export function renderLanding({ link, country, brand, pixelId, tiktokId = null, 
         .join("")}</div>`
     : "";
 
+  const networkCard = network
+    ? `<aside class="net"><p class="choose">${network.upcoming ? t("Bald bei", "Coming soon on") : t("Neu bei", "New on")} ${esc(network.label)}</p><a class="net-card" href="${esc(network.href)}">${
+        network.cover_url ? `<img src="${esc(network.cover_url)}" alt="" loading="lazy" width="56" height="56">` : `<span class="net-ph"></span>`
+      }<span class="net-text"><b>${esc(network.title || network.slug)}</b>${network.artist ? `<small>${esc(network.artist)}</small>` : ""}</span><span class="net-action">${t("Anhören", "Listen")}</span></a></aside>`
+    : "";
+
   const title = [link.artist, link.title].filter(Boolean).join(" – ") || brand;
   const cover = link.cover_url ? esc(link.cover_url) : "";
   // Rechtliche Angaben des Workspace (optional), sonst die von RLSD
@@ -182,7 +188,7 @@ export function renderLanding({ link, country, brand, pixelId, tiktokId = null, 
 ${link.og_image || link.cover_original ? `<meta property="og:image" content="${esc(link.og_image || link.cover_original)}">` : ""}
 <meta name="twitter:card" content="summary_large_image">
 <meta name="theme-color" content="${scheme === "dark" ? "#0b0b12" : "#f6f6fb"}">
-<link rel="stylesheet" href="/assets/styles.css?v=20261225a">
+<link rel="stylesheet" href="/assets/styles.css?v=20261225n">
 <style>:root{--accent:${accent}}</style>
 </head>
 <body class="style-${style} scheme-${scheme}${glass ? " scheme-glass" : ""} type-${esc(link.type)}" data-pixel="${esc(pixelId || "")}" data-tt="${esc(tiktokId || "")}" data-click-event="${esc(clickEvent)}" data-link="${esc(link.id)}">
@@ -192,6 +198,7 @@ ${link.og_image || link.cover_original ? `<meta property="og:image" content="${e
   ${shows.length ? `<p class="choose">${t("Tourdaten", "Tour dates")}</p><div class="shows">${showRows}</div>` : link.type === "tour" ? `<p class="sub">${t("Neue Termine folgen bald.", "New dates coming soon.")}</p>` : ""}
   ${rows ? `${isBio ? "" : `<p class="choose">${choose}</p>`}<nav class="services">${rows}</nav>` : shows.length || isBio ? "" : `<p class="choose">${choose}</p><p class="empty">${t("Links folgen in Kürze.", "Links coming soon.")}</p>`}
   ${blockMode ? `<div class="blocks">${blocksHtml}</div>` : releaseGrid}
+  ${networkCard}
 </main>
 <footer>
   ${owner ? `<span class="owner">${t("Eine Seite von", "A page by")} ${esc(owner)}</span>` : ""}
