@@ -742,3 +742,7 @@ ul.plain li{padding:4px 0}
 .share-page .modal-actions{display:none}
 .share-page .sharecard-more>:not(summary){margin-top:12px}
 .sharecard-phone[hidden]{display:none}
+
+/* Artist-Report */
+.report-list li{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:10px 0;border-top:1px solid var(--line)}
+.report-name{flex:1;min-width:160px;overflow-wrap:anywhere}

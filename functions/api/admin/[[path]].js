@@ -8,6 +8,7 @@ import {
   listMembers, addMember, setMemberRole, removeMember, countOwners, normEmail, validEmail,
   isOperatorEmail, generateLoginCode, listAllUsers, authSetEmail, authDeleteUser, createUser, deleteUserRows,
 } from "../../_lib/users.js";
+import { artistList, matchesArtist, newToken, workspaceLinks } from "../../_lib/report.js";
 import { roster } from "../../_lib/accounts.js";
 import { scan, detectInput, serviceFromUrl } from "../../_lib/scan.js";
 import { scanCache } from "../../_lib/scan-cache.js";
@@ -23,9 +24,9 @@ import { SHORT, validateCustomHost, validateShortCode, checkDns, cnameTarget, pa
 
 const SLUG = /^[a-z0-9][a-z0-9-]{0,79}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-const RESERVED = new Set(["admin", "api", "go", "img", "assets", "impressum", "datenschutz", "robots-txt", "favicon-ico", "s"]);
+const RESERVED = new Set(["admin", "api", "go", "img", "assets", "impressum", "datenschutz", "robots-txt", "favicon-ico", "s", "report"]);
 // Link-Adressen, die mit festen Routen des Tools kollidieren würden
-const RESERVED_LINK_SLUGS = new Set(["admin", "api", "go", "img", "assets", "s"]);
+const RESERVED_LINK_SLUGS = new Set(["admin", "api", "go", "img", "assets", "s", "report"]);
 const DOMAIN_PLANS = new Set(["label_pro", "enterprise"]);
 const MAX_DOMAINS = 3;
 const TYPES = ["release", "prerelease", "bio", "playlist", "podcast", "tour", "content"];
@@ -158,6 +159,8 @@ export async function onRequest(context) {
         if (parts.length === 3 && parts[2] === "imported" && method === "POST") return deny("editor") || (await saveImportedStats(env, ws, await request.json().catch(() => ({}))));
         if (parts.length === 3 && parts[2] === "channels" && method === "POST") return deny("admin") || (await addChannel(env, parts[1], await request.json()));
         if (parts.length === 4 && parts[2] === "channels" && parts[3] === "defaults" && method === "POST") return deny("admin") || (await addDefaultChannels(env, parts[1]));
+        // Artist-Report: geheime Links zum Weiterleiten
+        if (parts.length === 3 && parts[2] === "reports") return deny("editor") || (await reportsRoute(env, ws, method, request));
         if (parts[2] === "fans") return deny("editor") || (await fansRoute(env, ws, parts.slice(3), method, url.searchParams));
         // Werbung: vorerst nur der Betreiber (Superadmin)
         if (parts[2] === "ads") return access.op ? await adsRoute(env, ws, parts.slice(3), method, request, url) : fail(403, "Werbung ist noch nicht freigeschaltet.");
@@ -639,6 +642,28 @@ async function exportWorkspace(env, slug, params) {
 
 // ---------- Fans (E-Mail-Liste) ----------
 const FAN_STATUS = ["pending", "confirmed", "unsubscribed"];
+async function reportsRoute(env, ws, method, request) {
+  const list = () => select(env, "report_links", `select=token,artist&workspace_id=eq.${ws.id}&order=artist.asc`);
+  if (method === "GET") {
+    const [links, reports] = await Promise.all([workspaceLinks(env, ws.id), list()]);
+    return json({ artists: artistList(links), reports });
+  }
+  if (method !== "POST" && method !== "DELETE") return fail(404, "Nicht gefunden.");
+  const body = await request.json().catch(() => ({}));
+  const artist = String(body.artist || "").trim().slice(0, 200);
+  if (method === "DELETE") {
+    await remove(env, "report_links", `workspace_id=eq.${ws.id}&artist=eq.${encodeURIComponent(artist)}`);
+    return json({ ok: true });
+  }
+  if (artist && !(await workspaceLinks(env, ws.id)).some((l) => matchesArtist(l.artist, artist))) return fail(400, "Diesen Artist gibt es in diesem Workspace nicht.", "artist");
+  let found = (await list()).find((r) => r.artist === artist);
+  if (!found) {
+    found = { token: newToken(), artist };
+    await insert(env, "report_links", [{ ...found, workspace_id: ws.id }]);
+  }
+  return json(found);
+}
+
 async function fansRoute(env, ws, rest, method, params) {
   if (rest.length === 0 && method === "GET") {
     const status = FAN_STATUS.includes(params.get("status")) ? params.get("status") : null;

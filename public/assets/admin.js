@@ -2397,6 +2397,39 @@
         im.months.length ? h("div", null, h("h3", { text: "Monate" }), barList(im.months.slice(-max), function (m) { return m.month.slice(5) + "/" + m.month.slice(0, 4); }, "clicks", " Klicks")) : null));
   }
 
+  // Artist-Report: ein Link je Artist zum Weiterleiten, ohne Anmeldung
+  function reportCard(ws) {
+    var box = h("div", null, h("p", { class: "muted small", text: "Lädt …" }));
+    var path = "workspaces/" + encodeURIComponent(ws.slug) + "/reports";
+    function draw() {
+      return api(path).then(function (d) {
+        var byArtist = {}; d.reports.forEach(function (r) { byArtist[r.artist] = r.token; });
+        var rows = [{ name: "", label: "Alle Links von " + ws.name }].concat(d.artists.map(function (a) { return { name: a.name, label: a.name, links: a.links }; }));
+        // Links, deren Artist inzwischen umbenannt wurde, bleiben sichtbar und abschaltbar
+        d.reports.forEach(function (r) { if (!rows.some(function (x) { return x.name === r.artist; })) rows.push({ name: r.artist, label: r.artist, links: 0 }); });
+        box.innerHTML = "";
+        box.appendChild(h("ul", { class: "plain report-list" }, rows.map(function (a) {
+          var token = byArtist[a.name], url = token ? location.origin + "/report/" + token : "";
+          var create = function () {
+            return api(path, { method: "POST", body: { artist: a.name } }).then(function (r) { copy(location.origin + "/report/" + r.token); return draw(); }).catch(onError);
+          };
+          return h("li", null,
+            h("span", { class: "report-name" }, a.label, a.links != null ? h("span", { class: "muted small", text: " · " + a.links + (a.links === 1 ? " Link" : " Links") }) : null),
+            token
+              ? [h("a", { class: "btn small", href: url, target: "_blank", rel: "noopener", text: "Ansehen" }),
+                 h("button", { class: "btn small", type: "button", text: "Link kopieren", onclick: function () { copy(url); } }),
+                 h("button", { class: "linklike", type: "button", text: "Abschalten", onclick: function () {
+                   if (confirm("Diesen Report-Link abschalten? Wer ihn hat, sieht dann nichts mehr.")) api(path, { method: "DELETE", body: { artist: a.name } }).then(draw).catch(onError);
+                 } })]
+              : h("button", { class: "btn small", type: "button", text: "Report-Link erstellen", onclick: create }));
+        })));
+      }).catch(function (e) { box.innerHTML = ""; box.appendChild(h("p", { class: "muted small", text: e.message })); });
+    }
+    draw();
+    return h("section", { class: "page-card", style: "margin-top:14px" }, h("h2", { text: "Artist-Report" }),
+      h("p", { class: "muted small", text: "„Das hat Klicks gebracht“ je Artist. Link kopieren und weiterleiten: Wer ihn hat, sieht nur Summen, ohne Anmeldung." }), box);
+  }
+
   function viewStats(slug, days) {
     days = [7, 30, 90].indexOf(days) >= 0 ? days : 30;
     return Promise.all([api("workspaces/" + encodeURIComponent(slug)), api("workspaces/" + encodeURIComponent(slug) + "/stats?days=" + days), api("workspaces/" + encodeURIComponent(slug) + "/imported").catch(function () { return null; })]).then(function (res) {
@@ -2435,6 +2468,7 @@
           h("section", { class: "page-card" }, h("h2", { text: "Server-Ereignisse (Meta / TikTok)" }),
             barList((st.server_events || []).map(function (e) { return { s: e.status, n: e.n }; }), function (e) { return EVENT_LABEL(e.s); }, "n"),
             h("p", { class: "muted small" }, h("a", { href: "#/w/" + ws.slug + "/tracking", text: "Pixel und Ampel ansehen →" })))),
+        ROLE_RANK[ws.my_role] >= ROLE_RANK.editor ? reportCard(ws) : null,
         importedCard(res[2]),
       ], { slug: ws.slug, name: ws.name, role: ws.my_role, section: "stats" });
     });
