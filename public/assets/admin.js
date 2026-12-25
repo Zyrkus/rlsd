@@ -1571,7 +1571,7 @@
       bioPanel.hidden = state.type !== "bio";
       applyTypeUI();
     }
-    var dateWrap = field("Release-Datum", dateIn, "Bei Pre-Releases läuft bis zu diesem Tag ein Countdown.");
+    var dateWrap = field("Release-Datum", dateIn, "Bei Pre-Releases läuft bis zu diesem Tag ein Countdown. Für Pre-Save unten den Spotify-Countdown-Link (open.spotify.com/prerelease/…) und den Apple-Music-Album-Link eintragen.");
     dateWrap.hidden = !(state.type === "prerelease" || state.type === "release");
 
     // Dienste

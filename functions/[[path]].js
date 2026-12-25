@@ -21,6 +21,7 @@ import { pickDestinations, SERVICES } from "./_lib/services.js";
 import { proxied, handleImage } from "./_lib/images.js";
 import { isLoggedIn } from "./_lib/auth.js";
 import { handleSignup, handleConfirm } from "./_lib/fans.js";
+import { icsFile } from "./_lib/presave.js";
 import { mailConfigured } from "./_lib/mail.js";
 
 const SLUG = /^[a-z0-9][a-z0-9-]{0,79}$/;
@@ -78,6 +79,7 @@ export async function onRequestGet(context) {
     return new Response(renderHome({ brand, contactEmail: env.CONTACT_EMAIL, operator: env.OPERATOR_NAME }), { headers: htmlHeaders(300) });
   }
   if (parts[0] === "go" && (parts[1] === "confirm" || parts[1] === "unsub")) return handleConfirm(context, parts[2], parts[1]);
+  if (parts[0] === "go" && parts[1] === "cal") return calendarEntry(env, url, parts[2], !!hostWs);
   if (parts[0] === "go") return handleClick(context, url, parts);
   // Cover über die eigene Domain (Groß-/Kleinschreibung der Teile bleibt erhalten)
   if (url.pathname.startsWith("/img/")) {
@@ -258,6 +260,8 @@ export async function onRequestGet(context) {
     blockReleases,
     autoReleases,
     signupEnabled: mailConfigured(env),
+    timeZone: request.cf?.timezone,
+    pageUrl: url.origin + url.pathname,
     // Link-Vorschauen (Bots) bleiben Deutsch
     lang: device === "bot" ? "de" : pickLang(request.headers.get("Accept-Language")),
   });
@@ -265,6 +269,25 @@ export async function onRequestGet(context) {
   const headers = ownVisit || device === "bot" ? { ...htmlHeaders(0), "Cache-Control": "private, no-store" } : htmlHeaders(0, 15);
   headers.Vary = "Accept-Language";
   return new Response(html, { headers });
+}
+
+// Kalender-Erinnerung für einen Pre-Release (.ics): keine Daten, keine Mail
+async function calendarEntry(env, url, linkId, customHost) {
+  const missing = () => new Response("Not found", { status: 404 });
+  if (!UUID.test(linkId || "")) return missing();
+  const [link] = await select(env, "links", `select=id,slug,title,artist,release_date,workspaces!inner(slug)&id=eq.${linkId}&status=eq.published&type=eq.prerelease&limit=1`).catch(() => []);
+  if (!link?.release_date) return missing();
+  const ch = url.searchParams.get("ch") || "";
+  const path = [customHost ? null : link.workspaces.slug, link.slug, CODE.test(ch) ? ch : null].filter(Boolean).join("/");
+  const title = [link.artist, link.title].filter(Boolean).join(" – ") || link.slug;
+  return new Response(icsFile({ uid: link.id, title: `${title} – jetzt draußen`, day: link.release_date, url: `${url.origin}/${path}` }), {
+    headers: {
+      "Content-Type": "text/calendar; charset=utf-8",
+      "Content-Disposition": `attachment; filename="${link.slug}.ics"`,
+      "Cache-Control": "no-store",
+      "X-Content-Type-Options": "nosniff",
+    },
+  });
 }
 
 async function handleClick(context, url, parts) {

@@ -87,6 +87,9 @@ h1{font-size:1.5rem;line-height:1.2;font-weight:800;letter-spacing:-.02em}
 .countdown div{background:color-mix(in srgb,var(--accent) 8%,white);border-radius:14px;padding:10px 4px}
 .countdown b{display:block;font-size:1.4rem;font-weight:800;font-variant-numeric:tabular-nums;color:var(--ink)}
 .countdown span{font-size:.72rem;color:var(--muted);font-weight:600}
+.remind{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;align-items:center;margin:10px 0 0;color:var(--muted);font-size:.85rem}
+.remind span{flex-basis:100%}
+.remind a{color:var(--ink);font-weight:700;text-decoration:none;border:1px solid color-mix(in srgb,var(--muted) 45%,transparent);border-radius:999px;padding:7px 14px}
 
 footer{margin-top:22px;color:var(--muted);font-size:.8rem;display:flex;flex-direction:column;gap:6px;align-items:center}
 .powered b{color:var(--ink)}

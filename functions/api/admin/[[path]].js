@@ -1,4 +1,5 @@
 // Admin-API für Workspaces und Links. Alle Routen außer /login verlangen eine gültige Session.
+import { isSpotifyPrerelease } from "../../_lib/presave.js";
 import { select, insertReturning, update, remove, insert, uploadCover, rpc, upsert } from "../../_lib/supabase.js";
 import { SOURCES, encryptSecret, decryptSecret, loadTracking, clearTrackingCache, sendCapiEvent, sendTikTokEvent, CLICK_EVENTS } from "../../_lib/tracking.js";
 import { checkPassword, loginKey, sessionCookie, clearCookie, readSession, sameOrigin } from "../../_lib/auth.js";
@@ -1210,7 +1211,10 @@ async function saveLink(env, id, body, access) {
 
   let saved;
   if (id) {
-    [saved] = await update(env, "links", `id=eq.${id}`, link);
+    // Mit Spotify-Countdown-Link wird ab dem Release-Tag der Album-Link nachgezogen
+    const again = link.release_date && destinations.some((d) => d.service === "spotify" && isSpotifyPrerelease(d.url))
+      ? { rescan_at: nextRescan({ release_date: link.release_date }, 0) } : {};
+    [saved] = await update(env, "links", `id=eq.${id}`, { ...link, ...again });
     if (!saved) return fail(404, "Link nicht gefunden.");
     await remove(env, "link_destinations", `link_id=eq.${id}`);
     await remove(env, "link_shows", `link_id=eq.${id}`);

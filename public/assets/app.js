@@ -97,6 +97,9 @@
   var cd = document.querySelector(".countdown");
   if (cd) {
     var target = new Date(cd.getAttribute("data-release")).getTime();
+    var timer = null;
+    // Nur neu laden, wenn die Uhr auf dieser Seite abgelaufen ist (sonst lädt sie sich endlos neu)
+    var running = target > Date.now();
     var tick = function () {
       var diff = Math.max(0, target - Date.now());
       var parts = { d: Math.floor(diff / 864e5), h: Math.floor(diff / 36e5) % 24, m: Math.floor(diff / 6e4) % 60, s: Math.floor(diff / 1e3) % 60 };
@@ -104,9 +107,9 @@
         var el = cd.querySelector('[data-k="' + k + '"]');
         if (el) el.textContent = String(parts[k]).padStart(2, "0");
       });
-      if (diff === 0) { clearInterval(timer); setTimeout(function () { location.reload(); }, 1500); }
+      if (diff === 0 && running) { running = false; clearInterval(timer); setTimeout(function () { location.reload(); }, 1500); }
     };
-    var timer = setInterval(tick, 1000); tick();
+    timer = setInterval(tick, 1000); tick();
   }
 
   // Klick: gleiche event_id an Browser-Pixel und Server (Deduplizierung bei Meta und TikTok).

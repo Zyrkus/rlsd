@@ -1,5 +1,6 @@
 import { pickDestinations, serviceInfo, iconSvg, SERVICES, GROUPS } from "./services.js";
 import { renderBlocks } from "./blocks.js";
+import { preAction, todayIn, googleCalendarUrl } from "./presave.js";
 
 export const esc = (s) =>
   String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -26,7 +27,7 @@ export function pickLang(acceptLanguage) {
 // ---------- Landingpage eines Links ----------
 export const STYLES = ["cards", "brand", "minimal", "outline"];
 
-export function renderLanding({ link, country, brand, pixelId, tiktokId = null, clickEvent = "lead", source = null, query, channel = null, releases = [], workspaceSlug = "", blockReleases = {}, autoReleases = {}, signupEnabled = false, lang = "de" }) {
+export function renderLanding({ link, country, brand, pixelId, tiktokId = null, clickEvent = "lead", source = null, query, channel = null, releases = [], workspaceSlug = "", blockReleases = {}, autoReleases = {}, signupEnabled = false, lang = "de", timeZone = null, pageUrl = "" }) {
   const t = (de, en) => (lang === "en" ? en : de);
   const locale = t("de-DE", "en-GB");
   const destinations = pickDestinations(link.link_destinations || [], country);
@@ -52,7 +53,7 @@ export function renderLanding({ link, country, brand, pixelId, tiktokId = null, 
   const bgFade = link.theme?.bg_fade ? 1 : 0;
 
   const isPrerelease =
-    link.type === "prerelease" && link.release_date && new Date(link.release_date + "T00:00:00") > new Date();
+    link.type === "prerelease" && !!link.release_date && link.release_date > todayIn(timeZone);
 
   const goHref = (service, id) =>
     `/go/${encodeURIComponent(link.id)}/${encodeURIComponent(service)}${id ? "/" + encodeURIComponent(id) : ""}${qs ? "?" + qs : ""}`;
@@ -61,6 +62,12 @@ export function renderLanding({ link, country, brand, pixelId, tiktokId = null, 
   const socials = isBio && !blockMode ? destinations.filter((d) => serviceInfo(d.service).group === "social") : [];
   const buttons = blockMode ? [] : isBio ? destinations.filter((d) => serviceInfo(d.service).group !== "social") : destinations;
 
+  const actionText = (d, info) => {
+    const action = isPrerelease && d.service !== "custom" ? preAction(d.service, d.url) : isBio && d.service === "custom" ? "Open" : info.action;
+    if (action === "Follow") return t("Folgen", "Follow");
+    return action === "Open" && (isPrerelease || isBio) ? t("Öffnen", "Open") : action;
+  };
+  const canPresave = isPrerelease && buttons.some((d) => /^Pre-/.test(preAction(d.service, d.url)));
   const rows = buttons
     .map((d) => {
       const info = serviceInfo(d.service);
@@ -71,7 +78,7 @@ export function renderLanding({ link, country, brand, pixelId, tiktokId = null, 
       return `<a class="svc" href="${esc(href)}" data-service="${esc(d.service)}" rel="nofollow" style="--svc:${color};--svc-fg:${info.fg};--svc-ink:${ink}">
         <span class="svc-badge" aria-hidden="true">${iconSvg(d.service, 22)}</span>
         <span class="svc-name">${esc(name)}</span>
-        <span class="svc-action">${esc(isBio && d.service === "custom" ? t("Öffnen", "Open") : info.action)}</span></a>`;
+        <span class="svc-action">${esc(actionText(d, info))}</span></a>`;
     })
     .join("\n");
 
@@ -131,7 +138,7 @@ export function renderLanding({ link, country, brand, pixelId, tiktokId = null, 
     : "";
   const chip = isPrerelease ? "Pre-Release" : TYPE_CHIP[link.type] ?? "";
   const description = link.settings?.description || "";
-  const choose = isPrerelease ? t("Folge vorab auf", "Follow ahead on") : link.type === "tour" ? t("Weitere Links", "More links") : t("Wähle deinen Dienst", "Choose your service");
+  const choose = canPresave ? t("Jetzt vormerken", "Save it now") : isPrerelease ? t("Folge vorab auf", "Follow ahead on") : link.type === "tour" ? t("Weitere Links", "More links") : t("Wähle deinen Dienst", "Choose your service");
 
   const head = isBio
     ? `<div class="bio-head">${
@@ -156,7 +163,10 @@ export function renderLanding({ link, country, brand, pixelId, tiktokId = null, 
       ? `<div class="countdown" data-release="${esc(link.release_date)}T00:00:00" aria-label="${t("Zeit bis zum Release", "Time until release")}">
       <div><b data-k="d">–</b><span>${t("Tage", "Days")}</span></div><div><b data-k="h">–</b><span>${t("Std", "Hrs")}</span></div>
       <div><b data-k="m">–</b><span>Min</span></div><div><b data-k="s">–</b><span>${t("Sek", "Sec")}</span></div></div>
-      <p class="sub">${t("Erscheint am", "Out on")} ${esc(new Date(link.release_date + "T00:00:00").toLocaleDateString(locale, { day: "numeric", month: "long", year: "numeric" }))}</p>`
+      <p class="sub">${t("Erscheint am", "Out on")} ${esc(new Date(link.release_date + "T00:00:00").toLocaleDateString(locale, { day: "numeric", month: "long", year: "numeric" }))}</p>
+      <p class="remind"><span>${t("Am Release-Tag erinnern:", "Remind me on release day:")}</span>
+      <a href="${esc(`/go/cal/${encodeURIComponent(link.id)}${channel ? "?ch=" + encodeURIComponent(channel) : ""}`)}" rel="nofollow">${t("Kalender", "Calendar")}</a>
+      <a href="${esc(googleCalendarUrl({ title: `${title} – ${t("jetzt draußen", "out now")}`, day: link.release_date, url: pageUrl }))}" target="_blank" rel="noopener nofollow">Google</a></p>`
       : ""
   }`;
 
@@ -172,7 +182,7 @@ export function renderLanding({ link, country, brand, pixelId, tiktokId = null, 
 ${link.og_image || link.cover_original ? `<meta property="og:image" content="${esc(link.og_image || link.cover_original)}">` : ""}
 <meta name="twitter:card" content="summary_large_image">
 <meta name="theme-color" content="${scheme === "dark" ? "#0b0b12" : "#f6f6fb"}">
-<link rel="stylesheet" href="/assets/styles.css?v=20261222c">
+<link rel="stylesheet" href="/assets/styles.css?v=20261225a">
 <style>:root{--accent:${accent}}</style>
 </head>
 <body class="style-${style} scheme-${scheme}${glass ? " scheme-glass" : ""} type-${esc(link.type)}" data-pixel="${esc(pixelId || "")}" data-tt="${esc(tiktokId || "")}" data-click-event="${esc(clickEvent)}" data-link="${esc(link.id)}">
@@ -196,7 +206,7 @@ ${link.og_image || link.cover_original ? `<meta property="og:image" content="${e
     <button type="button" id="consent-accept">${t("Zustimmen", "Accept")}</button>
   </div>
 </div>
-<script src="/assets/app.js?v=20261222c" defer></script>
+<script src="/assets/app.js?v=20261225a" defer></script>
 </body>
 </html>`;
 }
