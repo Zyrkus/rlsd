@@ -11,7 +11,7 @@
 //   POST /go/view/{linkId}     Besuchs-Ereignis an Meta/TikTok (Server), nur nach Einwilligung
 // /admin und /api/admin haben eigene, spezifischere Routen.
 import { loadLink, loadLinkByShort, loadReleases, loadWorkspaceLegal, insert, select } from "./_lib/supabase.js";
-import { workspaceForHost, SHORT } from "./_lib/domains.js";
+import { workspaceForHost, mainHost, SHORT } from "./_lib/domains.js";
 import { renderLanding, renderNotFound, renderHome, renderLegal, renderWorkspaceLegal, pickLang } from "./_lib/render.js";
 import {
   hasConsent, deviceType, referrerHost, sendCapiEvent, sendTikTokEvent, combineStatus, getCookie,
@@ -21,7 +21,8 @@ import { pickDestinations, SERVICES } from "./_lib/services.js";
 import { proxied, handleImage } from "./_lib/images.js";
 import { isLoggedIn } from "./_lib/auth.js";
 import { handleSignup, handleConfirm } from "./_lib/fans.js";
-import { icsFile } from "./_lib/presave.js";
+import { icsFile, todayIn } from "./_lib/presave.js";
+import { loadNetworkRelease } from "./_lib/network.js";
 import { mailConfigured } from "./_lib/mail.js";
 
 const SLUG = /^[a-z0-9][a-z0-9-]{0,79}$/;
@@ -245,6 +246,21 @@ export async function onRequestGet(context) {
     link.block_img = {};
     for (const b of link.link_blocks) if (b.kind === "image" && b.data?.url) link.block_img[b.data.url] = await proxied(env, b.data.url);
   }
+  // Label-Netzwerk: nicht für Besucher aus Anzeigen, die bezahlten Klicks bleiben beim beworbenen Release
+  let network = null;
+  const paid = /_ads$/.test(source || "") || /paid|cpc|cpm|ppc|^ads?$/i.test(url.searchParams.get("utm_medium") || "");
+  if (!paid) {
+    network = await loadNetworkRelease(env, link, todayIn(request.cf?.timezone)).catch((e) => { console.error(e); return null; });
+    // Steht das Release schon auf der Bio-Seite, wird es nicht doppelt gezeigt
+    const shown = [...releases, ...Object.values(blockReleases), ...Object.values(autoReleases).flat()];
+    if (network && shown.some((r) => r.id === network.id)) network = null;
+  }
+  if (network) {
+    // Auf einer Kundendomain ist nur der eigene Workspace erreichbar, andere laufen über die Haupt-Adresse
+    const base = customHost && network.workspaceSlug !== hostWs.slug ? `https://${env.SHORT_HOST || mainHost(env)}` : "";
+    network.href = `${base}/${network.workspaceSlug}/${network.slug}?src=network`;
+    network.cover_url = await proxied(env, network.cover_url);
+  }
   const html = renderLanding({
     link,
     country: request.cf?.country,
@@ -256,6 +272,7 @@ export async function onRequestGet(context) {
     query: url.searchParams,
     channel,
     releases,
+    network,
     workspaceSlug: link.workspaces?.slug,
     blockReleases,
     autoReleases,
