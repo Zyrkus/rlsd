@@ -3,6 +3,7 @@
 //   - ergänzt nur Dienste, die beim Link noch fehlen; vorhandene (auch manuelle) Einträge bleiben unangetastet
 //   - Treffer nur per Namensabgleich (fuzzy) werden NICHT automatisch eingetragen, sondern als Vorschlag in scan_found gemerkt
 //   - Takt: vor dem Release täglich, am Release-Tag stündlich, danach eine Woche täglich, dann vier Wochen wöchentlich
+import { isSpotifyPrerelease, todayIn } from "./presave.js";
 import { select, update, insert } from "./supabase.js";
 import { scan, detectInput, autoServices } from "./scan.js";
 import { scanCache } from "./scan-cache.js";
@@ -32,7 +33,7 @@ const inputFor = (l) => detectInput(l.upc || l.isrc || (l.artist && l.title ? `$
 
 // ids: bestimmte Links sofort scannen (Knopf im Backend), sonst die fälligen (Cron)
 export async function runRescan(env, { limit = Number(env.RESCAN_LIMIT) || 2, now = new Date(), ids = null } = {}) {
-  const cols = `select=id,workspace_id,type,title,artist,upc,isrc,release_date,created_at,scan_attempts,scan_found,link_destinations(id,service,country,position)`;
+  const cols = `select=id,workspace_id,type,title,artist,upc,isrc,release_date,created_at,scan_attempts,scan_found,link_destinations(id,service,country,position,url)`;
   const due = await select(
     env, "links",
     ids
@@ -50,13 +51,19 @@ export async function runRescan(env, { limit = Number(env.RESCAN_LIMIT) || 2, no
         patch.rescan_at = null; // nichts zum Suchen vorhanden
       } else {
         const r = await scan(input, { env, artistHint: link.artist, cache });
-        const have = new Set((link.link_destinations || []).filter((d) => !d.country).map((d) => d.service));
+        // Spotify-Countdown-Link: ab dem Release-Tag durch den echten Album-Link ersetzen
+        const pre = (link.link_destinations || []).find((d) => d.service === "spotify" && !d.country && isSpotifyPrerelease(d.url));
+        const released = !!link.release_date && link.release_date <= todayIn("Europe/Berlin", now);
+        const have = new Set((link.link_destinations || []).filter((d) => !d.country && !(released && d === pre)).map((d) => d.service));
         const fresh = r.destinations.filter((d) => !have.has(d.service));
         const safe = fresh.filter((d) => !d.fuzzy);
         const guesses = fresh.filter((d) => d.fuzzy);
-        if (safe.length) {
+        const swap = released && pre ? safe.find((d) => d.service === "spotify" && !isSpotifyPrerelease(d.url)) : null;
+        if (swap) await update(env, "link_destinations", `id=eq.${pre.id}`, { url: swap.url, source: "scan" });
+        const added = safe.filter((d) => d !== swap && !(pre && d.service === "spotify"));
+        if (added.length) {
           const pos = Math.max(0, ...(link.link_destinations || []).map((d) => d.position || 0));
-          const rows = safe.map((d, i) => ({ link_id: link.id, service: d.service, url: d.url, source: "scan", position: pos + (i + 1) * 10 }));
+          const rows = added.map((d, i) => ({ link_id: link.id, service: d.service, url: d.url, source: "scan", position: pos + (i + 1) * 10 }));
           try {
             await insert(env, "link_destinations", rows);
           } catch (e) {
@@ -66,6 +73,7 @@ export async function runRescan(env, { limit = Number(env.RESCAN_LIMIT) || 2, no
           }
         }
         const all = new Set([...have, ...safe.map((d) => d.service)]);
+        if (pre && !swap) all.delete("spotify"); // weiter suchen, bis der Album-Link da ist
         patch.scan_missing = autoServices(env).filter((s) => !all.has(s));
         const stamp = now.toISOString();
         const kept = (link.scan_found || []).filter((f) => !safe.some((d) => d.service === f.service) && !guesses.some((d) => d.service === f.service));
