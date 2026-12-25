@@ -225,3 +225,14 @@ footer .owner{font-weight:600}
 .block-signup .signup-mail[disabled]{opacity:.7}
 .block-signup .signup-msg{margin:0;font-size:14px;text-align:center}
 .block-signup .signup-msg.bad{color:#f87171}
+
+/* Label-Netzwerk */
+.net{margin-top:18px;border-top:1px solid var(--line);padding-top:4px}
+.net-card{display:flex;align-items:center;gap:12px;padding:8px;border-radius:16px;border:1px solid var(--line);text-decoration:none;color:var(--ink);text-align:left}
+.net-card img,.net-ph{width:56px;height:56px;flex:0 0 56px;border-radius:10px;object-fit:cover;display:block}
+.net-ph{background:var(--line)}
+.net-text{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.net-text b,.net-text small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.net-text b{font-size:.95rem}
+.net-text small{font-size:.78rem;color:var(--muted)}
+.net-action{font-size:.78rem;font-weight:600;padding:7px 12px;border-radius:999px;border:1px solid var(--line);white-space:nowrap}

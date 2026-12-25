@@ -1257,6 +1257,7 @@
       og_title: data.og_title || "", og_description: data.og_description || "", og_image: data.og_image || "",
       redirect_returning: !!(data.settings && data.settings.redirect_returning),
       show_releases: data.settings ? !!data.settings.show_releases : true,
+      show_network: !(data.settings && data.settings.hide_network),
       description: (data.settings && data.settings.description) || "",
       blocks: (data.link_blocks || []).map(function (b) { return { id: b.id, kind: b.kind, data: b.data || {}, visible: b.visible !== false, clicks: b.clicks || 0, item_clicks: b.item_clicks || [] }; }),
       shows: (data.link_shows || []).map(function (sh) {
@@ -1963,6 +1964,8 @@
     ogFile.addEventListener("change", function () { uploadImage(ogFile.files[0], ogUpBtn, "Bild hochladen", false, function (url) { state.og_image = url; ogImgIn.value = url; ogShow(); ogFile.value = ""; }); });
     var returning = h("input", { type: "checkbox", checked: state.redirect_returning });
     returning.addEventListener("change", function () { state.redirect_returning = returning.checked; dirty = true; });
+    var netCheck = h("input", { type: "checkbox", checked: state.show_network });
+    netCheck.addEventListener("change", function () { state.show_network = netCheck.checked; dirty = true; });
 
     // Vorschau
     var frame = h("iframe", { class: "preview-frame", title: "Vorschau", sandbox: "allow-same-origin" });
@@ -2000,7 +2003,7 @@
         theme: { accent: state.accent, style: state.style, scheme: state.scheme, bg_image: state.bg_image, bg_src: state.bg_src, bg_blur: state.bg_blur, bg_fade: state.bg_fade, bg_dim: state.bg_dim },
         tags: state.tags, fallback_url: state.fallback_url, og_title: state.og_title, og_description: state.og_description,
         og_image: state.og_image,
-        settings: { redirect_returning: state.redirect_returning, show_releases: state.show_releases, description: state.description },
+        settings: { redirect_returning: state.redirect_returning, show_releases: state.show_releases, hide_network: !state.show_network, description: state.description },
         shows: state.type === "tour" ? state.shows : [],
         destinations: state.destinations,
         blocks: state.type === "bio" ? state.blocks.map(function (b) { return { id: b.id, kind: b.kind, data: b.data, visible: b.visible }; }) : [],
@@ -2149,7 +2152,8 @@
               h("div", { class: "soon-grid" }, shortField(), domainField())),
                 field("Tags", tagsIn, "Mit Komma trennen – zum Filtern in der Linkliste."),
                 field("Fallback-URL", fallbackIn, "Ziel, wenn im Land des Besuchers kein Dienst eingetragen ist."),
-                h("label", { class: "check" }, returning, h("span", { text: "Wiederkehrende Besucher direkt zu ihrem zuletzt gewählten Dienst weiterleiten" }))))),
+                h("label", { class: "check" }, returning, h("span", { text: "Wiederkehrende Besucher direkt zu ihrem zuletzt gewählten Dienst weiterleiten" })),
+                h("label", { class: "check" }, netCheck, h("span", { text: "Label-Netzwerk: neuestes Release eines anderen Artists vom Label zeigen (nicht für Besucher aus Anzeigen)" }))))),
           h("section", { class: "panel" },
             h("h2", null, h("span", { class: "step", text: "3" }), "Details"),
             h("div", { class: "grid2" }, field("Titel", titleIn), field("Artist", artistIn)),

@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "wrangler pages dev public",
     "link": "node --env-file=.env scripts/new-link.mjs",
-    "test": "node tests/scan.test.mjs && node tests/rescan.test.mjs && node tests/users.test.mjs && node tests/stats.test.mjs && node tests/domains.test.mjs && node tests/domains-admin.test.mjs && node tests/youtube.test.mjs && node tests/tracking.test.mjs && node tests/blocks.test.mjs && node tests/fans.test.mjs && node tests/accounts.test.mjs && node tests/ads.test.mjs && node tests/routes.test.mjs && node tests/share.test.mjs && node tests/import.test.mjs && node tests/presave.test.mjs"
+    "test": "node tests/scan.test.mjs && node tests/rescan.test.mjs && node tests/users.test.mjs && node tests/stats.test.mjs && node tests/domains.test.mjs && node tests/domains-admin.test.mjs && node tests/youtube.test.mjs && node tests/tracking.test.mjs && node tests/blocks.test.mjs && node tests/fans.test.mjs && node tests/accounts.test.mjs && node tests/ads.test.mjs && node tests/routes.test.mjs && node tests/share.test.mjs && node tests/import.test.mjs && node tests/presave.test.mjs && node tests/network.test.mjs"
   },
   "devDependencies": {
     "wrangler": "^4"
