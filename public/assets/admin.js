@@ -2218,7 +2218,16 @@
   // Vorschau mit denselben Styles wie die echte Landingpage
   // Version der Oberfläche aus der Adresse dieses Skripts: so lädt die Vorschau immer dasselbe Stylesheet wie die echte Seite
   var ASSET_V = (function () { var t = document.querySelector('script[src*="admin.js"]'); var m = t && (t.getAttribute("src") || "").match(/v=([\w.-]+)/); return m ? m[1] : String(Date.now()); })();
+  // Wie functions/_lib/presave.js: Beschriftung eines Dienst-Buttons vor dem Release
+  function preAction(service, url) {
+    var u; try { u = new URL(url); } catch (e) { return "Öffnen"; }
+    if (service === "spotify" && u.hostname === "open.spotify.com" && /^(\/intl-[a-z-]+)?\/prerelease\//.test(u.pathname)) return "Pre-Save";
+    if (service === "apple_music" && /\/album\//.test(u.pathname)) return "Pre-Add";
+    return /\/artist\//.test(u.pathname) ? "Folgen" : "Öffnen";
+  }
   function previewHtml(s) {
+    var until = s.type === "prerelease" && s.release_date ? new Date(s.release_date + "T00:00:00").getTime() - Date.now() : 0;
+    var isPre = until > 0;
     var isBio = s.type === "bio";
     var blockMode = isBio && s.blocks && s.blocks.length > 0;
     var dests = blockMode ? [] : s.destinations.filter(function (d) { return d.url; });
@@ -2230,7 +2239,7 @@
       var name = d.service === "custom" ? d.label || "Link" : info.label;
       var ink = (s.scheme === "dark" || s.scheme === "glass") ? (lumDark(info.color) ? "#F5F6FB" : info.color) : (info.ink || info.color);
       return '<a class="svc" style="--svc:' + info.color + ';--svc-fg:' + (info.fg || "#fff") + ';--svc-ink:' + ink + '"><span class="svc-badge">' + icon(d.service, 22) +
-        '</span><span class="svc-name">' + esc(name) + '</span><span class="svc-action">' + esc(isBio && d.service === "custom" ? "Öffnen" : (info.action || "Play")) + '</span></a>';
+        '</span><span class="svc-name">' + esc(name) + '</span><span class="svc-action">' + esc(isPre && d.service !== "custom" ? preAction(d.service, d.url) : isBio && d.service === "custom" ? "Öffnen" : (info.action || "Play")) + '</span></a>';
     }).join("");
     var today = new Date().toISOString().slice(0, 10);
     var shows = s.type === "tour" ? s.shows.filter(function (x) { return x.visible && x.title && x.starts_on >= today; })
@@ -2242,7 +2251,7 @@
         (x.venue ? "<small>" + esc(x.venue) + "</small>" : "") + "</span>" +
         (x.ticket_url ? '<a class="show-btn">' + esc(x.action_text || "Tickets") + "</a>" : '<span class="show-btn off">' + esc(x.action_text || "Bald") + "</span>") + "</div>";
     }).join("");
-    var chip = { release: "Out now", prerelease: "Pre-Release", playlist: "Playlist", podcast: "Podcast", tour: "Live" }[s.type] || "";
+    var chip = { release: "Out now", prerelease: isPre ? "Pre-Release" : "Out now", playlist: "Playlist", podcast: "Podcast", tour: "Live" }[s.type] || "";
     var head;
     if (isBio) {
       head = '<div class="bio-head">' + (s.cover_url ? '<img class="avatar" src="' + esc(s.cover_url) + '" alt="">' : '<div class="avatar cover-fallback"></div>') + "</div>" +
@@ -2255,6 +2264,13 @@
       var cover = s.cover_url ? '<img class="cover" src="' + esc(s.cover_url) + '" alt="">' : '<div class="cover cover-fallback"></div>';
       head = '<div class="cover-wrap">' + cover + "</div>" + (chip ? '<p class="chip-row"><span class="chip">' + chip + "</span></p>" : "") +
         "<h1>" + esc(s.title || "Titel") + "</h1>" + (s.artist ? '<p class="artist">' + esc(s.artist) + "</p>" : "");
+      if (isPre) {
+        var box = function (n, label) { return "<div><b>" + String(n).padStart(2, "0") + "</b><span>" + label + "</span></div>"; };
+        head += '<div class="countdown">' + box(Math.floor(until / 864e5), "Tage") + box(Math.floor(until / 36e5) % 24, "Std") +
+          box(Math.floor(until / 6e4) % 60, "Min") + box(Math.floor(until / 1e3) % 60, "Sek") + "</div>" +
+          '<p class="sub">Erscheint am ' + esc(new Date(s.release_date + "T00:00:00").toLocaleDateString("de-DE", { day: "numeric", month: "long", year: "numeric" })) + "</p>" +
+          '<p class="remind"><span>Am Release-Tag erinnern:</span><a>Kalender</a><a>Google</a></p>';
+      }
     }
     var bgUrl = s.bg_src === "image" ? s.bg_image : s.bg_src === "cover" ? s.cover_url : "";
     var blockHtml = "";
@@ -2295,7 +2311,7 @@
       '<div class="backdrop' + (bgUrl ? ' has-photo dim-' + s.bg_dim + ' blur-' + s.bg_blur + ' fade-' + s.bg_fade : '') + '">' + (bgUrl ? '<div class="backdrop-photo" style="background-image:url(\'' + esc(bgUrl) + '\')"></div>' : '') + (s.cover_url && !bgUrl ? '<div class="backdrop-img" style="background-image:url(\'' + esc(s.cover_url) + '\')"></div>' : "") + "</div>" +
       '<main class="card">' + head +
       (showHtml ? '<p class="choose">Tourdaten</p><div class="shows">' + showHtml + "</div>" : "") +
-      (rows ? (isBio ? "" : '<p class="choose">' + (s.type === "prerelease" ? "Folge vorab auf" : s.type === "tour" ? "Weitere Links" : "Wähle deinen Dienst") + "</p>") +
+      (rows ? (isBio ? "" : '<p class="choose">' + (isPre ? (buttons.some(function (d) { return /^Pre-/.test(preAction(d.service, d.url)); }) ? "Jetzt vormerken" : "Folge vorab auf") : s.type === "tour" ? "Weitere Links" : "Wähle deinen Dienst") + "</p>") +
         '<nav class="services">' + rows + "</nav>" : (showHtml || isBio ? "" : '<p class="empty">Noch keine Dienste</p>')) +
       blockHtml + releasesHint + "</main></body></html>";
   }
